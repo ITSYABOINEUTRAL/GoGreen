@@ -34,6 +34,17 @@ function fillRequiredFields() {
 }
 
 describe('ProductForm', () => {
+  it('rejects zero initial quantity before calling the API', () => {
+    render(<ProductForm harvestBatches={[]} />);
+    fireEvent.change(screen.getByLabelText('Product Name'), { target: { value: 'Fresh Tomatoes' } });
+    fireEvent.change(screen.getByLabelText('Price (XLM)'), { target: { value: '12.5' } });
+    fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '0' } });
+    fireEvent.submit(screen.getByRole('button', { name: /list product/i }).closest('form'));
+
+    expect(screen.getByRole('alert')).toHaveTextContent(/quantity must be a positive whole number/i);
+    expect(api.createProduct).not.toHaveBeenCalled();
+  });
+
   it('shows validation errors for an incomplete preorder date', () => {
     render(<ProductForm harvestBatches={[]} />);
     fillRequiredFields();

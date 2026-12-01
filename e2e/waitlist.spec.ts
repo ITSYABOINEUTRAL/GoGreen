@@ -46,10 +46,20 @@ test.describe('Product waitlist flow (#1186)', () => {
     await register(page, FARMER_EMAIL, `WaitlistFarmer ${ts}`, 'farmer');
     await page.fill('#prod-name', PRODUCT_NAME);
     await page.fill('#prod-price', '5');
-    await page.fill('#prod-qty', '0'); // out of stock
+    await page.fill('#prod-qty', '1');
     await page.fill('#prod-unit', 'kg');
     await page.click('form button[type="submit"]:has-text("List Product")');
     await expect(page.getByText(PRODUCT_NAME, { exact: true })).toBeVisible({ timeout: 10_000 });
+
+    // Creation requires positive stock; use the dashboard inventory editor to
+    // move the product into the out-of-stock state used by the waitlist flow.
+    const productInfo = page.getByText(PRODUCT_NAME, { exact: true }).locator('..');
+    await productInfo.getByRole('button', { name: 'Click to edit' }).nth(1).click();
+    const quantityInput = productInfo.getByRole('spinbutton', { name: 'Edit value' });
+    await quantityInput.fill('0');
+    await quantityInput.press('Enter');
+    await expect(productInfo.getByText('0 kg', { exact: true })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText('Out of stock', { exact: true })).toBeVisible();
     await ctx.close();
   });
 
@@ -58,6 +68,7 @@ test.describe('Product waitlist flow (#1186)', () => {
     await createDefaultAddress(page.request, BUYER_EMAIL);
 
     await page.goto('/marketplace');
+    await page.getByLabel('Filter by availability').selectOption('false');
     const productCard = page.locator(`text=${PRODUCT_NAME}`).first();
     await expect(productCard).toBeVisible({ timeout: 10_000 });
     await productCard.click();
@@ -75,6 +86,7 @@ test.describe('Product waitlist flow (#1186)', () => {
     await createDefaultAddress(page.request, leaveBuyerEmail);
 
     await page.goto('/marketplace');
+    await page.getByLabel('Filter by availability').selectOption('false');
     const productCard = page.locator(`text=${PRODUCT_NAME}`).first();
     if (await productCard.count() === 0) { test.skip(); return; }
     await productCard.click();

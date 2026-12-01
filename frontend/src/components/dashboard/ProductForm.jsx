@@ -165,8 +165,8 @@ export default function ProductForm({ harvestBatches, onProductAdded }) {
       newErrors.price = 'Price must be a positive number';
     }
     const parsedQuantity = parseInt(form.quantity, 10);
-    if (form.quantity === '' || Number.isNaN(parsedQuantity) || parsedQuantity < 0 || String(parsedQuantity) !== String(form.quantity).trim()) {
-      newErrors.quantity = 'Quantity must be a non-negative whole number';
+    if (form.quantity === '' || Number.isNaN(parsedQuantity) || parsedQuantity < 1 || String(parsedQuantity) !== String(form.quantity).trim()) {
+      newErrors.quantity = 'Quantity must be a positive whole number';
     }
     if (form.is_preorder) {
       if (!form.preorder_delivery_date) {
