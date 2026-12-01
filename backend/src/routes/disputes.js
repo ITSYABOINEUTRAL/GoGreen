@@ -26,8 +26,10 @@ router.post('/', auth, validate.dispute, async (req, res, next) => {
       return res.status(400).json({ error: 'reason is required' });
 
     const { rows: orderRows } = await db.query(
-      `SELECT o.*, u.stellar_public_key as farmer_wallet, u.id as farmer_id, u.email as farmer_email, u.name as farmer_name
-       FROM orders o JOIN users u ON o.farmer_id = u.id
+      `SELECT o.*, p.farmer_id, u.stellar_public_key as farmer_wallet, u.email as farmer_email, u.name as farmer_name
+       FROM orders o
+       JOIN products p ON o.product_id = p.id
+       JOIN users u ON p.farmer_id = u.id
        WHERE o.id = $1 AND o.buyer_id = $2`,
       [order_id, req.user.id]
     );
@@ -114,8 +116,10 @@ router.patch('/:id/resolve', auth, async (req, res, next) => {
       return res.status(403).json({ error: 'Admins only' });
 
     const { rows: disputeRows } = await db.query(
-      `SELECT d.*, o.farmer_id, o.total_price, o.product_id
-       FROM disputes d JOIN orders o ON d.order_id = o.id
+      `SELECT d.*, p.farmer_id, o.total_price, o.product_id
+       FROM disputes d
+       JOIN orders o ON d.order_id = o.id
+       JOIN products p ON o.product_id = p.id
        WHERE d.id = $1`,
       [req.params.id]
     );

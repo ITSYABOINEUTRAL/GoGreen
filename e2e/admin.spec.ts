@@ -37,6 +37,30 @@ function getVerificationToken(email: string): string | undefined {
   }
 }
 
+function seedPaidOrder(buyerEmail: string, productId: number): number {
+  const backendRequire = createRequire(path.resolve(process.cwd(), '../backend/package.json'));
+  const Database = backendRequire('better-sqlite3');
+  const db = new Database(path.resolve(process.cwd(), '../backend/market.db'));
+  try {
+    const buyer = db.prepare(
+      'SELECT id FROM users WHERE lower(email) = ?'
+    ).get(buyerEmail.toLowerCase());
+    const product = db.prepare(
+      'SELECT price FROM products WHERE id = ?'
+    ).get(productId);
+    if (!buyer) throw new Error(`registered buyer ${buyerEmail} should exist`);
+    if (!product) throw new Error(`listed product ${productId} should exist`);
+
+    const inserted = db.prepare(
+      `INSERT INTO orders (buyer_id, product_id, quantity, total_price, status)
+       VALUES (?, ?, 1, ?, 'paid')`
+    ).run(buyer.id, productId, product.price);
+    return Number(inserted.lastInsertRowid);
+  } finally {
+    db.close();
+  }
+}
+
 async function verifyEmail(request: APIRequestContext, email: string) {
   const token = getVerificationToken(email);
   expect(token, `registration must issue an email verification token for ${email}`).toBeTruthy();
@@ -48,7 +72,7 @@ async function verifyEmail(request: APIRequestContext, email: string) {
   expect(response.ok(), `registered email ${email} must verify successfully`).toBe(true);
 }
 
-// Seeds a paid order and an open dispute directly against the API — there is no
+// Seeds a paid order locally and opens its dispute through the API. There is no
 // buyer-facing "file a dispute" UI yet, only the admin-facing resolution screen.
 test.describe('Admin dispute resolution', () => {
   test.describe.configure({ timeout: 120_000 });
@@ -96,32 +120,17 @@ test.describe('Admin dispute resolution', () => {
     await expect(buyerPage).toHaveURL(/\/marketplace/);
     await verifyEmail(buyerPage.request, BUYER_EMAIL);
 
-    await buyerPage.goto('/wallet');
-    await buyerPage.getByRole('dialog')
-      .getByRole('button', { name: 'I Understand, Dismiss' })
-      .click();
-    await buyerPage.click('button:has-text("Fund")');
-    await buyerPage.waitForTimeout(5_000);
-
-    await buyerPage.goto(`/product/${product.id}`);
-    await expect(buyerPage.getByText(PRODUCT_NAME, { exact: true })).toBeVisible();
-    await buyerPage.click('button:has-text("Buy Now")');
-    await buyerPage.waitForTimeout(15_000); // Stellar tx confirmation
-
+    // A paid order is seeded locally so this test covers dispute handling
+    // without relying on a live Stellar testnet payment.
+    const orderId = seedPaidOrder(BUYER_EMAIL, product.id);
     const token = await apiLogin(buyerPage.request, BUYER_EMAIL, PASS);
     const csrfToken = await fetchCsrfToken(buyerPage.request);
-    const ordersRes = await buyerPage.request.get('/api/v1/orders', {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    const { data: orders } = await ordersRes.json();
-    const order = orders.find((o: any) => o.product_name === PRODUCT_NAME);
-    expect(order, 'seeded order for the disputed product should exist').toBeTruthy();
-
     const disputeRes = await buyerPage.request.post('/api/v1/disputes', {
       headers: { Authorization: `Bearer ${token}`, 'x-csrf-token': csrfToken },
-      data: { order_id: order.id, reason: DISPUTE_REASON },
+      data: { order_id: orderId, reason: DISPUTE_REASON },
     });
-    expect(disputeRes.ok()).toBeTruthy();
+    const disputeBody = await disputeRes.text();
+    expect(disputeRes.ok(), `dispute creation returned ${disputeRes.status()}: ${disputeBody}`).toBeTruthy();
 
     await buyerCtx.close();
   }, 120_000);
