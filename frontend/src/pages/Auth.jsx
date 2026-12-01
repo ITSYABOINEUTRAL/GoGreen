@@ -55,9 +55,12 @@ export function LoginPage() {
   const [form, setForm] = useState({ email: '', password: '' });
   const [errors, setErrors] = useState({});
   const [formError, setFormError] = useState('');
+  const [mfaToken, setMfaToken] = useState('');
+  const [mfaCode, setMfaCode] = useState('');
   const { login } = useAuth();
   const navigate = useNavigate();
   const passwordRef = React.useRef(null);
+  const mfaCodeRef = React.useRef(null);
 
   function handleChange(field, value) {
     const updatedForm = { ...form, [field]: value };
@@ -72,13 +75,44 @@ export function LoginPage() {
     const errs = validateLogin(form);
     if (Object.keys(errs).length > 0) { setErrors(errs); return; }
     try {
-      const { token, user } = await api.login(form);
+      const response = await api.login(form);
+      if (response.mfa_required) {
+        if (typeof response.mfa_token !== 'string') {
+          throw new Error('The two-factor challenge could not be started. Please try again.');
+        }
+        setMfaToken(response.mfa_token);
+        setMfaCode('');
+        setFormError('');
+        setForm((current) => ({ ...current, password: '' }));
+        return;
+      }
+
+      const { token, user } = response;
       login(token, user);
       navigate(homeRouteForRole(user.role));
     } catch (err) {
       setFormError(getErrorMessage(err));
       setForm(f => ({ ...f, password: '' }));
       passwordRef.current?.focus();
+    }
+  }
+
+  async function handleMfaSubmit(e) {
+    e.preventDefault();
+    setFormError('');
+    if (mfaCode.length !== 6) {
+      setFormError('Enter the 6-digit code from your authenticator app.');
+      return;
+    }
+
+    try {
+      const { token, user } = await api.login2FA({ mfa_token: mfaToken, code: mfaCode });
+      login(token, user);
+      navigate(homeRouteForRole(user.role));
+    } catch (err) {
+      setFormError(getErrorMessage(err));
+      setMfaCode('');
+      mfaCodeRef.current?.focus();
     }
   }
 
@@ -89,30 +123,76 @@ export function LoginPage() {
         <meta name="description" content="Sign in to your GoGreen account." />
       </Helmet>
       <div style={s.card}>
-        <div style={s.title}>{t('auth.welcomeBack')}</div>
-        <form onSubmit={handleSubmit} noValidate>
-          <div style={s.field}>
-            <label style={s.label} htmlFor="login-email">{t('auth.email')}</label>
-            <input id="login-email" style={errors.email ? s.inputErr : s.input} type="email"
-              value={form.email} onChange={e => handleChange('email', e.target.value)} autoComplete="email"
-              aria-invalid={!!errors.email}
-              aria-describedby={errors.email ? 'login-email-err' : undefined} />
-            {errors.email && <div id="login-email-err" style={s.err} role="alert">{errors.email}</div>}
-          </div>
-          <div style={s.field}>
-            <label style={s.label} htmlFor="login-password">{t('auth.password')}</label>
-            <input id="login-password" ref={passwordRef} style={errors.password ? s.inputErr : s.input} type="password"
-              value={form.password} onChange={e => handleChange('password', e.target.value)} autoComplete="current-password"
-              aria-invalid={!!errors.password}
-              aria-describedby={errors.password ? 'login-password-err' : undefined} />
-            <PasswordStrength password={form.password} />
-            {errors.password && <div id="login-password-err" style={s.err} role="alert">{errors.password}</div>}
-          </div>
+        <div style={s.title}>{mfaToken ? 'Verify your identity' : t('auth.welcomeBack')}</div>
+        <form onSubmit={mfaToken ? handleMfaSubmit : handleSubmit} noValidate>
+          {mfaToken ? (
+            <div style={s.field}>
+              <label style={s.label} htmlFor="login-mfa-code">Authentication code</label>
+              <input
+                id="login-mfa-code"
+                ref={mfaCodeRef}
+                style={s.input}
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                value={mfaCode}
+                onChange={e => setMfaCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                placeholder="000000"
+                maxLength="6"
+                aria-describedby="login-mfa-help"
+              />
+              <div id="login-mfa-help" style={s.strengthHint}>
+                Enter the 6-digit code from your authenticator app.
+              </div>
+            </div>
+          ) : (
+            <>
+              <div style={s.field}>
+                <label style={s.label} htmlFor="login-email">{t('auth.email')}</label>
+                <input id="login-email" style={errors.email ? s.inputErr : s.input} type="email"
+                  value={form.email} onChange={e => handleChange('email', e.target.value)} autoComplete="email"
+                  aria-invalid={!!errors.email}
+                  aria-describedby={errors.email ? 'login-email-err' : undefined} />
+                {errors.email && <div id="login-email-err" style={s.err} role="alert">{errors.email}</div>}
+              </div>
+              <div style={s.field}>
+                <label style={s.label} htmlFor="login-password">{t('auth.password')}</label>
+                <input id="login-password" ref={passwordRef} style={errors.password ? s.inputErr : s.input} type="password"
+                  value={form.password} onChange={e => handleChange('password', e.target.value)} autoComplete="current-password"
+                  aria-invalid={!!errors.password}
+                  aria-describedby={errors.password ? 'login-password-err' : undefined} />
+                <PasswordStrength password={form.password} />
+                {errors.password && <div id="login-password-err" style={s.err} role="alert">{errors.password}</div>}
+              </div>
+            </>
+          )}
           {formError && <div style={s.formErr} role="alert">{formError}</div>}
-          <button style={s.btn} type="submit">{t('auth.loginBtn')}</button>
+          <button
+            style={s.btn}
+            type="submit"
+            disabled={!!mfaToken && mfaCode.length !== 6}
+          >
+            {mfaToken ? 'Verify and sign in' : t('auth.loginBtn')}
+          </button>
         </form>
-        <Link to="/register" style={s.link}>{t('auth.noAccount')}</Link>
-        <Link to="/recover" style={{ ...s.link, fontSize: 12, color: '#666' }}>Lost wallet access? Recover with seed phrase</Link>
+        {mfaToken ? (
+          <button
+            type="button"
+            style={{ ...s.link, background: 'none', border: 'none', cursor: 'pointer' }}
+            onClick={() => {
+              setMfaToken('');
+              setMfaCode('');
+              setFormError('');
+            }}
+          >
+            Back to login
+          </button>
+        ) : (
+          <>
+            <Link to="/register" style={s.link}>{t('auth.noAccount')}</Link>
+            <Link to="/recover" style={{ ...s.link, fontSize: 12, color: '#666' }}>Lost wallet access? Recover with seed phrase</Link>
+          </>
+        )}
       </div>
     </div>
   );

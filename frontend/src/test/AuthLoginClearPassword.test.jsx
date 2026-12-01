@@ -7,6 +7,7 @@ import { HelmetProvider } from 'react-helmet-async';
 vi.mock('../api/client', () => ({
   api: {
     login: vi.fn(),
+    login2FA: vi.fn(),
   },
 }));
 
@@ -35,6 +36,7 @@ function renderLoginWithRoutes() {
         <Routes>
           <Route path="/login" element={<LoginPage />} />
           <Route path="/admin" element={<div>Admin dashboard destination</div>} />
+          <Route path="/marketplace" element={<div>Marketplace destination</div>} />
         </Routes>
       </MemoryRouter>
     </HelmetProvider>
@@ -118,6 +120,42 @@ describe('Auth login failed behaviour (#784)', () => {
     fireEvent.click(screen.getByRole('button', { name: /login/i }));
 
     expect(await screen.findByText('Admin dashboard destination')).toBeInTheDocument();
+  });
+
+  it('verifies the MFA challenge before completing login', async () => {
+    api.login.mockResolvedValue({ mfa_required: true, mfa_token: 'challenge-token' });
+    api.login2FA.mockResolvedValue({ token: 'access-token', user: { id: 1, role: 'buyer' } });
+    renderLoginWithRoutes();
+
+    fireEvent.change(screen.getByLabelText(/email/i), { target: { value: 'buyer@example.com' } });
+    fireEvent.change(screen.getByLabelText(/password/i), { target: { value: 'TestPass1!' } });
+    fireEvent.click(screen.getByRole('button', { name: /login/i }));
+
+    const code = await screen.findByLabelText(/authentication code/i);
+    expect(screen.queryByLabelText(/password/i)).not.toBeInTheDocument();
+    fireEvent.change(code, { target: { value: '123456' } });
+    fireEvent.click(screen.getByRole('button', { name: /verify and sign in/i }));
+
+    expect(api.login2FA).toHaveBeenCalledWith({ mfa_token: 'challenge-token', code: '123456' });
+    expect(await screen.findByText('Marketplace destination')).toBeInTheDocument();
+  });
+
+  it('keeps the MFA challenge open and clears a rejected code', async () => {
+    api.login.mockResolvedValue({ mfa_required: true, mfa_token: 'challenge-token' });
+    api.login2FA.mockRejectedValue(new Error('Invalid verification code'));
+    renderLogin();
+
+    fireEvent.change(screen.getByLabelText(/email/i), { target: { value: 'buyer@example.com' } });
+    fireEvent.change(screen.getByLabelText(/password/i), { target: { value: 'TestPass1!' } });
+    fireEvent.click(screen.getByRole('button', { name: /login/i }));
+
+    const code = await screen.findByLabelText(/authentication code/i);
+    fireEvent.change(code, { target: { value: '000000' } });
+    fireEvent.click(screen.getByRole('button', { name: /verify and sign in/i }));
+
+    expect(await screen.findByText(/invalid verification code/i)).toBeInTheDocument();
+    expect(code).toHaveValue('');
+    expect(screen.getByLabelText(/authentication code/i)).toBeInTheDocument();
   });
 });
 

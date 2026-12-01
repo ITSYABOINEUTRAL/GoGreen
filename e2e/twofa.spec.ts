@@ -12,10 +12,8 @@
  *      works end-to-end and the API confirms the disabled state.
  *
  * Login-time 2FA gate:
- *   The current backend /api/auth/login endpoint does not yet return a TOTP
- *   challenge (it issues a token regardless of 2FA status).  The login-prompt
- *   test is therefore deferred with a TODO comment for when the gate is wired
- *   up server-side.
+ *   The login flow also verifies that an enabled account must complete its
+ *   TOTP challenge before receiving a normal session.
  *
  * CSRF:
  *   The CSRF token is served at /api/csrf-token (registered directly in
@@ -37,6 +35,8 @@ const speakeasy = require('speakeasy') as {
 const ts         = Date.now();
 const USER_EMAIL = `twofa_user_${ts}@test.invalid`;
 const PASS       = 'TestPass1!';
+let currentAccessToken = '';
+let currentTotpSecret = '';
 
 // ─── helpers ──────────────────────────────────────────────────────────────────
 
@@ -57,6 +57,11 @@ async function apiLogin(
 ): Promise<string> {
   const res  = await req.post('/api/v1/auth/login', { data: { email, password } });
   const body = await res.json();
+  if (typeof body.token !== 'string') {
+    throw new Error(body.mfa_required
+      ? 'Expected an access token, but login required a 2FA challenge'
+      : `Login did not return an access token (HTTP ${res.status()})`);
+  }
   return body.token as string;
 }
 
@@ -74,10 +79,19 @@ async function ensure2FADisabled(
   const { enabled } = await statusRes.json();
   if (!enabled) return;
 
+  if (!currentTotpSecret) {
+    throw new Error('Cannot reset enabled 2FA without the test account TOTP secret');
+  }
+
   const csrf = await getCsrf(req);
-  await req.post('/api/v1/auth/2fa/disable', {
+  const code = speakeasy.totp({ secret: currentTotpSecret, encoding: 'base32', window: 1 });
+  const disableRes = await req.post('/api/v1/auth/2fa/disable', {
     headers: { Authorization: `Bearer ${token}`, 'x-csrf-token': csrf },
+    data: { code },
   });
+  if (!disableRes.ok()) {
+    throw new Error(`Could not reset 2FA before the test (HTTP ${disableRes.status()})`);
+  }
 }
 
 // ─── seed ─────────────────────────────────────────────────────────────────────
@@ -102,14 +116,22 @@ test.beforeAll(async ({ browser }) => {
 test.describe('2FA TOTP setup and verification (#1048)', () => {
   // Each test starts with 2FA disabled and the user logged in via UI.
   test.beforeEach(async ({ page, request }) => {
-    const token = await apiLogin(request, USER_EMAIL, PASS);
-    await ensure2FADisabled(request, token);
+    currentAccessToken = await apiLogin(request, USER_EMAIL, PASS);
+    await ensure2FADisabled(request, currentAccessToken);
 
     await page.goto('/login');
     await page.fill('#login-email',    USER_EMAIL);
     await page.fill('#login-password', PASS);
     await page.click('button[type="submit"]');
     await expect(page).toHaveURL(/\/marketplace/, { timeout: 10_000 });
+  });
+
+  test.afterEach(async ({ request }) => {
+    if (currentAccessToken && currentTotpSecret) {
+      await ensure2FADisabled(request, currentAccessToken);
+    }
+    currentAccessToken = '';
+    currentTotpSecret = '';
   });
 
   // ──────────────────────────────────────────────────────────────────────────
@@ -180,6 +202,7 @@ test.describe('2FA TOTP setup and verification (#1048)', () => {
     await expect(secretEl).toBeVisible({ timeout: 10_000 });
     const secret = ((await secretEl.textContent()) ?? '').trim();
     expect(secret.length).toBeGreaterThan(0);
+    currentTotpSecret = secret;
 
     // ── Compute valid TOTP ────────────────────────────────────────────────────
     // window:1 tolerates ±30 s of clock skew in CI
@@ -215,9 +238,8 @@ test.describe('2FA TOTP setup and verification (#1048)', () => {
     await expect(page.locator('button:has-text("Enable 2FA")')).toHaveCount(0);
 
     // ── Verify via API ────────────────────────────────────────────────────────
-    const token     = await apiLogin(request, USER_EMAIL, PASS);
     const statusRes = await request.get('/api/v1/auth/2fa/status', {
-      headers: { Authorization: `Bearer ${token}` },
+      headers: { Authorization: `Bearer ${currentAccessToken}` },
     });
     const { enabled } = await statusRes.json();
     // Backend: rows[0]?.enabled === 1  →  boolean true
@@ -235,6 +257,7 @@ test.describe('2FA TOTP setup and verification (#1048)', () => {
     });
     expect(setupRes.ok(), `2FA setup should succeed (got ${setupRes.status()})`).toBeTruthy();
     const { secret, backupCodes } = await setupRes.json();
+    currentTotpSecret = secret;
 
     const code   = speakeasy.totp({ secret, encoding: 'base32', window: 1 });
     const csrf2  = await getCsrf(request);
@@ -253,9 +276,13 @@ test.describe('2FA TOTP setup and verification (#1048)', () => {
     ).toBeVisible({ timeout: 10_000 });
 
     // ── Disable via the UI ─────────────────────────────────────────────────
-    // handleDisable() calls window.confirm — accept the dialog automatically
-    page.once('dialog', (dialog) => dialog.accept());
     await page.locator('button:has-text("Disable 2FA")').first().click();
+    const disableDialog = page.getByRole('alertdialog', {
+      name: /disable two-factor authentication/i,
+    });
+    await disableDialog.getByRole('button', { name: 'Disable 2FA' }).click();
+    await page.getByLabel(/enter a 6-digit code/i).fill(code);
+    await page.getByRole('button', { name: 'Verify & Disable' }).click();
 
     // After disabling the component shows: setMsg({ text: '2FA disabled' })
     // and sets enabled=false — which re-renders the disabled-state banner.
@@ -279,12 +306,41 @@ test.describe('2FA TOTP setup and verification (#1048)', () => {
     expect(enabled).toBe(false);
   });
 
-  // ──────────────────────────────────────────────────────────────────────────
-  // TODO: When /api/auth/login is updated to return { requires2fa: true } and
-  // a challenge token when 2FA is enabled, add a test here that:
-  //   1. Enables 2FA for the user.
-  //   2. Logs out.
-  //   3. Submits email + password — expects the login page to show a TOTP field.
-  //   4. Submits a valid TOTP code — expects successful redirect.
-  //   5. Submits an invalid TOTP code — expects an inline error.
+  test('login requires a valid TOTP code when 2FA is enabled', async ({ page, request }) => {
+    const token = currentAccessToken;
+    const setupCsrf = await getCsrf(request);
+    const setupRes = await request.post('/api/v1/auth/2fa/setup', {
+      headers: { Authorization: `Bearer ${token}`, 'x-csrf-token': setupCsrf },
+    });
+    expect(setupRes.ok(), `2FA setup should succeed (got ${setupRes.status()})`).toBeTruthy();
+    const { secret, backupCodes } = await setupRes.json();
+    currentTotpSecret = secret;
+
+    const setupCode = speakeasy.totp({ secret, encoding: 'base32', window: 1 });
+    const verifyCsrf = await getCsrf(request);
+    const verifyRes = await request.post('/api/v1/auth/2fa/verify', {
+      headers: { Authorization: `Bearer ${token}`, 'x-csrf-token': verifyCsrf },
+      data: { secret, code: setupCode, backupCodes },
+    });
+    expect(verifyRes.ok(), `2FA verify should succeed (got ${verifyRes.status()})`).toBeTruthy();
+
+    await page.evaluate(() => localStorage.clear());
+    await page.context().clearCookies();
+    await page.goto('/login');
+    await page.getByLabel(/email/i).fill(USER_EMAIL);
+    await page.getByLabel(/password/i).fill(PASS);
+    await page.getByRole('button', { name: /login/i }).click();
+
+    const codeInput = page.getByLabel(/authentication code/i);
+    await expect(codeInput).toBeVisible();
+    await codeInput.fill('000000');
+    await page.getByRole('button', { name: /verify and sign in/i }).click();
+    await expect(page.getByRole('alert')).toContainText(/invalid verification code/i);
+    await expect(codeInput).toHaveValue('');
+
+    const validCode = speakeasy.totp({ secret, encoding: 'base32', window: 1 });
+    await codeInput.fill(validCode);
+    await page.getByRole('button', { name: /verify and sign in/i }).click();
+    await expect(page).toHaveURL(/\/marketplace/, { timeout: 10_000 });
+  });
 });

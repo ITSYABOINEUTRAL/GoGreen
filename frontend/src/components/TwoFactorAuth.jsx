@@ -31,6 +31,8 @@ export default function TwoFactorAuth() {
   const [msg, setMsg] = useState(null);
   const { confirm, confirmDialog } = useConfirm();
   const [saving, setSaving] = useState(false);
+  const [awaitingDisableCode, setAwaitingDisableCode] = useState(false);
+  const [disableCode, setDisableCode] = useState('');
 
   // Load 2FA status on mount
   useEffect(() => {
@@ -103,12 +105,25 @@ export default function TwoFactorAuth() {
     });
     if (!ok) return;
 
+    setDisableCode('');
+    setMsg(null);
+    setAwaitingDisableCode(true);
+  }
+
+  async function handleConfirmDisable() {
+    if (disableCode.length !== 6) {
+      setMsg({ type: 'err', text: 'Please enter a valid 6-digit code' });
+      return;
+    }
+
     setSaving(true);
     setMsg(null);
     try {
-      await api.disable2FA();
+      await api.disable2FA({ code: disableCode });
       setMsg({ type: 'ok', text: '2FA disabled' });
       setEnabled(false);
+      setAwaitingDisableCode(false);
+      setDisableCode('');
     } catch (err) {
       setMsg({ type: 'err', text: err.message || 'Failed to disable 2FA' });
     } finally {
@@ -159,9 +174,48 @@ export default function TwoFactorAuth() {
             ✓ 2FA is enabled on your account.
           </div>
           {msg && <div style={{ ...s.err, ...(msg.type === 'ok' ? { color: '#2d6a4f', background: '#d8f3dc' } : {}) }}>{msg.text}</div>}
-          <button style={s.btnDanger} onClick={handleDisable} disabled={saving}>
-            {saving ? 'Disabling...' : 'Disable 2FA'}
-          </button>
+          {awaitingDisableCode ? (
+            <>
+              <label htmlFor="twofa-disable-code" style={{ ...s.label, marginTop: 16 }}>
+                Enter a 6-digit code from your authenticator app
+              </label>
+              <input
+                id="twofa-disable-code"
+                style={s.input}
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                value={disableCode}
+                onChange={e => setDisableCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                placeholder="000000"
+                maxLength="6"
+              />
+              <div style={s.row}>
+                <button
+                  style={s.btnGhost}
+                  onClick={() => {
+                    setAwaitingDisableCode(false);
+                    setDisableCode('');
+                    setMsg(null);
+                  }}
+                  disabled={saving}
+                >
+                  Cancel
+                </button>
+                <button
+                  style={s.btnDanger}
+                  onClick={handleConfirmDisable}
+                  disabled={disableCode.length !== 6 || saving}
+                >
+                  {saving ? 'Disabling...' : 'Verify & Disable'}
+                </button>
+              </div>
+            </>
+          ) : (
+            <button style={s.btnDanger} onClick={handleDisable} disabled={saving}>
+              {saving ? 'Disabling...' : 'Disable 2FA'}
+            </button>
+          )}
         </>
       )}
 

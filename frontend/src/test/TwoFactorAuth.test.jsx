@@ -92,7 +92,14 @@ describe('TwoFactorAuth', () => {
     fireEvent.click(disableBtn);
     dialog = await screen.findByRole('alertdialog');
     fireEvent.click(within(dialog).getByRole('button', { name: /disable 2fa/i }));
+    const codeInput = await screen.findByLabelText(/enter a 6-digit code/i);
+    const verifyDisable = screen.getByRole('button', { name: /verify & disable/i });
+    expect(verifyDisable).toBeDisabled();
+    fireEvent.change(codeInput, { target: { value: '123456' } });
+    expect(verifyDisable).toBeEnabled();
+    fireEvent.click(verifyDisable);
     await waitFor(() => expect(api.disable2FA).toHaveBeenCalledTimes(1));
+    expect(api.disable2FA).toHaveBeenCalledWith({ code: '123456' });
     expect(screen.getByText(/2fa disabled/i)).toBeInTheDocument();
     expect(nativeConfirm).not.toHaveBeenCalled();
     nativeConfirm.mockRestore();

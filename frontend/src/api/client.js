@@ -297,6 +297,8 @@ export const api = {
   getNetwork: () => request('/network'),
   register: (body) => request('/auth/register', { method: 'POST', body }),
   login: (body) => request('/auth/login', { method: 'POST', body }),
+  // A bad MFA code is an expected 401 response, not a stale access token.
+  login2FA: (body) => request('/auth/2fa/login', { method: 'POST', body }, false),
   logout: () => request('/auth/logout', { method: 'POST' }),
   refresh: () => refreshAccessToken(),
   getCurrentUser: () => request('/auth/me'),
@@ -610,5 +612,5 @@ export const api = {
   setup2FA: () => request('/auth/2fa/setup', { method: 'POST' }),
   verify2FA: (body) => request('/auth/2fa/verify', { method: 'POST', body }),
   get2FAStatus: () => request('/auth/2fa/status'),
-  disable2FA: () => request('/auth/2fa/disable', { method: 'POST' }),
+  disable2FA: (body) => request('/auth/2fa/disable', { method: 'POST', body }),
 };
