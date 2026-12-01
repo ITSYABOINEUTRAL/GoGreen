@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type APIRequestContext } from '@playwright/test';
 import { verifyRegisteredEmail } from './helpers/testSetup';
 
 const ts = Date.now();
@@ -6,6 +6,31 @@ const FARMER_EMAIL = `farmer_sub_${ts}@test.invalid`;
 const BUYER_EMAIL = `buyer_sub_${ts}@test.invalid`;
 const PASS = 'TestPass1!';
 const PRODUCT_NAME = `E2E Subscription Kale ${ts}`;
+
+async function loginViaApi(request: APIRequestContext, email: string) {
+  const response = await request.post('/api/v1/auth/login', {
+    data: { email, password: PASS },
+  });
+  expect(response.ok(), `buyer ${email} should be able to log in`).toBe(true);
+  const payload = await response.json();
+  return payload.token as string;
+}
+
+async function createSubscriptionViaApi(
+  request: APIRequestContext,
+  token: string,
+  productId: number
+) {
+  const csrfResponse = await request.get('/api/v1/csrf-token');
+  expect(csrfResponse.ok()).toBe(true);
+  const { csrfToken } = await csrfResponse.json();
+
+  const response = await request.post('/api/v1/subscriptions', {
+    headers: { Authorization: `Bearer ${token}`, 'x-csrf-token': csrfToken },
+    data: { product_id: productId, quantity: 2, frequency: 'weekly' },
+  });
+  expect(response.status(), 'subscription should be created').toBe(201);
+}
 
 test.describe('Subscription pause/resume/cancel lifecycle', () => {
   let productId: number;
@@ -28,7 +53,9 @@ test.describe('Subscription pause/resume/cancel lifecycle', () => {
     await page.fill('#prod-qty', '200');
     await page.fill('#prod-unit', 'kg');
     await page.click('form button[type="submit"]:has-text("List Product")');
-    await expect(page.getByRole('cell', { name: PRODUCT_NAME, exact: true })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole('cell', { name: PRODUCT_NAME, exact: true })).toBeVisible({
+      timeout: 10_000,
+    });
 
     const res = await page.request.get(`/api/v1/products?q=${encodeURIComponent(PRODUCT_NAME)}`);
     const { data } = await res.json();
@@ -48,16 +75,12 @@ test.describe('Subscription pause/resume/cancel lifecycle', () => {
     await expect(page).toHaveURL(/\/marketplace/);
     await verifyRegisteredEmail(page.request, BUYER_EMAIL);
 
+    // The subscriptions page manages existing subscriptions; create its test data through the API.
+    const token = await loginViaApi(page.request, BUYER_EMAIL);
+    await createSubscriptionViaApi(page.request, token, productId);
     await page.goto('/subscriptions');
 
-    // Create the subscription (Product ID, then Quantity — the only two number inputs on the page)
-    await page.locator('input[type="number"]').nth(0).fill(String(productId));
-    await page.locator('input[type="number"]').nth(1).fill('2');
-    await page.selectOption('select', 'weekly');
-    await page.click('button:has-text("Subscribe")');
-    await expect(page.locator('text=Subscription created!')).toBeVisible({ timeout: 10_000 });
-
-    const subRow = page.locator('div').filter({ hasText: PRODUCT_NAME }).filter({ hasText: 'Next billing' }).last();
+    const subRow = page.getByText(PRODUCT_NAME, { exact: true }).locator('..').locator('..');
     await expect(subRow).toBeVisible({ timeout: 10_000 });
     await expect(subRow.locator('text=active')).toBeVisible();
     await expect(subRow.locator('text=Next billing')).toBeVisible();
