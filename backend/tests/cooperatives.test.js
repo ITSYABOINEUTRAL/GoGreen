@@ -79,6 +79,23 @@ describe('GET /api/cooperatives', () => {
     expect(res.status).toBe(400);
   });
 
+  it('lists the authenticated caller\'s cooperatives', async () => {
+    mockQuery.mockResolvedValueOnce({
+      rows: [{ id: 5, name: 'Green Valley Co-op', royalty_bps: 0 }],
+      rowCount: 1,
+    });
+
+    const res = await request(app)
+      .get('/api/cooperatives')
+      .set('Authorization', `Bearer ${farmerToken}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual([
+      expect.objectContaining({ id: 5, name: 'Green Valley Co-op' }),
+    ]);
+    expect(mockQuery).toHaveBeenLastCalledWith(expect.stringContaining('WHERE cm.user_id = $1'), [1]);
+  });
+
   it('returns 401 when no farmer_id is given and the caller is unauthenticated', async () => {
     const res = await request(app).get('/api/cooperatives');
     expect(res.status).toBe(401);

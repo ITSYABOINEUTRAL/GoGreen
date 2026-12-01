@@ -47,7 +47,11 @@ router.post('/', auth, async (req, res) => {
 // GET /api/cooperatives — list cooperatives
 //   ?farmer_id=:id  → public route: cooperatives a specific farmer belongs to (buyer profile view)
 //   (no query param) → authenticated: cooperatives the current user belongs to
-router.get('/', async (req, res) => {
+router.get('/', (req, res, next) => {
+  // Farmer profile lookups are public; listing the caller's cooperatives is not.
+  if (req.query.farmer_id) return next();
+  return auth(req, res, next);
+}, async (req, res) => {
   const { farmer_id } = req.query;
 
   if (farmer_id) {
@@ -69,7 +73,6 @@ router.get('/', async (req, res) => {
   }
 
   // Authenticated: list cooperatives the current user belongs to
-  if (!req.user) return err(res, 401, 'Unauthorized', 'unauthorized');
   const { rows } = await db.query(
     `SELECT c.id, c.name, c.stellar_public_key, c.multisig_threshold, c.royalty_bps, c.created_at
      FROM cooperatives c
