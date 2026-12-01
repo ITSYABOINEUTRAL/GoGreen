@@ -65,7 +65,7 @@ test.describe('Auction bidding flow', () => {
     // Create an auction for the product via the Dashboard's auction manager
     const auctionForm = farmerPage.locator('h3:has-text("Create Auction")').locator('..');
     await auctionForm.locator('select').selectOption({ label: PRODUCT_NAME });
-    await auctionForm.locator('input[type="number"]').fill(String(START_PRICE));
+    await auctionForm.locator('#auction-start-price').fill(String(START_PRICE));
     await auctionForm.locator('input[type="datetime-local"]').fill(farFutureLocalDateTime());
     await auctionForm.locator('button:has-text("Create Auction")').click();
     await expect(auctionForm.locator('text=Auction created!')).toBeVisible({ timeout: 10_000 });
