@@ -5,11 +5,27 @@ const dbModule = require('../db/schema');
 const db = dbModule.db || dbModule;
 const StellarSdk = require('@stellar/stellar-sdk');
 
+// Create rate-limit stores only when the corresponding route is first used.
+// express-rate-limit's stack validation cannot distinguish this intentional
+// lazy initialization from creating a new limiter for every request.
+function lazyRateLimit(options) {
+  let middleware;
+  return (req, res, next) => {
+    if (!middleware) {
+      middleware = rateLimit({
+        ...options,
+        validate: { ...options.validate, creationStack: false },
+      });
+    }
+    return middleware(req, res, next);
+  };
+}
+
 // ============================================================================
 // Rate Limiters
 // ============================================================================
 
-const authLimiter = rateLimit({
+const authLimiter = lazyRateLimit({
   windowMs: 15 * 60 * 1000,
   max: parseInt(process.env.RATE_LIMIT_AUTH_MAX || '10'),
   standardHeaders: true,
@@ -21,7 +37,7 @@ const authLimiter = rateLimit({
   },
 });
 
-const generalLimiter = rateLimit({
+const generalLimiter = lazyRateLimit({
   windowMs: 60 * 1000,
   max: parseInt(process.env.RATE_LIMIT_GENERAL_MAX || '100'),
   standardHeaders: true,
@@ -33,7 +49,7 @@ const generalLimiter = rateLimit({
   },
 });
 
-const orderLimiter = rateLimit({
+const orderLimiter = lazyRateLimit({
   windowMs: 60 * 1000,
   max: parseInt(process.env.RATE_LIMIT_ORDER_MAX || '10'),
   standardHeaders: true,
@@ -45,7 +61,7 @@ const orderLimiter = rateLimit({
   },
 });
 
-const fundLimiter = rateLimit({
+const fundLimiter = lazyRateLimit({
   windowMs: 60 * 60 * 1000,
   max: 5,
   standardHeaders: true,
@@ -57,7 +73,7 @@ const fundLimiter = rateLimit({
   },
 });
 
-const sendLimiter = rateLimit({
+const sendLimiter = lazyRateLimit({
   windowMs: 60 * 1000,
   max: parseInt(process.env.RATE_LIMIT_SEND_MAX || '5'),
   standardHeaders: true,
