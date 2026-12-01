@@ -101,7 +101,6 @@ test.describe('Subscription pause/resume/cancel lifecycle', () => {
     await expect(cancelDialog).toBeVisible();
     await cancelDialog.getByRole('button', { name: 'Cancel Subscription' }).click();
     await expect(page.locator('text=Subscription cancelled.')).toBeVisible({ timeout: 10_000 });
-    await expect(subRow.locator('text=cancelled')).toBeVisible({ timeout: 10_000 });
-    await expect(subRow.locator('text=Next billing')).toBeVisible();
+    await expect(page.getByText('No active subscriptions.', { exact: true })).toBeVisible();
   });
 });
