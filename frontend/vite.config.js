@@ -79,12 +79,12 @@ export default defineConfig({
   server: {
     port: 3000,
     proxy: {
-      '/api': process.env.VITE_API_URL || 'http://localhost:4000',
+      '/api': process.env.VITE_API_URL || 'http://127.0.0.1:4000',
     },
   },
   preview: {
     proxy: {
-      '/api': process.env.VITE_API_URL || 'http://localhost:4000',
+      '/api': process.env.VITE_API_URL || 'http://127.0.0.1:4000',
     },
   },
   test: {
