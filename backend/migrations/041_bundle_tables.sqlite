@@ -1,0 +1,30 @@
+CREATE TABLE IF NOT EXISTS bundles (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  farmer_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  description TEXT,
+  price REAL NOT NULL CHECK (price > 0),
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS bundle_items (
+  bundle_id INTEGER NOT NULL REFERENCES bundles(id) ON DELETE CASCADE,
+  product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+  quantity INTEGER NOT NULL CHECK (quantity > 0),
+  PRIMARY KEY (bundle_id, product_id)
+);
+
+CREATE TABLE IF NOT EXISTS bundle_orders (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  buyer_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  bundle_id INTEGER NOT NULL REFERENCES bundles(id) ON DELETE CASCADE,
+  total_price REAL NOT NULL CHECK (total_price > 0),
+  status TEXT NOT NULL DEFAULT 'pending',
+  stellar_tx_hash TEXT,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_bundles_farmer_created
+  ON bundles (farmer_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_bundle_orders_buyer_created
+  ON bundle_orders (buyer_id, created_at);
