@@ -76,11 +76,11 @@ test.describe('Product waitlist flow (#1186)', () => {
     const defaultAddressOption = page.getByRole('option', { name: /Home.*1 Test Road, Lagos/ });
     await expect(defaultAddressOption).toHaveJSProperty('selected', true);
 
-    const joinBtn = page.getByRole('button', { name: /join.*waitlist|notify me/i });
+    const joinBtn = page.getByRole('button', { name: 'Join Waitlist', exact: true });
     await expect(joinBtn).toBeVisible({ timeout: 5_000 });
     await joinBtn.click();
 
-    await expect(page.getByText(/waitlist|you.ll be notified|joined/i)).toBeVisible({ timeout: 5_000 });
+    await expect(page.getByRole('button', { name: 'Leave Waitlist', exact: true })).toBeVisible({ timeout: 5_000 });
   });
 
   test('buyer can leave a waitlist they previously joined', async ({ page }) => {
@@ -96,15 +96,15 @@ test.describe('Product waitlist flow (#1186)', () => {
     const defaultAddressOption = page.getByRole('option', { name: /Home.*1 Test Road, Lagos/ });
     await expect(defaultAddressOption).toHaveJSProperty('selected', true);
 
-    const joinBtn = page.getByRole('button', { name: /join.*waitlist|notify me/i });
+    const joinBtn = page.getByRole('button', { name: 'Join Waitlist', exact: true });
     if (await joinBtn.count() === 0) { test.skip(); return; }
     await joinBtn.click();
 
-    const leaveBtn = page.getByRole('button', { name: /leave.*waitlist|remove/i });
+    const leaveBtn = page.getByRole('button', { name: 'Leave Waitlist', exact: true });
     await expect(leaveBtn).toBeVisible({ timeout: 5_000 });
     await leaveBtn.click();
 
-    await expect(page.getByRole('button', { name: /join.*waitlist|notify me/i })).toBeVisible({ timeout: 5_000 });
+    await expect(page.getByRole('button', { name: 'Join Waitlist', exact: true })).toBeVisible({ timeout: 5_000 });
   });
 
   test('farmer can see waitlist analytics on the dashboard', async ({ page }) => {
