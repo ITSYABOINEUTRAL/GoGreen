@@ -29,7 +29,7 @@ test.describe('Product waitlist flow (#1186)', () => {
     await page.fill('#prod-qty', '0'); // out of stock
     await page.fill('#prod-unit', 'kg');
     await page.click('form button[type="submit"]:has-text("List Product")');
-    await expect(page.getByRole('cell', { name: PRODUCT_NAME, exact: true })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText(PRODUCT_NAME, { exact: true })).toBeVisible({ timeout: 10_000 });
     await ctx.close();
   });
 
