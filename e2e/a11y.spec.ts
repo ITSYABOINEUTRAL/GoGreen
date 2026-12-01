@@ -11,12 +11,30 @@
 
 import { test, expect, Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
+import { createRequire } from 'node:module';
+import path from 'node:path';
 import { formatViolationSummary, selectBlockingViolations } from './a11y-helpers';
 
 const ts = Date.now();
 const FARMER_EMAIL = `farmer_a11y_${ts}@test.invalid`;
 const PASS = 'TestPass1!';
 const PRODUCT_NAME = `A11y Beans ${ts}`;
+
+function getVerificationToken(email: string): string | undefined {
+  // CI has no SMTP inbox. Read the token written during registration, then
+  // exercise the same public verification endpoint a user follows from email.
+  const backendRequire = createRequire(path.resolve(process.cwd(), '../backend/package.json'));
+  const Database = backendRequire('better-sqlite3');
+  const db = new Database(path.resolve(process.cwd(), '../backend/market.db'), { readonly: true });
+  try {
+    const row = db.prepare(
+      'SELECT email_verification_token FROM users WHERE lower(email) = ?'
+    ).get(email.toLowerCase());
+    return row?.email_verification_token;
+  } finally {
+    db.close();
+  }
+}
 
 const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
 
@@ -55,6 +73,14 @@ test.describe('Accessibility (axe)', () => {
     await page.selectOption('#reg-role', 'farmer');
     await page.click('button[type="submit"]');
     await expect(page).toHaveURL(/\/dashboard/, { timeout: 15_000 });
+
+    const verificationToken = getVerificationToken(FARMER_EMAIL);
+    expect(verificationToken, 'registration must issue an email verification token').toBeTruthy();
+    if (!verificationToken) throw new Error('registration did not issue an email verification token');
+    const verificationResponse = await page.request.get(
+      `/api/v1/auth/verify-email?token=${encodeURIComponent(verificationToken)}`
+    );
+    expect(verificationResponse.ok(), 'registered farmer email must verify successfully').toBe(true);
 
     await page.fill('#prod-name', PRODUCT_NAME);
     await page.fill('#prod-price', '2');
