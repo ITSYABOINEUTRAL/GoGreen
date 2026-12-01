@@ -18,6 +18,26 @@ async function register(page: any, email: string, name: string, role: string) {
   await verifyRegisteredEmail(page.request, email);
 }
 
+async function createDefaultAddress(request: any, email: string) {
+  const loginRes = await request.post('/api/v1/auth/login', { data: { email, password: PASS } });
+  expect(loginRes.ok(), `buyer login should succeed (got ${loginRes.status()})`).toBeTruthy();
+  const { token } = await loginRes.json();
+  const csrfRes = await request.get('/api/csrf-token');
+  const { csrfToken } = await csrfRes.json();
+  const addressRes = await request.post('/api/v1/addresses', {
+    headers: { Authorization: `Bearer ${token}`, 'x-csrf-token': csrfToken },
+    data: {
+      label: 'Home',
+      street: '1 Test Road',
+      city: 'Lagos',
+      country: 'Nigeria',
+      postal_code: '100001',
+      is_default: true,
+    },
+  });
+  expect(addressRes.ok(), `default address should be created (got ${addressRes.status()})`).toBeTruthy();
+}
+
 test.describe('Product waitlist flow (#1186)', () => {
   test.beforeAll(async ({ browser }) => {
     // Seed: register a farmer and list an out-of-stock product
@@ -35,6 +55,7 @@ test.describe('Product waitlist flow (#1186)', () => {
 
   test('buyer can join a waitlist for an out-of-stock product', async ({ page }) => {
     await register(page, BUYER_EMAIL, `WaitlistBuyer ${ts}`, 'buyer');
+    await createDefaultAddress(page.request, BUYER_EMAIL);
 
     await page.goto('/marketplace');
     const productCard = page.locator(`text=${PRODUCT_NAME}`).first();
@@ -49,7 +70,9 @@ test.describe('Product waitlist flow (#1186)', () => {
   });
 
   test('buyer can leave a waitlist they previously joined', async ({ page }) => {
-    await register(page, `leave_${BUYER_EMAIL}`, `LeaveBuyer ${ts}`, 'buyer');
+    const leaveBuyerEmail = `leave_${BUYER_EMAIL}`;
+    await register(page, leaveBuyerEmail, `LeaveBuyer ${ts}`, 'buyer');
+    await createDefaultAddress(page.request, leaveBuyerEmail);
 
     await page.goto('/marketplace');
     const productCard = page.locator(`text=${PRODUCT_NAME}`).first();
