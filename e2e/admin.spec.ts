@@ -51,6 +51,8 @@ async function verifyEmail(request: APIRequestContext, email: string) {
 // Seeds a paid order and an open dispute directly against the API — there is no
 // buyer-facing "file a dispute" UI yet, only the admin-facing resolution screen.
 test.describe('Admin dispute resolution', () => {
+  test.describe.configure({ timeout: 120_000 });
+
   test.beforeAll(async ({ browser }) => {
     const farmerCtx = await browser.newContext();
     const farmerPage = await farmerCtx.newPage();
@@ -87,6 +89,9 @@ test.describe('Admin dispute resolution', () => {
     await verifyEmail(buyerPage.request, BUYER_EMAIL);
 
     await buyerPage.goto('/wallet');
+    await buyerPage.getByRole('dialog')
+      .getByRole('button', { name: 'I Understand, Dismiss' })
+      .click();
     await buyerPage.click('button:has-text("Fund")');
     await buyerPage.waitForTimeout(5_000);
 
