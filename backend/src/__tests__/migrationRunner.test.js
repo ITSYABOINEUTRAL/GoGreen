@@ -7,22 +7,28 @@ const { resolveUndoPath } = require('../../migrate');
 const { getAdapter } = require('../db/migrationRunner');
 
 describe('migration runner failure recovery', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'migrations-'));
-  const sqlite = new Database(':memory:');
-  const db = {
-    isPostgres: false,
-    placeholder: () => '?',
-    exec: async (sql) => sqlite.exec(sql),
-    query: async (sql, params = []) => {
-      if (/^SELECT/i.test(sql)) return { rows: sqlite.prepare(sql).all(...params) };
-      sqlite.prepare(sql).run(...params);
-      return { rows: [] };
-    },
-  };
+  let dir;
+  let sqlite;
+  let db;
 
-  afterAll(() => {
-    sqlite.close();
-    fs.rmSync(dir, { recursive: true });
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'migrations-'));
+    sqlite = new Database(':memory:');
+    db = {
+      isPostgres: false,
+      placeholder: () => '?',
+      exec: async (sql) => sqlite.exec(sql),
+      query: async (sql, params = []) => {
+        if (/^SELECT/i.test(sql)) return { rows: sqlite.prepare(sql).all(...params) };
+        sqlite.prepare(sql).run(...params);
+        return { rows: [] };
+      },
+    };
+  });
+
+  afterEach(() => {
+    if (sqlite?.open) sqlite.close();
+    if (dir) fs.rmSync(dir, { recursive: true, force: true });
   });
 
   it('leaves the failed file pending and resumes after it is fixed', async () => {

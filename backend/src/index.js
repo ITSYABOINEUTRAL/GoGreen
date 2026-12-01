@@ -10,7 +10,7 @@ const { startFailedEmailCleanupJob } = require('./jobs/cleanupFailedEmails');
 const { startProductViewsAggJob } = require('./jobs/aggregateProductViews');
 const { startFreshnessJob } = require('./jobs/processFreshnessAlerts');
 const { startContractMonitor } = require('./jobs/contractMonitor');
-const { startContractRegistrySync } = require('./jobs/contractRegistrySync');
+const { startRegistrySync } = require('./jobs/contractRegistrySync');
 const { startCreatorEarningsMonitor } = require('./jobs/creatorEarningsMonitor');
 const { startPushSubscriptionCleanup } = require('./jobs/cleanupPushSubscriptions');
 const { startExpiryJob } = require('./jobs/deactivateExpiredProducts');
@@ -54,7 +54,7 @@ async function start() {
     startProductViewsAggJob();
     startFreshnessJob();
     startContractMonitor();
-    startContractRegistrySync();
+    startRegistrySync();
     startCreatorEarningsMonitor();
     startPushSubscriptionCleanup();
     startAnonymizeJob();
