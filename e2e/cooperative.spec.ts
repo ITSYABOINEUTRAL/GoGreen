@@ -97,6 +97,12 @@ test.describe('Cooperative flow (#1186)', () => {
     await registerFarmer(page, memberEmail, `Member ${ts}`);
     const memberToken = await loginViaApi(page.request, memberEmail);
     await joinCooperative(page.request, memberToken, profileCoop.id);
+    const memberResponse = await page.request.get('/api/v1/auth/me', {
+      headers: { Authorization: `Bearer ${memberToken}` },
+    });
+    expect(memberResponse.ok()).toBe(true);
+    const member = await memberResponse.json();
+
     const publicCooperatives = await page.request.get(
       `/api/v1/cooperatives?farmer_id=${member.id}`
     );
@@ -109,12 +115,6 @@ test.describe('Cooperative flow (#1186)', () => {
         member_count: 2,
       }),
     ]);
-
-    const memberResponse = await page.request.get('/api/v1/auth/me', {
-      headers: { Authorization: `Bearer ${memberToken}` },
-    });
-    expect(memberResponse.ok()).toBe(true);
-    const member = await memberResponse.json();
 
     await page.goto(`/farmer/${member.id}`);
     await expect(page.getByText(`${COOP_NAME} Profile`, { exact: true })).toBeVisible({
