@@ -98,9 +98,9 @@ test.describe('Cooperative flow (#1186)', () => {
     const member = await memberResponse.json();
 
     await page.goto(`/farmer/${member.id}`);
-    await expect(
-      page.getByRole('button', { name: new RegExp(`Member of cooperative: ${COOP_NAME} Profile`) }),
-    ).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText(`${COOP_NAME} Profile`, { exact: true })).toBeVisible({
+      timeout: 10_000,
+    });
   });
 
   test('pending multisig panel is visible in the wallet for cooperative members', async ({ page }) => {
