@@ -102,3 +102,12 @@ describe('Settings account deletion', () => {
     await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/login', { replace: true }));
   });
 });
+
+describe('Settings security controls', () => {
+  it('renders a single two-factor authentication control', async () => {
+    renderSettings();
+
+    await screen.findByRole('button', { name: 'Enable 2FA' });
+    expect(screen.getAllByRole('button', { name: 'Enable 2FA' })).toHaveLength(1);
+  });
+});

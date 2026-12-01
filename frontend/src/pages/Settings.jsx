@@ -678,7 +678,6 @@ export default function Settings() {
           <ProfileSettings showToast={showToast} />
           <SettingsAccountBody showToast={showToast} />
           <PasswordChangeForm />
-          <TwoFactorAuth />
           <SeedPhraseBackup />
           <div style={s.card}>
             <div style={s.section}>Security</div>
