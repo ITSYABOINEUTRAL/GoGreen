@@ -29,9 +29,9 @@ const s = {
   disclaimerIcon:   { fontSize: 20, flexShrink: 0, marginTop: 1 },
   disclaimerBody:   { flex: 1, fontSize: 13, color: '#5d4037', lineHeight: 1.5 },
   disclaimerTitle:  { fontWeight: 700, fontSize: 14, marginBottom: 3, color: '#e65100' },
-  disclaimerDismiss:{ background: 'none', border: 'none', cursor: 'pointer', color: '#999', fontSize: 18, lineHeight: 1, padding: 0, flexShrink: 0 },
+  disclaimerDismiss:{ background: 'none', border: 'none', cursor: 'pointer', color: '#666', fontSize: 18, lineHeight: 1, padding: 0, flexShrink: 0 },
   balance:          { fontSize: 40, fontWeight: 700, color: '#2d6a4f' },
-  key:              { fontSize: 12, color: '#888', wordBreak: 'break-all', marginTop: 8, fontFamily: 'monospace' },
+  key:              { fontSize: 12, color: '#666', wordBreak: 'break-all', marginTop: 8, fontFamily: 'monospace' },
   btn:              { background: '#2d6a4f', color: '#fff', border: 'none', borderRadius: 8, padding: '10px 20px', cursor: 'pointer', fontWeight: 600, marginTop: 16, minHeight: 44 },
   btnSm:            { background: '#2d6a4f', color: '#fff', border: 'none', borderRadius: 6, padding: '5px 12px', cursor: 'pointer', fontWeight: 600, fontSize: 13 },
   btnDanger:        { background: '#c0392b', color: '#fff', border: 'none', borderRadius: 6, padding: '5px 12px', cursor: 'pointer', fontWeight: 600, fontSize: 13 },
@@ -39,7 +39,7 @@ const s = {
   tx:               { borderBottom: '1px solid #eee', padding: '12px 0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' },
   sent:             { color: '#c0392b', fontWeight: 600 },
   recv:             { color: '#2d6a4f', fontWeight: 600 },
-  hash:             { fontSize: 11, color: '#aaa', fontFamily: 'monospace', marginTop: 2 },
+  hash:             { fontSize: 11, color: '#666', fontFamily: 'monospace', marginTop: 2 },
   msg:              { padding: '10px 14px', borderRadius: 8, marginTop: 12, fontSize: 14 },
   label:            { display: 'block', fontSize: 13, color: '#555', marginBottom: 4, marginTop: 14 },
   input:            { width: '100%', padding: '9px 12px', border: '1px solid #ddd', borderRadius: 8, fontSize: 16, boxSizing: 'border-box', minHeight: 44 },
@@ -51,7 +51,7 @@ const s = {
   assetRow:         { display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 0', borderBottom: '1px solid #f0f0f0' },
   assetCode:        { fontWeight: 700, fontSize: 15, color: '#2d6a4f' },
   assetBal:         { fontSize: 14, color: '#333', fontWeight: 600 },
-  assetIssuer:      { fontSize: 11, color: '#aaa', fontFamily: 'monospace', marginTop: 2 },
+  assetIssuer:      { fontSize: 11, color: '#666', fontFamily: 'monospace', marginTop: 2 },
 };
 
 if (typeof document !== 'undefined' && !document.getElementById('wallet-toast-style')) {
@@ -457,7 +457,7 @@ export default function Wallet() {
         role="status"
         aria-label={sseConnected ? 'Live updates connected' : 'Live updates disconnected'}
         title={sseConnected ? 'Live updates connected' : 'Live updates disconnected'}
-        style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginBottom: 16, fontSize: 12, color: sseConnected ? '#2d6a4f' : '#999' }}
+        style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginBottom: 16, fontSize: 12, color: sseConnected ? '#2d6a4f' : '#666' }}
       >
         <span
           style={{
@@ -507,10 +507,10 @@ export default function Wallet() {
       {loading && !loadError ? <Spinner /> : (
         <>
           <div style={s.card}>
-            <div style={{ fontSize: 13, color: '#888', marginBottom: 4 }}>XLM Balance</div>
+            <div style={{ fontSize: 13, color: '#666', marginBottom: 4 }}>XLM Balance</div>
             <div style={s.balance}>{wallet ? wallet.balance.toFixed(2) : '-'} XLM</div>
             {wallet && usd(wallet.balance) && (
-              <div style={{ fontSize: 12, color: '#888', marginTop: 2 }}>
+              <div style={{ fontSize: 12, color: '#666', marginTop: 2 }}>
                 {usd(wallet.balance)} <span style={{ fontSize: 11, color: '#bbb' }}>approx.</span>
               </div>
             )}
@@ -518,13 +518,13 @@ export default function Wallet() {
               Available to withdraw: {wallet ? (wallet.availableBalance ?? calculateSpendableBalance(wallet.balance, wallet.subentries)).toFixed(2) : '-'} XLM
             </div>
             {wallet && wallet.availableBalance && usd(wallet.availableBalance) && (
-              <div style={{ fontSize: 12, color: '#888', marginTop: 2 }}>
+              <div style={{ fontSize: 12, color: '#666', marginTop: 2 }}>
                 {usd(wallet.availableBalance)} <span style={{ fontSize: 11, color: '#bbb' }}>approx.</span>
               </div>
             )}
-            <div style={{ fontSize: 12, color: '#888', marginTop: 2 }}>Includes 1.00 XLM base reserve</div>
+            <div style={{ fontSize: 12, color: '#666', marginTop: 2 }}>Includes 1.00 XLM base reserve</div>
             <div style={s.key}>{wallet?.publicKey}</div>
-            <div style={{ fontSize: 12, color: '#888', marginTop: 10 }}>
+            <div style={{ fontSize: 12, color: '#666', marginTop: 10 }}>
               <span style={{ background: '#fff3cd', color: '#856404', border: '1px solid #ffc107', borderRadius: 4, padding: '1px 7px', fontWeight: 600, fontSize: 11 }}>TESTNET</span>
               {' '}XLM shown here has no real-world value.
             </div>
@@ -545,13 +545,13 @@ export default function Wallet() {
           {/* Pending Claims section — claimable balances from pre-orders / escrow refunds */}
           {(claimableLoading || claimableBalances.length > 0) && (            <div style={s.card} data-testid="pending-claims-section">
               <h3 style={{ marginBottom: 4, color: '#333' }}>⏳ Pending Claims</h3>
-              <p style={{ fontSize: 13, color: '#888', marginBottom: 16 }}>
+              <p style={{ fontSize: 13, color: '#666', marginBottom: 16 }}>
                 Funds locked in Stellar claimable balances (e.g. pre-order refunds) waiting to be claimed.
               </p>
               {claimableLoading ? (
-                <p style={{ color: '#aaa', fontSize: 14 }}>Loading...</p>
+                <p style={{ color: '#666', fontSize: 14 }}>Loading...</p>
               ) : claimableBalances.length === 0 ? (
-                <p style={{ color: '#aaa', fontSize: 14 }}>No pending claims.</p>
+                <p style={{ color: '#666', fontSize: 14 }}>No pending claims.</p>
               ) : (
                 <div>
                   {claimableBalances.map(b => {
@@ -575,20 +575,20 @@ export default function Wallet() {
                         }}
                       >
                         <div style={{ flex: 1, minWidth: 0 }}>
-                          <div style={{ fontFamily: 'monospace', fontSize: 12, color: '#888', marginBottom: 3, wordBreak: 'break-all' }}>
+                          <div style={{ fontFamily: 'monospace', fontSize: 12, color: '#666', marginBottom: 3, wordBreak: 'break-all' }}>
                             ID: {shortId}
                           </div>
                           <div style={{ fontWeight: 700, fontSize: 16, color: '#2d6a4f' }}>
                             {parseFloat(b.amount).toFixed(2)} XLM
                           </div>
-                          <div style={{ fontSize: 12, color: '#888', marginTop: 2 }}>
+                          <div style={{ fontSize: 12, color: '#666', marginTop: 2 }}>
                             {condition}
                           </div>
                         </div>
                         <button
                           data-testid={`claim-btn-${b.id}`}
                           style={{
-                            background: isClaiming ? '#888' : '#2d6a4f',
+                            background: isClaiming ? '#666' : '#2d6a4f',
                             color: '#fff',
                             border: 'none',
                             borderRadius: 8,
@@ -740,7 +740,7 @@ export default function Wallet() {
             )}
 
             {customBalances.length === 0 ? (
-              <p style={{ color: '#aaa', fontSize: 14 }}>No custom asset trustlines yet. Add one above to hold USDC or other Stellar assets.</p>
+              <p style={{ color: '#666', fontSize: 14 }}>No custom asset trustlines yet. Add one above to hold USDC or other Stellar assets.</p>
             ) : (
               customBalances.map(b => {
                 const isRewardToken = wallet?.rewardToken && b.asset_code === wallet.rewardToken.code && b.asset_issuer === wallet.rewardToken.issuer;
@@ -772,7 +772,7 @@ export default function Wallet() {
 
           <div style={s.card}>
             <h3 style={{ marginBottom: 4, color: '#333' }}>Withdraw XLM</h3>
-            <p style={{ fontSize: 13, color: '#888', marginBottom: 8 }}>Transfer XLM from your platform wallet to any Stellar public key.</p>
+            <p style={{ fontSize: 13, color: '#666', marginBottom: 8 }}>Transfer XLM from your platform wallet to any Stellar public key.</p>
             <form onSubmit={handleSend} noValidate>
               <label style={s.label}>Destination Address</label>
               <input
@@ -793,7 +793,7 @@ export default function Wallet() {
                   Insufficient balance. You have {availableBalance.toFixed(2)} XLM available.
                 </div>
               )}
-              <label style={s.label}>Memo <span style={{ color: '#aaa', fontWeight: 400 }}>(optional, max 28 chars)</span></label>
+              <label style={s.label}>Memo <span style={{ color: '#666', fontWeight: 400 }}>(optional, max 28 chars)</span></label>
               <input
                 style={s.input} type="text" maxLength={28} placeholder="e.g. payment for order #42"
                 value={sendForm.memo}
@@ -817,9 +817,9 @@ export default function Wallet() {
 
           <div style={s.card}>
             <h3 style={{ marginBottom: 4, color: '#333' }}>Referral Program</h3>
-            <p style={{ fontSize: 13, color: '#888', marginBottom: 16 }}>Earn 1 XLM for every friend who joins and places their first order.</p>
+            <p style={{ fontSize: 13, color: '#666', marginBottom: 16 }}>Earn 1 XLM for every friend who joins and places their first order.</p>
             <div style={{ background: '#f8f9fa', padding: 16, borderRadius: 8, border: '1px dashed #ced4da' }}>
-              <div style={{ fontSize: 12, color: '#6c757d', marginBottom: 4, textTransform: 'uppercase', fontWeight: 600 }}>Your Referral Code</div>
+              <div style={{ fontSize: 12, color: '#666', marginBottom: 4, textTransform: 'uppercase', fontWeight: 600 }}>Your Referral Code</div>
               <div style={{ fontSize: 20, fontWeight: 700, color: '#2d6a4f', fontFamily: 'monospace', letterSpacing: 1 }}>
                 {wallet?.referralCode || '-'}
               </div>
@@ -836,7 +836,7 @@ export default function Wallet() {
           )}
         </h3>
         {alerts.length === 0 ? (
-          <p style={{ color: '#888', fontSize: 14 }}>No alerts yet.</p>
+          <p style={{ color: '#666', fontSize: 14 }}>No alerts yet.</p>
         ) : (
           alerts.map((alert) => (
             <div key={alert.id} style={{ borderBottom: '1px solid #eee', padding: '10px 0', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', opacity: alert.read_at ? 0.6 : 1 }}>
@@ -845,7 +845,7 @@ export default function Wallet() {
                   {alert.type === 'large_payment' ? '⚠️ Large Payment' : '❌ Failed Transactions'}
                 </div>
                 <div style={{ fontSize: 13, color: '#555', marginTop: 2 }}>{alert.message}</div>
-                <div style={{ fontSize: 11, color: '#aaa', marginTop: 2 }}>{new Date(alert.created_at).toLocaleString()}</div>
+                <div style={{ fontSize: 11, color: '#666', marginTop: 2 }}>{new Date(alert.created_at).toLocaleString()}</div>
               </div>
               {!alert.read_at && (
                 <button
@@ -872,7 +872,7 @@ export default function Wallet() {
           </div>
         )}
         {streams.length === 0 ? (
-          <p style={{ color: '#888', fontSize: 14 }}>You have no active payment streams yet.</p>
+          <p style={{ color: '#666', fontSize: 14 }}>You have no active payment streams yet.</p>
         ) : (
           streams.map((stream) => {
             const isSender = stream.sender === wallet?.publicKey || stream.role === 'sender';
@@ -882,11 +882,11 @@ export default function Wallet() {
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontWeight: 600, color: '#333' }}>
                     {isSender ? '↑ Streaming to' : '↓ Streaming from'}{' '}
-                    <span style={{ fontFamily: 'monospace', fontSize: 12, color: '#888' }}>
+                    <span style={{ fontFamily: 'monospace', fontSize: 12, color: '#666' }}>
                       {counterparty ? `${counterparty.slice(0, 8)}...${counterparty.slice(-4)}` : '-'}
                     </span>
                   </div>
-                  <div style={{ fontSize: 12, color: '#888', marginTop: 2 }}>
+                  <div style={{ fontSize: 12, color: '#666', marginTop: 2 }}>
                     Rate: {Number(stream.rate).toFixed(4)} XLM/sec · Deposit remaining: {Number(stream.deposit_remaining ?? stream.depositRemaining ?? 0).toFixed(2)} XLM
                   </div>
                   <div style={{ fontSize: 13, color: '#2d6a4f', marginTop: 4, fontWeight: 600 }}>
@@ -917,7 +917,7 @@ export default function Wallet() {
 
       <div style={s.card}>
         <h3 style={{ marginBottom: 16, color: '#333' }}>Transaction History</h3>
-        {txs.length === 0 && <p style={{ color: '#888', fontSize: 14 }}>No transactions yet. Fund your wallet and make a purchase.</p>}
+        {txs.length === 0 && <p style={{ color: '#666', fontSize: 14 }}>No transactions yet. Fund your wallet and make a purchase.</p>}
         {txs.map((tx) => {
           const counterpartyKey = tx.type === 'sent' ? tx.to : tx.from;
           const counterpartyFed = tx.type === 'sent' ? tx.to_federation : tx.from_federation;
@@ -928,23 +928,23 @@ export default function Wallet() {
                   {tx.type === 'sent' ? '↑ Sent' : '↓ Received'} {parseFloat(tx.amount).toFixed(2)} XLM
                 </div>
                 {usd(parseFloat(tx.amount)) && (
-                  <div style={{ fontSize: 11, color: '#aaa', marginTop: 1 }}>
+                  <div style={{ fontSize: 11, color: '#666', marginTop: 1 }}>
                     {usd(parseFloat(tx.amount))}
                   </div>
                 )}
-                <div style={{ fontSize: 12, color: '#888', marginTop: 2 }}>{new Date(tx.created_at).toLocaleString()}</div>
+                <div style={{ fontSize: 12, color: '#666', marginTop: 2 }}>{new Date(tx.created_at).toLocaleString()}</div>
                 <div style={{ fontSize: 12, color: '#555', marginTop: 4 }}>
                   {tx.type === 'sent' ? 'To: ' : 'From: '}
                   {counterpartyFed && (
                     <span style={{ fontWeight: 600, marginRight: 4 }}>{counterpartyFed}</span>
                   )}
-                  <span style={{ fontFamily: 'monospace', fontSize: 11, color: '#aaa', wordBreak: 'break-all' }}>
+                  <span style={{ fontFamily: 'monospace', fontSize: 11, color: '#666', wordBreak: 'break-all' }}>
                     {counterpartyKey}
                   </span>
                   <button
                     title="Copy public key"
                     onClick={() => navigator.clipboard.writeText(counterpartyKey)}
-                    style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 13, padding: '0 4px', color: '#888', verticalAlign: 'middle' }}
+                    style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 13, padding: '0 4px', color: '#666', verticalAlign: 'middle' }}
                   >⧉</button>
                 </div>
                 <div style={s.hash}>{tx.transaction_hash}</div>
