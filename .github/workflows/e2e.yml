@@ -74,7 +74,7 @@ jobs:
         working-directory: frontend
 
       - name: Start backend
-        run: npm start &
+        run: npm start > "$RUNNER_TEMP/gogreen-backend.log" 2>&1 &
         working-directory: backend
         env:
           JWT_SECRET: ci-e2e-secret-0123456789abcdef
@@ -82,7 +82,7 @@ jobs:
           SMTP_HOST: ""
 
       - name: Start frontend preview
-        run: npx vite preview --port 3000 &
+        run: npx vite preview --port 3000 > "$RUNNER_TEMP/gogreen-preview.log" 2>&1 &
         working-directory: frontend
 
       - name: Wait for servers
@@ -194,6 +194,16 @@ jobs:
           CI: "true"
           ADMIN_EMAIL: e2e-admin@test.invalid
           ADMIN_PASSWORD: TestPass1!
+
+      - name: Show E2E service logs on failure
+        if: failure()
+        run: |
+          for log in "$RUNNER_TEMP/gogreen-backend.log" "$RUNNER_TEMP/gogreen-preview.log"; do
+            if [ -f "$log" ]; then
+              echo "--- $log (last 120 lines) ---"
+              tail -n 120 "$log"
+            fi
+          done
 
       - name: Run auth spec against production build
         run: npx playwright test --project=auth-prod auth.spec.ts

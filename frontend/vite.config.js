@@ -8,6 +8,27 @@ const pkg = JSON.parse(readFileSync('./package.json', 'utf8'));
 // Raise these deliberately and document the reason — do not bump silently.
 const INITIAL_CHUNK_BUDGET_KB = 500;   // vendor + index combined initial load
 const TOTAL_BUNDLE_BUDGET_KB  = 5000;  // whole dist/assets directory
+const API_PROXY_TARGET = process.env.VITE_API_URL || 'http://127.0.0.1:4000';
+
+function createApiProxy() {
+  return {
+    target: API_PROXY_TARGET,
+    configure(proxy) {
+      proxy.on('error', (error, req) => {
+        console.error(
+          `[vite-api-proxy] ${req.method} ${req.url}: ${error.code || error.message}`
+        );
+      });
+      proxy.on('proxyRes', (response, req) => {
+        if (response.statusCode >= 500) {
+          console.error(
+            `[vite-api-proxy] upstream HTTP ${response.statusCode} for ${req.method} ${req.url}`
+          );
+        }
+      });
+    },
+  };
+}
 
 // Vite's `define` only rewrites modules it bundles. Files in `public/` are
 // copied verbatim, so `self.__APP_VERSION__` inside `public/sw.js` would stay
@@ -79,12 +100,12 @@ export default defineConfig({
   server: {
     port: 3000,
     proxy: {
-      '/api': process.env.VITE_API_URL || 'http://127.0.0.1:4000',
+      '/api': createApiProxy(),
     },
   },
   preview: {
     proxy: {
-      '/api': process.env.VITE_API_URL || 'http://127.0.0.1:4000',
+      '/api': createApiProxy(),
     },
   },
   test: {
