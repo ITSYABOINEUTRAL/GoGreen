@@ -127,7 +127,7 @@ jobs:
                 name: `E2E proxy probe ${name}`,
                 email: `e2e-proxy-${crypto.randomUUID()}@test.invalid`,
                 password: 'TestPass1!',
-                role: 'buyer',
+                role: 'farmer',
               }),
             });
             const body = await response.text();
@@ -154,8 +154,40 @@ jobs:
           ADMIN_EMAIL: e2e-admin@test.invalid
           ADMIN_PASSWORD: TestPass1!
 
+      - name: Verify farmer registration after seeding
+        run: |
+          node --input-type=module <<'NODE'
+          for (const [name, url] of [
+            ['direct farmer registration', 'http://127.0.0.1:4000/api/v1/auth/register'],
+            ['proxied farmer registration', 'http://localhost:3000/api/v1/auth/register'],
+          ]) {
+            const response = await fetch(url, {
+              method: 'POST',
+              headers: {
+                'content-type': 'application/json',
+                origin: 'http://localhost:3000',
+              },
+              body: JSON.stringify({
+                name: `E2E farmer probe ${name}`,
+                email: `e2e-farmer-${crypto.randomUUID()}@test.invalid`,
+                password: 'TestPass1!',
+                role: 'farmer',
+              }),
+            });
+            const body = await response.text();
+            if (!response.ok) {
+              throw new Error(`${name} returned HTTP ${response.status}: ${body}`);
+            }
+            const payload = JSON.parse(body);
+            if (typeof payload.token !== 'string' || !payload.user?.id) {
+              throw new Error(`${name} did not return an authenticated user`);
+            }
+            console.log(`${name}: HTTP ${response.status}`);
+          }
+          NODE
+
       - name: Run E2E tests
-        run: npx playwright test --project=chromium
+        run: npx playwright test --project=chromium --max-failures=1
         working-directory: e2e
         env:
           BASE_URL: http://localhost:3000
