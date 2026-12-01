@@ -86,12 +86,21 @@ test.describe('Farmer journey', () => {
 
     await buyerPage.waitForURL(/\/product\//);
     await buyerPage.click('button:has-text("Buy Now")');
-    await buyerPage.waitForTimeout(15_000); // Stellar tx confirmation
+    await expect(
+      buyerPage
+        .locator('text=success')
+        .or(buyerPage.locator('text=TX'))
+        .or(buyerPage.locator('text=paid'))
+        .first()
+    ).toBeVisible({ timeout: 30_000 });
 
     await buyerCtx.close();
 
     // Farmer sees the sale
-    await page.reload();
-    await expect(page.getByRole('cell', { name: SALES_PRODUCT_NAME, exact: true })).toBeVisible({ timeout: 10_000 });
+    await page.goto('/dashboard');
+    const incomingOrders = page.getByRole('heading', { name: /Incoming Orders/ }).locator('..');
+    await expect(incomingOrders.getByText(SALES_PRODUCT_NAME, { exact: true })).toBeVisible({
+      timeout: 10_000,
+    });
   });
 });
