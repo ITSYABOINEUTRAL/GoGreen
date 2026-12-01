@@ -16,18 +16,20 @@ describe('email verification service', () => {
     expect(token).toMatch(/^[a-f0-9]{64}$/);
     expect(db.query).toHaveBeenCalledWith(expect.stringContaining('UPDATE users'), [
       token,
-      expect.any(Date),
+      expect.any(String),
       7,
     ]);
+    expect(Date.parse(db.query.mock.calls[0][1][1])).toBeGreaterThan(Date.now());
   });
 
   it('verifies a valid token', async () => {
     const db = makeDb({ id: 7 });
     await expect(verifyEmail(db, 'token')).resolves.toEqual({ ok: true, userId: 7 });
     expect(db.query).toHaveBeenCalledWith(expect.stringContaining('email_verified_at'), [
-      expect.any(Date),
+      expect.any(String),
       7,
     ]);
+    expect(Date.parse(db.query.mock.calls[0][1][1])).not.toBeNaN();
   });
 
   it('rejects expired or invalid tokens', async () => {

@@ -23,7 +23,7 @@ async function issueVerificationToken(dbOrUserId, maybeUserId) {
     `UPDATE users
      SET email_verification_token = $1, email_verification_expires_at = $2
      WHERE id = $3`,
-    [token, expiresAt, userId]
+    [token, expiresAt.toISOString(), userId]
   );
   return token;
 }
@@ -37,7 +37,7 @@ async function verifyEmail(dbOrToken, maybeToken) {
        AND email_verification_expires_at > $2
        AND email_verified_at IS NULL
      LIMIT 1`,
-    [token, new Date()]
+    [token, new Date().toISOString()]
   );
   const user = rows[0];
   if (!user) return { ok: false, error: 'Token is invalid or expired.' };
@@ -48,7 +48,7 @@ async function verifyEmail(dbOrToken, maybeToken) {
          email_verification_token = NULL,
          email_verification_expires_at = NULL
      WHERE id = $2`,
-    [new Date(), user.id]
+    [new Date().toISOString(), user.id]
   );
 
   return { ok: true, userId: user.id };
