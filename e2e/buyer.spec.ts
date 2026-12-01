@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { dismissTestnetDisclaimer, verifyRegisteredEmail } from './helpers/testSetup';
+import { dismissTestnetDisclaimer, getMarketplaceProductCard, verifyRegisteredEmail } from './helpers/testSetup';
 
 const ts = Date.now();
 const BUYER_EMAIL = `buyer_${ts}@test.invalid`;
@@ -67,7 +67,9 @@ test.describe('Buyer journey', () => {
     await page.goto('/marketplace');
     await page.fill('input[aria-label*="earch"]', PRODUCT_NAME);
     await page.waitForTimeout(800);
-    await expect(page.locator(`[aria-label="View ${PRODUCT_NAME}"]`).first()).toBeVisible({ timeout: 10_000 });
+    const card = getMarketplaceProductCard(page, PRODUCT_NAME);
+    await expect(card).toBeVisible({ timeout: 10_000 });
+    await expect(card.getByRole('button', { name: 'View', exact: true })).toBeVisible();
   });
 
   test('complete a purchase', async ({ page }) => {
@@ -86,9 +88,9 @@ test.describe('Buyer journey', () => {
     await page.goto('/marketplace');
     await page.fill('input[aria-label*="earch"]', PRODUCT_NAME);
     await page.waitForTimeout(800);
-    const card = page.locator(`[aria-label="View ${PRODUCT_NAME}"]`).first();
+    const card = getMarketplaceProductCard(page, PRODUCT_NAME);
     await expect(card).toBeVisible({ timeout: 10_000 });
-    await card.click();
+    await card.getByRole('button', { name: 'View', exact: true }).click();
 
     await page.waitForURL(/\/product\//);
     await page.click('button:has-text("Buy Now")');

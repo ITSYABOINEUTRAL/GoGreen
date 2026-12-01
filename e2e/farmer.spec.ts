@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { dismissTestnetDisclaimer, verifyRegisteredEmail } from './helpers/testSetup';
+import { dismissTestnetDisclaimer, getMarketplaceProductCard, verifyRegisteredEmail } from './helpers/testSetup';
 
 const ts = Date.now();
 const LISTING_EMAIL = `farmer_listing_${ts}@test.invalid`;
@@ -74,9 +74,9 @@ test.describe('Farmer journey', () => {
     await buyerPage.goto('/marketplace');
     await buyerPage.fill('input[aria-label*="earch"]', SALES_PRODUCT_NAME);
     await buyerPage.waitForTimeout(1_000);
-    const card = buyerPage.locator(`[aria-label="View ${SALES_PRODUCT_NAME}"]`).first();
+    const card = getMarketplaceProductCard(buyerPage, SALES_PRODUCT_NAME);
     await expect(card).toBeVisible({ timeout: 10_000 });
-    await card.click();
+    await card.getByRole('button', { name: 'View', exact: true }).click();
 
     await buyerPage.waitForURL(/\/product\//);
     await buyerPage.click('button:has-text("Buy Now")');

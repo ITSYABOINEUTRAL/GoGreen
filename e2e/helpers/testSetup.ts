@@ -33,3 +33,7 @@ export async function dismissTestnetDisclaimer(page: Page) {
   await disclaimer.getByRole('button', { name: 'I Understand, Dismiss' }).click();
   await expect(disclaimer).toBeHidden();
 }
+
+export function getMarketplaceProductCard(page: Page, productName: string) {
+  return page.locator('#product-grid > div').filter({ hasText: productName }).first();
+}

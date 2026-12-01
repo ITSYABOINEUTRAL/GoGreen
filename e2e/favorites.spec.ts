@@ -22,7 +22,7 @@
  */
 
 import { test, expect } from '@playwright/test';
-import { verifyRegisteredEmail } from './helpers/testSetup';
+import { getMarketplaceProductCard, verifyRegisteredEmail } from './helpers/testSetup';
 
 const ts            = Date.now();
 const FARMER_EMAIL  = `farmer_fav_${ts}@test.invalid`;
@@ -83,19 +83,19 @@ test.describe('Favorites persistence (#1046)', () => {
     // ── Step 2: Locate the product card ────────────────────────────────────
     await page.fill('input[aria-label*="earch"]', PRODUCT_NAME);
     await page.waitForTimeout(800); // debounce + search fetch
-    const card = page.locator(`[aria-label="View ${PRODUCT_NAME}"]`).first();
+    const card = getMarketplaceProductCard(page, PRODUCT_NAME);
     await expect(card).toBeVisible({ timeout: 10_000 });
 
     // ── Step 3: Favourite the product ──────────────────────────────────────
-    // The favourite button sits inside the same card container.  Select it by
-    // its title attribute which Marketplace.jsx sets explicitly.
-    const addBtn = page.locator('[title="Add to favorites"]').first();
+    // The favourite button sits inside the same card container and exposes its
+    // current action as an accessible name.
+    const addBtn = card.getByRole('button', { name: 'Add to favorites' });
     await expect(addBtn).toBeVisible({ timeout: 5_000 });
     await addBtn.click();
 
-    // After clicking, optimistic update flips the title immediately;
+    // After clicking, optimistic update flips the accessible name immediately;
     // the API call fires in the background.
-    const removeBtn = page.locator('[title="Remove from favorites"]').first();
+    const removeBtn = card.getByRole('button', { name: 'Remove from favorites' });
     await expect(removeBtn).toBeVisible({ timeout: 5_000 });
 
     // Wait for the API call to complete before logging out so we don't log
@@ -118,13 +118,15 @@ test.describe('Favorites persistence (#1046)', () => {
     await page.fill('input[aria-label*="earch"]', PRODUCT_NAME);
     await page.waitForTimeout(800); // debounce + context re-hydration
 
-    const removeBtnAfterLogin = page.locator('[title="Remove from favorites"]').first();
+    const cardAfterLogin = getMarketplaceProductCard(page, PRODUCT_NAME);
+    await expect(cardAfterLogin).toBeVisible({ timeout: 10_000 });
+    const removeBtnAfterLogin = cardAfterLogin.getByRole('button', { name: 'Remove from favorites' });
     await expect(removeBtnAfterLogin).toBeVisible({ timeout: 10_000 });
 
     // ── Cleanup: Un-favourite to leave DB clean ──────────────────────────────
     await removeBtnAfterLogin.click();
     await expect(
-      page.locator('[title="Add to favorites"]').first(),
+      cardAfterLogin.getByRole('button', { name: 'Add to favorites' }),
     ).toBeVisible({ timeout: 5_000 });
   });
 });
