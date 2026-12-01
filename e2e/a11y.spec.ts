@@ -87,7 +87,9 @@ test.describe('Accessibility (axe)', () => {
     await page.fill('#prod-qty', '20');
     await page.fill('#prod-unit', 'kg');
     await page.click('form button[type="submit"]:has-text("List Product")');
-    await expect(page.locator(`text=${PRODUCT_NAME}`)).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole('cell', { name: PRODUCT_NAME, exact: true })).toBeVisible({
+      timeout: 10_000,
+    });
 
     const loginRes = await page.request.post('/api/v1/auth/login', {
       data: { email: FARMER_EMAIL, password: PASS },
