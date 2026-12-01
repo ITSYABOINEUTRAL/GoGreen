@@ -144,7 +144,7 @@ class WaitlistService {
    */
   async _validateBuyer(buyerId) {
     try {
-      const { rows } = await db.query('SELECT id, role, is_active FROM users WHERE id = $1', [
+      const { rows } = await db.query('SELECT id, role, active AS is_active FROM users WHERE id = $1', [
         buyerId,
       ]);
 
@@ -176,7 +176,9 @@ class WaitlistService {
   async _validateProduct(productId) {
     try {
       const { rows } = await db.query(
-        'SELECT id, name, quantity, is_active, max_quantity_per_order FROM products WHERE id = $1',
+        `SELECT id, name, quantity, active AS is_active,
+                max_order_per_buyer AS max_quantity_per_order
+         FROM products WHERE id = $1`,
         [productId]
       );
 
@@ -240,7 +242,7 @@ class WaitlistService {
     try {
       // Get product-specific quantity limits
       const { rows: productRows } = await db.query(
-        'SELECT max_quantity_per_order FROM products WHERE id = $1',
+        'SELECT max_order_per_buyer AS max_quantity_per_order FROM products WHERE id = $1',
         [productId]
       );
 
@@ -478,7 +480,7 @@ class WaitlistService {
         `SELECT we.*, p.name as product_name, p.price as product_price, p.quantity as product_stock
          FROM waitlist_entries we
          JOIN products p ON we.product_id = p.id
-         WHERE we.buyer_id = $1 AND p.is_active = true
+         WHERE we.buyer_id = $1 AND p.active = true
          ORDER BY we.created_at ASC`,
         [buyerId]
       );
@@ -532,7 +534,7 @@ class WaitlistService {
         SELECT we.*, u.name as buyer_name, u.email as buyer_email
         FROM waitlist_entries we
         JOIN users u ON we.buyer_id = u.id
-        WHERE we.product_id = $1 AND u.is_active = true
+        WHERE we.product_id = $1 AND u.active = true
         ORDER BY we.position ASC
       `;
 
@@ -583,7 +585,7 @@ class WaitlistService {
         `SELECT COUNT(*) as count 
          FROM waitlist_entries we
          JOIN users u ON we.buyer_id = u.id
-         WHERE we.product_id = $1 AND u.is_active = true`,
+         WHERE we.product_id = $1 AND u.active = true`,
         [productId]
       );
 
@@ -630,7 +632,7 @@ class WaitlistService {
           `SELECT we.id 
            FROM waitlist_entries we
            JOIN users u ON we.buyer_id = u.id
-           WHERE we.product_id = $1 AND u.is_active = true
+           WHERE we.product_id = $1 AND u.active = true
            ORDER BY we.created_at ASC`,
           [productId]
         );

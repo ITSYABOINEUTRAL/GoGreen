@@ -598,7 +598,7 @@ GoGreen`;
     try {
       // Get product details
       const { rows: productRows } = await db.query(
-        'SELECT * FROM products WHERE id = $1 AND is_active = true',
+        'SELECT * FROM products WHERE id = $1 AND active = true',
         [productId]
       );
 
@@ -618,7 +618,7 @@ GoGreen`;
                 u.stellar_public_key, u.stellar_secret_key
          FROM waitlist_entries we
          JOIN users u ON we.buyer_id = u.id
-         WHERE we.product_id = $1 AND u.is_active = true
+         WHERE we.product_id = $1 AND u.active = true
          ORDER BY we.position ASC`,
         [productId]
       );
@@ -768,7 +768,7 @@ GoGreen`;
         `SELECT we.id 
          FROM waitlist_entries we
          JOIN users u ON we.buyer_id = u.id
-         WHERE we.product_id = $1 AND u.is_active = true
+         WHERE we.product_id = $1 AND u.active = true
          ORDER BY we.created_at ASC`,
         [productId]
       );
