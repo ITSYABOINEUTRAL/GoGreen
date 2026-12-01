@@ -104,6 +104,34 @@ describe('LoadingProvider', () => {
     expect(screen.getByTestId('loading').textContent).toBe('off');
   });
 
+  it('hides after a quick follow-up request during the minimum display window', () => {
+    renderWithProvider();
+    act(() => {
+      screen.getByTestId('start').click();
+      vi.advanceTimersByTime(SHOW_DELAY_MS);
+    });
+    expect(screen.getByTestId('loading').textContent).toBe('on');
+
+    act(() => {
+      screen.getByTestId('stop').click();
+      vi.advanceTimersByTime(100);
+      screen.getByTestId('start').click();
+      vi.advanceTimersByTime(50);
+      screen.getByTestId('stop').click();
+    });
+    expect(screen.getByTestId('loading').textContent).toBe('on');
+
+    act(() => {
+      vi.advanceTimersByTime(MIN_DISPLAY_MS - 100 - 50 - 1);
+    });
+    expect(screen.getByTestId('loading').textContent).toBe('on');
+
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(screen.getByTestId('loading').textContent).toBe('off');
+  });
+
   it('throws when useLoading is used outside LoadingProvider', () => {
     function Orphan() {
       useLoading();

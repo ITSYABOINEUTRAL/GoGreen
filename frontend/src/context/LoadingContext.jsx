@@ -13,6 +13,7 @@ const MIN_DISPLAY_MS = 300;
 export function LoadingProvider({ children }) {
   const [loading, setLoading] = useState(false);
   const countRef = useRef(0);
+  const loadingRef = useRef(false);
   const showTimerRef = useRef(null);
   const minMetRef = useRef(false);
   const minTimerRef = useRef(null);
@@ -20,6 +21,11 @@ export function LoadingProvider({ children }) {
   const startLoading = useCallback(() => {
     countRef.current += 1;
     if (countRef.current === 1) {
+      // If the overlay is already visible, keep its minimum-display timer.
+      // Clearing it here can leave the overlay stuck after a short follow-up
+      // request completes before a replacement timer is scheduled.
+      if (loadingRef.current) return;
+
       // First concurrent caller — wait before showing the overlay so quick
       // requests (and background work) don't cause a flash.
       clearTimeout(showTimerRef.current);
@@ -28,11 +34,15 @@ export function LoadingProvider({ children }) {
       showTimerRef.current = setTimeout(() => {
         // Only show if the request is still in flight after the delay.
         if (countRef.current === 0) return;
+        loadingRef.current = true;
         setLoading(true);
         minTimerRef.current = setTimeout(() => {
           minMetRef.current = true;
           // If all callers have already finished, hide now
-          if (countRef.current === 0) setLoading(false);
+          if (countRef.current === 0) {
+            loadingRef.current = false;
+            setLoading(false);
+          }
         }, MIN_DISPLAY_MS);
       }, SHOW_DELAY_MS);
     }
@@ -47,6 +57,7 @@ export function LoadingProvider({ children }) {
       clearTimeout(showTimerRef.current);
       if (minMetRef.current) {
         // Minimum time already satisfied — hide immediately
+        loadingRef.current = false;
         setLoading(false);
       }
       // If minMetRef.current is still false, the minTimer will fire and check
