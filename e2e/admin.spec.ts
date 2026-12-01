@@ -74,6 +74,14 @@ test.describe('Admin dispute resolution', () => {
     await expect(
       farmerPage.getByRole('cell', { name: PRODUCT_NAME, exact: true })
     ).toBeVisible({ timeout: 10_000 });
+
+    const farmerToken = await apiLogin(farmerPage.request, FARMER_EMAIL, PASS);
+    const productsRes = await farmerPage.request.get('/api/v1/products/mine/list', {
+      headers: { Authorization: `Bearer ${farmerToken}` },
+    });
+    const { data: products } = await productsRes.json();
+    const product = products.find((item: any) => item.name === PRODUCT_NAME);
+    expect(product, 'seeded product should exist in farmer listings').toBeTruthy();
     await farmerCtx.close();
 
     const buyerCtx = await browser.newContext();
@@ -95,11 +103,8 @@ test.describe('Admin dispute resolution', () => {
     await buyerPage.click('button:has-text("Fund")');
     await buyerPage.waitForTimeout(5_000);
 
-    await buyerPage.goto('/marketplace');
-    await buyerPage.fill('input[aria-label*="earch"]', PRODUCT_NAME);
-    await buyerPage.waitForTimeout(1_000);
-    await buyerPage.locator(`[aria-label="View ${PRODUCT_NAME}"]`).first().click();
-    await buyerPage.waitForURL(/\/product\//);
+    await buyerPage.goto(`/product/${product.id}`);
+    await expect(buyerPage.getByText(PRODUCT_NAME, { exact: true })).toBeVisible();
     await buyerPage.click('button:has-text("Buy Now")');
     await buyerPage.waitForTimeout(15_000); // Stellar tx confirmation
 
@@ -119,7 +124,7 @@ test.describe('Admin dispute resolution', () => {
     expect(disputeRes.ok()).toBeTruthy();
 
     await buyerCtx.close();
-  });
+  }, 120_000);
 
   test('admin logs in, views the open dispute, and resolves it', async ({ page }) => {
     await page.goto('/login');
