@@ -63,6 +63,7 @@ test.describe('Buyer journey', () => {
     await page.fill('#login-email', BUYER_EMAIL);
     await page.fill('#login-password', PASS);
     await page.click('button[type="submit"]');
+    await expect(page).toHaveURL(/\/marketplace/);
 
     await page.goto('/marketplace');
     await page.fill('input[aria-label*="earch"]', PRODUCT_NAME);
@@ -77,6 +78,7 @@ test.describe('Buyer journey', () => {
     await page.fill('#login-email', BUYER_EMAIL);
     await page.fill('#login-password', PASS);
     await page.click('button[type="submit"]');
+    await expect(page).toHaveURL(/\/marketplace/);
 
     // Fund wallet first
     await page.goto('/wallet');
