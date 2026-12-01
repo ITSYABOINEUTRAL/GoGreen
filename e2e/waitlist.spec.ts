@@ -49,17 +49,18 @@ test.describe('Product waitlist flow (#1186)', () => {
     await page.fill('#prod-qty', '1');
     await page.fill('#prod-unit', 'kg');
     await page.click('form button[type="submit"]:has-text("List Product")');
-    await expect(page.getByText(PRODUCT_NAME, { exact: true })).toBeVisible({ timeout: 10_000 });
+    const listingsPanel = page.getByRole('heading', { name: /My Listings/ }).locator('..');
+    await expect(listingsPanel.getByText(PRODUCT_NAME, { exact: true })).toBeVisible({ timeout: 10_000 });
 
     // Creation requires positive stock; use the dashboard inventory editor to
     // move the product into the out-of-stock state used by the waitlist flow.
-    const productInfo = page.getByText(PRODUCT_NAME, { exact: true }).locator('..');
+    const productInfo = listingsPanel.getByText(PRODUCT_NAME, { exact: true }).locator('..');
     await productInfo.getByRole('button', { name: 'Click to edit' }).nth(1).click();
     const quantityInput = productInfo.getByRole('spinbutton', { name: 'Edit value' });
     await quantityInput.fill('0');
     await quantityInput.press('Enter');
     await expect(productInfo.getByText('0 kg', { exact: true })).toBeVisible({ timeout: 10_000 });
-    await expect(page.getByText('Out of stock', { exact: true })).toBeVisible();
+    await expect(productInfo.getByText('Out of stock', { exact: true })).toBeVisible();
     await ctx.close();
   });
 
@@ -72,6 +73,8 @@ test.describe('Product waitlist flow (#1186)', () => {
     const productCard = page.locator(`text=${PRODUCT_NAME}`).first();
     await expect(productCard).toBeVisible({ timeout: 10_000 });
     await productCard.click();
+    const defaultAddressOption = page.getByRole('option', { name: /Home.*1 Test Road, Lagos/ });
+    await expect(defaultAddressOption).toHaveJSProperty('selected', true);
 
     const joinBtn = page.getByRole('button', { name: /join.*waitlist|notify me/i });
     await expect(joinBtn).toBeVisible({ timeout: 5_000 });
@@ -90,6 +93,8 @@ test.describe('Product waitlist flow (#1186)', () => {
     const productCard = page.locator(`text=${PRODUCT_NAME}`).first();
     if (await productCard.count() === 0) { test.skip(); return; }
     await productCard.click();
+    const defaultAddressOption = page.getByRole('option', { name: /Home.*1 Test Road, Lagos/ });
+    await expect(defaultAddressOption).toHaveJSProperty('selected', true);
 
     const joinBtn = page.getByRole('button', { name: /join.*waitlist|notify me/i });
     if (await joinBtn.count() === 0) { test.skip(); return; }
