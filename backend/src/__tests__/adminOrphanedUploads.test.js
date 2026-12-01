@@ -5,10 +5,16 @@
 
 const request = require('supertest');
 const express = require('express');
+const jwt = require('jsonwebtoken');
 const adminOrphanedUploadsRouter = require('../routes/adminOrphanedUploads');
 const { reconcileOrphanedUploads } = require('../jobs/reconcileOrphanedUploads');
 
-jest.mock('../middleware/adminAuth', () => (req, res, next) => {
+jest.mock('../middleware/auth', () => (req, _res, next) => {
+  req.user = { id: 1, role: 'admin' };
+  next();
+});
+
+jest.mock('../middleware/requireAdmin', () => (req, res, next) => {
   req.user = { id: 1, role: 'admin' };
   next();
 });
@@ -18,6 +24,7 @@ jest.mock('../jobs/reconcileOrphanedUploads');
 const app = express();
 app.use(express.json());
 app.use('/api/admin/uploads', adminOrphanedUploadsRouter);
+const adminToken = jwt.sign({ id: 1, role: 'admin' }, process.env.JWT_SECRET || 'test-secret-for-jest');
 
 describe('GET /api/admin/uploads/orphaned', () => {
   beforeEach(() => {
@@ -31,7 +38,7 @@ describe('GET /api/admin/uploads/orphaned', () => {
       deleted: 0,
     });
 
-    const res = await request(app).get('/api/admin/uploads/orphaned?dryRun=true');
+    const res = await request(app).get('/api/admin/uploads/orphaned?dryRun=true').set('Authorization', `Bearer ${adminToken}`);
 
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
@@ -48,7 +55,7 @@ describe('GET /api/admin/uploads/orphaned', () => {
       deleted: 0,
     });
 
-    await request(app).get('/api/admin/uploads/orphaned');
+    await request(app).get('/api/admin/uploads/orphaned').set('Authorization', `Bearer ${adminToken}`);
 
     expect(reconcileOrphanedUploads).toHaveBeenCalledWith({ dryRun: true });
   });
@@ -60,7 +67,7 @@ describe('GET /api/admin/uploads/orphaned', () => {
       deleted: 1,
     });
 
-    const res = await request(app).get('/api/admin/uploads/orphaned?dryRun=false');
+    const res = await request(app).get('/api/admin/uploads/orphaned?dryRun=false').set('Authorization', `Bearer ${adminToken}`);
 
     expect(res.body.dryRun).toBe(false);
     expect(reconcileOrphanedUploads).toHaveBeenCalledWith({ dryRun: false });
@@ -69,7 +76,7 @@ describe('GET /api/admin/uploads/orphaned', () => {
   test('handles reconciliation errors', async () => {
     reconcileOrphanedUploads.mockRejectedValue(new Error('Database connection failed'));
 
-    const res = await request(app).get('/api/admin/uploads/orphaned');
+    const res = await request(app).get('/api/admin/uploads/orphaned').set('Authorization', `Bearer ${adminToken}`);
 
     expect(res.status).toBe(500);
     expect(res.body.success).toBe(false);
@@ -89,7 +96,7 @@ describe('DELETE /api/admin/uploads/orphaned', () => {
       deleted: 1,
     });
 
-    const res = await request(app).delete('/api/admin/uploads/orphaned');
+    const res = await request(app).delete('/api/admin/uploads/orphaned').set('Authorization', `Bearer ${adminToken}`);
 
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
@@ -100,7 +107,7 @@ describe('DELETE /api/admin/uploads/orphaned', () => {
   test('handles reconciliation errors', async () => {
     reconcileOrphanedUploads.mockRejectedValue(new Error('File system error'));
 
-    const res = await request(app).delete('/api/admin/uploads/orphaned');
+    const res = await request(app).delete('/api/admin/uploads/orphaned').set('Authorization', `Bearer ${adminToken}`);
 
     expect(res.status).toBe(500);
     expect(res.body.success).toBe(false);
@@ -117,7 +124,7 @@ describe('Safety regression test: referenced files never deleted', () => {
       deleted: 0,
     });
 
-    const res = await request(app).delete('/api/admin/uploads/orphaned');
+    const res = await request(app).delete('/api/admin/uploads/orphaned').set('Authorization', `Bearer ${adminToken}`);
 
     expect(res.body.deleted).toBe(0);
     expect(res.body.orphanedCount).toBe(0);
@@ -130,7 +137,7 @@ describe('Safety regression test: referenced files never deleted', () => {
       deleted: 0,
     });
 
-    const res = await request(app).delete('/api/admin/uploads/orphaned');
+    const res = await request(app).delete('/api/admin/uploads/orphaned').set('Authorization', `Bearer ${adminToken}`);
 
     expect(res.body.deleted).toBe(0);
   });

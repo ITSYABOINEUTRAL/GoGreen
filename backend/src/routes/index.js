@@ -1,14 +1,25 @@
 const router = require('express').Router();
 const rateLimit = require('express-rate-limit');
 const logger = require('../logger');
-const db = require('../db/schema');
+const dbModule = require('../db/schema');
+const db = dbModule.db || dbModule;
 const StellarSdk = require('@stellar/stellar-sdk');
+
+// Delay creation of Express rate-limit stores until a request reaches them.
+// This keeps importing the application free of background cleanup timers.
+function lazyRateLimit(options) {
+  let middleware;
+  return (req, res, next) => {
+    if (!middleware) middleware = rateLimit(options);
+    return middleware(req, res, next);
+  };
+}
 
 // ============================================================================
 // Rate Limiters
 // ============================================================================
 
-const authLimiter = rateLimit({
+const authLimiter = lazyRateLimit({
   windowMs: 15 * 60 * 1000,
   max: parseInt(process.env.RATE_LIMIT_AUTH_MAX || '10'),
   standardHeaders: true,
@@ -20,7 +31,7 @@ const authLimiter = rateLimit({
   },
 });
 
-const generalLimiter = rateLimit({
+const generalLimiter = lazyRateLimit({
   windowMs: 60 * 1000,
   max: parseInt(process.env.RATE_LIMIT_GENERAL_MAX || '100'),
   standardHeaders: true,
@@ -32,7 +43,7 @@ const generalLimiter = rateLimit({
   },
 });
 
-const orderLimiter = rateLimit({
+const orderLimiter = lazyRateLimit({
   windowMs: 60 * 1000,
   max: parseInt(process.env.RATE_LIMIT_ORDER_MAX || '10'),
   standardHeaders: true,
@@ -44,7 +55,7 @@ const orderLimiter = rateLimit({
   },
 });
 
-const fundLimiter = rateLimit({
+const fundLimiter = lazyRateLimit({
   windowMs: 60 * 60 * 1000,
   max: 5,
   standardHeaders: true,
@@ -56,7 +67,7 @@ const fundLimiter = rateLimit({
   },
 });
 
-const sendLimiter = rateLimit({
+const sendLimiter = lazyRateLimit({
   windowMs: 60 * 1000,
   max: parseInt(process.env.RATE_LIMIT_SEND_MAX || '5'),
   standardHeaders: true,
@@ -262,10 +273,11 @@ async function getHealthCheckResponse(includeVersion = false, requestId) {
 const API_V0_SUNSET = process.env.API_V0_SUNSET || '2027-03-31';
 
 /**
- * Add deprecation warn
+ * Add deprecation headers to the legacy API surface.
+ */
 function addDeprecationHeaders(req, res, next) {
   res.setHeader('Deprecation', 'true');
-  res.setHeader('Sunset', new Date(Date.now() + 180 * 24 * 60 * 60 * 1000).toUTCString()); // 6 months
+  res.setHeader('Sunset', new Date(API_V0_SUNSET).toUTCString());
   res.setHeader('X-API-Warn', 'The /api endpoint prefix is deprecated. Please use /api/v1 instead.');
   next();
 }
@@ -274,7 +286,7 @@ function addDeprecationHeaders(req, res, next) {
 // SEO Endpoints (non-versioned)
 // ============================================================================
 
-router.get('/sitemap.xml', require('./sitemap'));
+router.use('/sitemap.xml', require('./sitemap'));
 router.get('/robots.txt', (req, res) => {
   const host = process.env.BACKEND_URL || `${req.protocol}://${req.get('host')}`;
   res.type('text/plain').send(
@@ -311,11 +323,6 @@ router.use('/api/v1/auth/register', authLimiter);
 router.use('/api/v1/auth/refresh', authLimiter);
 router.use('/api/orders', orderLimiter);
 router.use('/api/v1/orders', orderLimiter);
-router.use('/api/wallet/fund', fundLimiter);
-router.use('/api/v1/wallet/fund', fundLimiter);
-router.use('/api/wallet/send', sendLimiter);
-router.use('/api/v1/wallet/send', sendLimiter);
-
 // ============================================================================
 // Helper Function to Register Routes for Both Versions
 // ============================================================================
@@ -352,14 +359,16 @@ router.use('/federation', require('./federation'));
 
 // API Routes - registered for both /api and /api/v1
 registerRoute('/', '/auth', require('./auth'));
+const exportRoutes = require('./export');
 // Fixed /products paths must precede products.js, whose /:id handlers would swallow them (#1368)
 registerRoute('/', '/products', require('./productExtras'));
-registerRoute('/', '', require('./export'));
+registerRoute('/', '/products', exportRoutes.productsRouter);
 registerRoute('/', '/products/bulk', require('./bulkUpload'));
 registerRoute('/', '/products/import', require('./productImport'));
 registerRoute('/', '/products', require('./productVideos'));
 registerRoute('/', '/products', require('./flashSales'));
 registerRoute('/', '/products/:id/calendar', require('./calendar'));
+registerRoute('/', '/calendar', require('./calendar'));
 registerRoute('/', '/products', require('./productShare'));
 registerRoute('/', '/products/market', require('./market'));
 registerRoute('/', '/auth', require('./emailVerification'));
@@ -368,8 +377,9 @@ registerRoute('/', '/products', require('./products'));
 registerRoute('/', '/products', require('./flashSales'));
 registerRoute('/', '/products', require('./productShare'));
 registerRoute('/', '/orders', require('./orderBudgetGuard'));
+registerRoute('/', '/orders', exportRoutes.ordersRouter);
 registerRoute('/', '/orders', require('./orders'));
-registerRoute('/', '/orders/:id/return', require('./returns'));
+registerRoute('/', '/orders/:orderId/return', require('./returns'));
 registerRoute('/', '/disputes', require('./disputes'));
 registerRoute('/', '/waitlist', require('./waitlist'));
 registerRoute('/', '/wallet/alerts', require('./walletAlerts'));
@@ -396,7 +406,8 @@ registerRoute('/', '/streams', require('./streams'));
 registerRoute('/', '/products/bulk', require('./bulkUpload'));
 registerRoute('/', '/coupons', require('./coupons'));
 registerRoute('/', '/alerts', require('./alerts'));
-registerRoute('/', '', require('./reviews'));
+registerRoute('/', '/bundles', require('./bundles'));
+registerRoute('/', '/farmers', require('./bundleDiscounts'));
 registerRoute('/', '/products/import', require('./productImport'));
 const reviewRoutes = require('./reviews');
 registerRoute('/', '/reviews', reviewRoutes);
@@ -405,27 +416,26 @@ registerRoute('/', '/products', reviewRoutes.productRouter);
 registerRoute('/', '/network', require('./network'));
 registerRoute('/', '/batches', require('./batches'));
 registerRoute('/', '/products', require('./productVideos'));
-registerRoute('/', '/products/:id/calendar', require('./calendar'));
-registerRoute('/', '/calendar', require('./calendar'));
 registerRoute('/', '/wallet', require('./walletBudget'));
 registerRoute('/', '/products/market', require('./market'));
-registerRoute('/', '/calendar', require('./calendar'));
 registerRoute('/', '/wallet', require('./walletBudget'));
 registerRoute('/', '/market', require('./market'));
 registerRoute('/', '/subscriptions', require('./subscriptions').router);
-registerRoute('/', '/bundles', require('./bundles'));
-registerRoute('/', '/farmers/bundles', require('./bundleDiscounts'));
-const exportRoutes = require('./export');
-registerRoute('/', '/products', exportRoutes.productsRouter);
-registerRoute('/', '/orders', exportRoutes.ordersRouter);
 registerRoute('/', '/announcements', require('./announcements'));
 registerRoute('/', '/auctions', require('./auctions'));
 registerRoute('/', '/disputes', require('./disputes'));
 
 registerRoute('/', '/categories', require('./categories'));
 
-// Readiness probe (issue #94)
-router.use('/', require('./health'));
+// Readiness and detailed probes are available at the root and under both API versions.
+const healthRoutes = require('./health');
+router.use('/', healthRoutes);
+const apiHealthRouter = require('express').Router();
+apiHealthRouter.use(healthRoutes);
+router.use('/api', apiHealthRouter);
+const versionedHealthRouter = require('express').Router();
+versionedHealthRouter.use(healthRoutes);
+router.use('/api/v1', versionedHealthRouter);
 
 /* … truncated 6657 chars — edit only what you need near the top … */
 
@@ -437,3 +447,7 @@ module.exports.limiters = {
   fundLimiter,
   sendLimiter,
 };
+module.exports.checkDatabase = checkDatabase;
+module.exports.checkStellarHorizon = checkStellarHorizon;
+module.exports.checkSorobanRPC = checkSorobanRPC;
+module.exports.getHealthCheckResponse = getHealthCheckResponse;

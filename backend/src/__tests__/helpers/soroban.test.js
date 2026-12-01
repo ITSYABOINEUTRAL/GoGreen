@@ -49,25 +49,13 @@ jest.mock('child_process', () => ({
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-const { execSync, spawnSync } = require('child_process');
-const StellarSdk = require('@stellar/stellar-sdk');
-
-function getSorobanMock() {
-  return StellarSdk.SorobanRpc.Server.mock.results[0]?.value ||
-         new StellarSdk.SorobanRpc.Server();
-}
-
-function getHorizonMock() {
-  return StellarSdk.Horizon.Server.mock.results[0]?.value ||
-         new StellarSdk.Horizon.Server();
-}
 
 // ---------------------------------------------------------------------------
 // Test suites
 // ---------------------------------------------------------------------------
 
 describe('setupSandbox', () => {
-  let setupSandbox, teardownSandbox, _isSandboxRunning;
+  let setupSandbox;
 
   beforeEach(() => {
     jest.resetModules();
@@ -89,7 +77,7 @@ describe('setupSandbox', () => {
       };
     });
     jest.mock('child_process', () => ({ execSync: jest.fn(), spawnSync: jest.fn() }));
-    ({ setupSandbox, teardownSandbox, _isSandboxRunning } = require('./soroban'));
+    ({ setupSandbox } = require('./soroban'));
   });
 
   test('is a no-op when sandbox container is already running', async () => {
@@ -318,12 +306,12 @@ describe('deployContract error handling (#474)', () => {
         getLatestLedger: jest.fn(),
       };
       const horizon = {
-        loadAccount: jest.fn().mockResolvedValue({
-          accountId: () => 'GTEST',
+        loadAccount: jest.fn().mockImplementation((publicKey) => Promise.resolve({
+          accountId: () => publicKey,
           sequenceNumber: () => '1',
           incrementSequenceNumber: jest.fn(),
           sequence: '1',
-        }),
+        })),
       };
       return {
         ...actual,

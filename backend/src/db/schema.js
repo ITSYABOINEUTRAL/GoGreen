@@ -23,6 +23,7 @@
 
 const path = require('path');
 const logger = require('../logger');
+const normalizeBooleans = require('./normalizeBooleans');
 
 const USE_POSTGRES = !!process.env.DATABASE_URL;
 
@@ -30,30 +31,6 @@ const USE_POSTGRES = !!process.env.DATABASE_URL;
  * Normalize boolean values in a row for consistency across SQLite and PostgreSQL.
  * Converts 0/1 integers and string representations to proper booleans.
  */
-function normalizeBooleans(row) {
-  if (!row || typeof row !== 'object') return row;
-
-  const normalized = { ...row };
-  const booleanColumns = ['active', 'fee_bumped', 'is_preorder', 'low_stock_alerted', 'acknowledged', 'success'];
-
-  for (const col of booleanColumns) {
-    if (col in normalized) {
-      const val = normalized[col];
-      if (val === null || val === undefined) {
-        normalized[col] = null;
-      } else if (typeof val === 'boolean') {
-        normalized[col] = val;
-      } else if (typeof val === 'number') {
-        normalized[col] = val !== 0;
-      } else if (typeof val === 'string') {
-        normalized[col] = val === 'true' || val === '1';
-      }
-    }
-  }
-
-  return normalized;
-}
-
 if (USE_POSTGRES) {
   const pg = require('./postgres');
   const { runMigrations } = require('./migrationRunner');

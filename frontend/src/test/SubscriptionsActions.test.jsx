@@ -59,7 +59,7 @@ describe('#1376 Subscriptions list', () => {
     await waitFor(() => expect(api.resumeSubscription).toHaveBeenCalledWith(5));
 
     fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
-    const dialog = screen.getByRole('dialog');
+    const dialog = screen.getByRole('alertdialog');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel Subscription' }));
     await waitFor(() => expect(api.cancelSubscription).toHaveBeenCalledWith(5));
 
@@ -74,7 +74,7 @@ describe('#1376 Subscriptions list', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
     fireEvent.click(screen.getByRole('button', { name: 'Keep Subscription' }));
 
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     expect(api.cancelSubscription).not.toHaveBeenCalled();
   });
 });

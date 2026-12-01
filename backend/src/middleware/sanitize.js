@@ -13,19 +13,19 @@ const SENSITIVE_FIELDS = [
 /**
  * Recursively strip sensitive fields from an object
  */
-function stripSensitiveFields(obj) {
+function stripSensitiveFields(obj, exposedFields = []) {
   if (obj === null || typeof obj !== 'object') {
     return obj;
   }
 
   if (Array.isArray(obj)) {
-    return obj.map((item) => stripSensitiveFields(item));
+    return obj.map((item) => stripSensitiveFields(item, exposedFields));
   }
 
   const sanitized = {};
   for (const [key, value] of Object.entries(obj)) {
-    if (!SENSITIVE_FIELDS.includes(key)) {
-      sanitized[key] = stripSensitiveFields(value);
+    if (!SENSITIVE_FIELDS.includes(key) || exposedFields.includes(key)) {
+      sanitized[key] = stripSensitiveFields(value, exposedFields);
     }
   }
   return sanitized;
@@ -38,7 +38,7 @@ function sanitizeResponse(req, res, next) {
   const originalJson = res.json;
 
   res.json = function (data) {
-    const sanitized = stripSensitiveFields(data);
+    const sanitized = stripSensitiveFields(data, res.locals?.exposeSensitiveFields || []);
     return originalJson.call(this, sanitized);
   };
 

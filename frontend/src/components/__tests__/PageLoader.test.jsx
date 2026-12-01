@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react';
+import { vi } from 'vitest';
 import PageLoader from '../PageLoader';
 
 function mockMatchMedia(matches) {
@@ -19,7 +20,7 @@ function mockMatchMedia(matches) {
     dispatchEvent: () => true,
   };
 
-  window.matchMedia = jest.fn().mockImplementation(() => mediaQueryList);
+  window.matchMedia = vi.fn().mockImplementation(() => mediaQueryList);
 
   return mediaQueryList;
 }
@@ -29,7 +30,7 @@ describe('PageLoader', () => {
 
   afterEach(() => {
     window.matchMedia = originalMatchMedia;
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
 
   it('renders an animated spinner by default', () => {

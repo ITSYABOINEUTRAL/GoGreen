@@ -81,7 +81,7 @@ describe('PATCH /products/:id/flash-sale', () => {
       });
 
     expect(res.status).toBe(409);
-    expect(res.body.error).toBe('Cannot create overlapping flash sales on the same product');
+    expect(res.body.message).toBe('Cannot create overlapping flash sales on the same product');
     expect(res.body.code).toBe('flash_sale_overlap');
   });
 
@@ -99,7 +99,7 @@ describe('PATCH /products/:id/flash-sale', () => {
       });
 
     expect(res.status).toBe(400);
-    expect(res.body.error).toBe('Flash sale price must be less than regular price');
+    expect(res.body.message).toBe('Flash sale price must be less than regular price');
   });
 
   test('rejects start time after end time', async () => {
@@ -120,7 +120,7 @@ describe('PATCH /products/:id/flash-sale', () => {
       });
 
     expect(res.status).toBe(400);
-    expect(res.body.error).toBe('flash_sale_starts_at must be before flash_sale_ends_at');
+    expect(res.body.message).toBe('flash_sale_starts_at must be before flash_sale_ends_at');
   });
 
   test('requires flash_sale_ends_at when setting flash sale', async () => {
@@ -136,7 +136,7 @@ describe('PATCH /products/:id/flash-sale', () => {
       });
 
     expect(res.status).toBe(400);
-    expect(res.body.error).toBe('flash_sale_ends_at is required when setting flash sale');
+    expect(res.body.message).toBe('flash_sale_ends_at is required when setting flash sale');
   });
 
   test('requires flash_sale_starts_at when setting flash sale', async () => {
@@ -152,7 +152,7 @@ describe('PATCH /products/:id/flash-sale', () => {
       });
 
     expect(res.status).toBe(400);
-    expect(res.body.error).toBe('flash_sale_starts_at is required when setting flash sale');
+    expect(res.body.message).toBe('flash_sale_starts_at is required when setting flash sale');
   });
 
   test('rejects non-positive flash sale price', async () => {
@@ -169,7 +169,7 @@ describe('PATCH /products/:id/flash-sale', () => {
       });
 
     expect(res.status).toBe(400);
-    expect(res.body.error).toBe('flash_sale_price must be a positive number');
+    expect(res.body.message).toBe('flash_sale_price must be a positive number');
   });
 
   test('returns 404 for non-existent product', async () => {
@@ -184,7 +184,7 @@ describe('PATCH /products/:id/flash-sale', () => {
       });
 
     expect(res.status).toBe(404);
-    expect(res.body.error).toBe('Product not found');
+    expect(res.body.message).toBe('Product not found');
   });
 
   test('rejects modification of other farmer product', async () => {
@@ -201,7 +201,7 @@ describe('PATCH /products/:id/flash-sale', () => {
       });
 
     expect(res.status).toBe(403);
-    expect(res.body.error).toBe('Not your product');
+    expect(res.body.message).toBe('Not your product');
   });
 });
 
@@ -227,7 +227,7 @@ describe('DELETE /products/:id/flash-sale', () => {
     const res = await request(app).delete('/products/999/flash-sale');
 
     expect(res.status).toBe(404);
-    expect(res.body.error).toBe('Product not found');
+    expect(res.body.message).toBe('Product not found');
   });
 
   test('rejects deletion of other farmer product', async () => {
@@ -236,6 +236,6 @@ describe('DELETE /products/:id/flash-sale', () => {
     const res = await request(app).delete('/products/1/flash-sale');
 
     expect(res.status).toBe(403);
-    expect(res.body.error).toBe('Not your product');
+    expect(res.body.message).toBe('Not your product');
   });
 });

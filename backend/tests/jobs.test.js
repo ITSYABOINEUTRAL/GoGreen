@@ -39,7 +39,7 @@ describe('importing app', () => {
 describe('startJobs', () => {
   beforeEach(() => {
     jest.useFakeTimers();
-    cron.schedule.mockClear();
+    cron.schedule.mockReset().mockImplementation(() => ({ stop: jest.fn() }));
   });
 
   afterEach(() => {

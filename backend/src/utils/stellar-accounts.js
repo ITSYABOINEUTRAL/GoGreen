@@ -8,7 +8,7 @@ const crypto = require('crypto');
 const bip39 = require('bip39');
 const StellarHDWallet = require('stellar-hd-wallet');
 const config = require('../config');
-const { StellarSdk, isTestnet, server, networkPassphrase } = require('./stellar-config');
+const { StellarSdk, server, networkPassphrase } = require('./stellar-config');
 const { decrypt } = require('./crypto');
 
 // In-memory caches for federation lookups.

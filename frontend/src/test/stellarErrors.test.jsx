@@ -80,7 +80,7 @@ describe('getStellarErrorMessage', () => {
     const err = new Error('operation failed');
     err.code = 'op_no_trust';
     expect(getStellarErrorMessage(err))
-      .toBe('The account does not have a trustline for this asset.');
+      .toBe('The account does not have a trustline for this asset. Please add the trustline first.');
   });
 
   it('maps op_line_full error code', () => {
@@ -94,14 +94,14 @@ describe('getStellarErrorMessage', () => {
     const err = new Error('transaction failed');
     err.code = 'tx_bad_seq';
     expect(getStellarErrorMessage(err))
-      .toBe('Invalid transaction sequence number.');
+      .toBe('Invalid transaction sequence number. Please try again.');
   });
 
   it('maps tx_insufficient_fee error code', () => {
     const err = new Error('transaction failed');
     err.code = 'tx_insufficient_fee';
     expect(getStellarErrorMessage(err))
-      .toBe('The transaction fee is insufficient.');
+      .toBe('The transaction fee is insufficient. Please increase the fee and retry.');
   });
 
   it('returns original message for unknown errors', () => {
@@ -127,9 +127,11 @@ describe('getStellarErrorMessage', () => {
 vi.mock('../api/client', () => ({
   api: {
     getWallet: vi.fn(),
+    getWaitlistStatus: vi.fn().mockResolvedValue({ is_on_waitlist: false }),
     getTransactions: vi.fn(),
     fundWallet: vi.fn(),
     getProduct: vi.fn(),
+    newIdempotencyKey: vi.fn(() => 'test-idempotency-key'),
     placeOrder: vi.fn(),
     getProductReviews: vi.fn().mockResolvedValue({ data: [] }),
     getProductShareMeta: vi.fn().mockResolvedValue({ data: null }),
@@ -142,11 +144,14 @@ vi.mock('../api/client', () => ({
     getOrders: vi.fn().mockResolvedValue({ data: [] }),
     getWalletAssets: vi.fn().mockResolvedValue({ data: [] }),
     getFeePreview: vi.fn().mockResolvedValue(null),
+    getMarketRate: vi.fn().mockResolvedValue({ midPrice: 0.1 }),
     getXlmRate: vi.fn().mockResolvedValue({ usd: 0.1 }),
     getNetwork: vi.fn().mockResolvedValue({ network: 'Test SDF Network ; September 2015' }),
     getBudget: vi.fn().mockResolvedValue({ balance: 0 }),
     getAlerts: vi.fn().mockResolvedValue({ data: [], unreadCount: 0 }),
+    getClaimableBalances: vi.fn().mockResolvedValue({ data: [] }),
   },
+  newIdempotencyKey: vi.fn(() => 'test-idempotency-key'),
 }));
 
 vi.mock('../context/AuthContext', () => ({
@@ -187,15 +192,14 @@ describe('Wallet – network error on load', () => {
 
     render(<HelmetProvider><MemoryRouter><Wallet /></MemoryRouter></HelmetProvider>);
 
-    await waitFor(() => {
-      expect(screen.getByText(/Insufficient XLM balance/i)).toBeInTheDocument();
-    });
+    expect(await screen.findAllByText(/Insufficient XLM balance/i)).not.toHaveLength(0);
   });
 });
 
 describe('Wallet – fund error messaging', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    api.getWaitlistStatus.mockResolvedValue({ is_on_waitlist: false });
     api.getWallet.mockResolvedValue({ balance: 100, publicKey: 'GABC123' });
     api.getTransactions.mockResolvedValue([]);
   });
@@ -208,8 +212,8 @@ describe('Wallet – fund error messaging', () => {
 
     await userEvent.click(screen.getByText(/Fund with Testnet XLM/i));
 
-    await waitFor(() => {
-      expect(screen.getByText(/Testnet faucet \(Friendbot\) is unavailable/i)).toBeInTheDocument();
+    await waitFor(async () => {
+      expect(await screen.findAllByText(/Testnet faucet \(Friendbot\) is unavailable/i)).not.toHaveLength(0);
     });
   });
 
@@ -221,8 +225,8 @@ describe('Wallet – fund error messaging', () => {
 
     await userEvent.click(screen.getByText(/Fund with Testnet XLM/i));
 
-    await waitFor(() => {
-      expect(screen.getByText(/Unable to reach the Stellar network/i)).toBeInTheDocument();
+    await waitFor(async () => {
+      expect(await screen.findAllByText(/Unable to reach the Stellar network/i)).not.toHaveLength(0);
     });
   });
 });
@@ -243,6 +247,7 @@ function renderProductDetail(id = '1') {
 describe('ProductDetail – Stellar payment error messaging', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    api.getWaitlistStatus.mockResolvedValue({ is_on_waitlist: false });
     api.getProduct.mockResolvedValue({
       id: 1, name: 'Tomatoes', price: 5, unit: 'kg',
       quantity: 10, farmer_name: 'Alice', description: 'Fresh',
@@ -258,6 +263,7 @@ describe('ProductDetail – Stellar payment error messaging', () => {
     api.getOrders.mockResolvedValue({ data: [] });
     api.getWalletAssets.mockResolvedValue({ data: [] });
     api.getFeePreview.mockResolvedValue(null);
+    api.getMarketRate.mockResolvedValue({ midPrice: 0.1 });
     api.getXlmRate.mockResolvedValue({ usd: 0.1 });
   });
 
@@ -273,9 +279,7 @@ describe('ProductDetail – Stellar payment error messaging', () => {
 
     await userEvent.click(getBuyButton());
 
-    await waitFor(() => {
-      expect(screen.getByText(/Insufficient XLM balance/i)).toBeInTheDocument();
-    });
+    expect(await screen.findAllByText(/Insufficient XLM balance/i)).not.toHaveLength(0);
   });
 
   it('shows friendly network error on buy', async () => {
@@ -286,9 +290,7 @@ describe('ProductDetail – Stellar payment error messaging', () => {
 
     await userEvent.click(getBuyButton());
 
-    await waitFor(() => {
-      expect(screen.getByText(/Unable to reach the Stellar network/i)).toBeInTheDocument();
-    });
+    expect(await screen.findAllByText(/Unable to reach the Stellar network/i)).not.toHaveLength(0);
   });
 
   it('shows friendly transaction failed error on buy', async () => {
@@ -299,9 +301,7 @@ describe('ProductDetail – Stellar payment error messaging', () => {
 
     await userEvent.click(getBuyButton());
 
-    await waitFor(() => {
-      expect(screen.getByText(/Stellar transaction failed/i)).toBeInTheDocument();
-    });
+    expect(await screen.findAllByText(/Stellar transaction failed/i)).not.toHaveLength(0);
   });
 
   it('double-clicking Buy Now results in only one API call', async () => {

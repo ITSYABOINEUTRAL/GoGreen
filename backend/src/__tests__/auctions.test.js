@@ -21,6 +21,10 @@ jest.mock('../middleware/auth', () => {
   };
 });
 
+jest.mock('../middleware/requireEmailVerified', () => (_req, _res, next) => next());
+
+jest.mock('../utils/crypto', () => ({ decryptUserSecretKey: jest.fn() }));
+
 // Override the global routes mock to include the auctions router
 jest.mock('../routes', () => {
   const express = require('express');
@@ -32,11 +36,11 @@ jest.mock('../routes', () => {
 const app = require('../app');
 const { validateBidRules } = require('../routes/auctions');
 const mockDb = jest.requireMock('../db/schema');
+const { decryptUserSecretKey } = jest.requireMock('../utils/crypto');
 
 const SECRET = process.env.JWT_SECRET;
 const farmerToken = jwt.sign({ id: 1, role: 'farmer' }, SECRET);
 const buyerToken  = jwt.sign({ id: 2, role: 'buyer'  }, SECRET);
-const buyer2Token = jwt.sign({ id: 3, role: 'buyer'  }, SECRET);
 
 // ─── validateBidRules (pure unit tests) ──────────────────────────────────────
 
@@ -355,10 +359,10 @@ describe('POST /api/auctions/:id/bid', () => {
 
   it('places a valid bid', async () => {
     const auctionRow = { ...activeAuction, farmer_id: 1, current_bid: null, min_increment: 0, highest_bidder_id: null };
-    mockDb.prepare
-      .mockReturnValueOnce({ get: jest.fn().mockReturnValue(auctionRow) }) // SELECT auction
-      .mockReturnValueOnce({ run: jest.fn() })                              // INSERT bid
-      .mockReturnValueOnce({ run: jest.fn() });                             // UPDATE auction
+    mockDb.query
+      .mockResolvedValueOnce({ rows: [auctionRow], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [], rowCount: 1 });
 
     const res = await request(app)
       .post('/api/auctions/1/bid')
@@ -401,7 +405,7 @@ describe('POST /api/auctions/:id/bid', () => {
   });
 
   it('returns 404 when auction does not exist', async () => {
-    mockDb.prepare.mockReturnValueOnce({ get: jest.fn().mockReturnValue(undefined) });
+    mockDb.query.mockResolvedValueOnce({ rows: [], rowCount: 0 });
     const res = await request(app)
       .post('/api/auctions/999/bid')
       .set('Authorization', `Bearer ${buyerToken}`)
@@ -412,7 +416,7 @@ describe('POST /api/auctions/:id/bid', () => {
 
   it('returns 400 when bid is too low', async () => {
     const auctionRow = { ...activeAuction, farmer_id: 1, current_bid: 20, min_increment: 0, highest_bidder_id: null };
-    mockDb.prepare.mockReturnValueOnce({ get: jest.fn().mockReturnValue(auctionRow) });
+    mockDb.query.mockResolvedValueOnce({ rows: [auctionRow], rowCount: 1 });
     const res = await request(app)
       .post('/api/auctions/1/bid')
       .set('Authorization', `Bearer ${buyerToken}`)
@@ -423,7 +427,7 @@ describe('POST /api/auctions/:id/bid', () => {
 
   it('returns 400 when bid is below min_increment', async () => {
     const auctionRow = { ...activeAuction, farmer_id: 1, current_bid: 20, min_increment: 5, highest_bidder_id: null };
-    mockDb.prepare.mockReturnValueOnce({ get: jest.fn().mockReturnValue(auctionRow) });
+    mockDb.query.mockResolvedValueOnce({ rows: [auctionRow], rowCount: 1 });
     const res = await request(app)
       .post('/api/auctions/1/bid')
       .set('Authorization', `Bearer ${buyerToken}`)
@@ -434,7 +438,7 @@ describe('POST /api/auctions/:id/bid', () => {
 
   it('returns 400 when buyer is already the highest bidder', async () => {
     const auctionRow = { ...activeAuction, farmer_id: 1, current_bid: 20, min_increment: 0, highest_bidder_id: 2 };
-    mockDb.prepare.mockReturnValueOnce({ get: jest.fn().mockReturnValue(auctionRow) });
+    mockDb.query.mockResolvedValueOnce({ rows: [auctionRow], rowCount: 1 });
     const res = await request(app)
       .post('/api/auctions/1/bid')
       .set('Authorization', `Bearer ${buyerToken}`)
@@ -448,7 +452,7 @@ describe('POST /api/auctions/:id/bid', () => {
     // so the role check fires first. Test with a buyer whose id matches farmer_id.
     const ownerBuyerToken = jwt.sign({ id: 1, role: 'buyer' }, SECRET);
     const auctionRow = { ...activeAuction, farmer_id: 1, current_bid: null, min_increment: 0, highest_bidder_id: null };
-    mockDb.prepare.mockReturnValueOnce({ get: jest.fn().mockReturnValue(auctionRow) });
+    mockDb.query.mockResolvedValueOnce({ rows: [auctionRow], rowCount: 1 });
     const res = await request(app)
       .post('/api/auctions/1/bid')
       .set('Authorization', `Bearer ${ownerBuyerToken}`)
@@ -540,6 +544,7 @@ describe('closeExpiredAuctions', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockDb.isPostgres = false;
+    decryptUserSecretKey.mockResolvedValue('SSECRET');
   });
 
   it('creates an order and notifies winner when reserve is met', async () => {

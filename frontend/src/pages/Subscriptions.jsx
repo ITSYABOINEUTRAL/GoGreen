@@ -99,6 +99,7 @@ export default function Subscriptions() {
     try {
       await api.cancelSubscription(target.id);
       await load();
+      setMsg({ type: 'ok', text: 'Subscription cancelled.' });
     } catch (err) {
       setMsg({ type: 'error', text: err.message || 'Failed to cancel subscription' });
     }

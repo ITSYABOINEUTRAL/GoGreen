@@ -2,7 +2,6 @@ const router = require('express').Router();
 const db = require('../db/schema');
 const auth = require('../middleware/auth');
 const { err } = require('../middleware/error');
-const { currentTimestamp } = require('../db/dialect');
 
 // POST /api/favorites
 router.post('/', auth, async (req, res) => {

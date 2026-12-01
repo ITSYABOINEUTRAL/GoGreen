@@ -6,7 +6,7 @@ const { createResetToken, consumeResetToken } = require('../services/passwordRes
 function makeDb({ user = null, record = null } = {}) {
   return { query: jest.fn().mockImplementation((sql) => {
     if (sql.startsWith('SELECT id, email')) return Promise.resolve({ rows: user ? [user] : [], rowCount: user ? 1 : 0 });
-    if (sql.startsWith('SELECT id, user_id')) return Promise.resolve({ rows: record ? [record] : [], rowCount: record ? 1 : 0 });
+    if (sql.startsWith('UPDATE password_reset_tokens')) return Promise.resolve({ rows: record ? [record] : [], rowCount: record ? 1 : 0 });
     return Promise.resolve({ rows: [], rowCount: 1 });
   }) };
 }

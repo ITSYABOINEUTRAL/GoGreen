@@ -1,3 +1,5 @@
+jest.unmock('../middleware/requireEmailVerified');
+
 jest.mock('../db/schema', () => ({ query: jest.fn() }));
 
 const express = require('express');

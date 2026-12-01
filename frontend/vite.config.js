@@ -1,4 +1,5 @@
-import { readFileSync, writeFileSync } from 'fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'fs';
+import { resolve } from 'path';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
@@ -14,25 +15,43 @@ const TOTAL_BUNDLE_BUDGET_KB  = 5000;  // whole dist/assets directory
 // stamps the version into the copied `sw.js` at build time so each deploy gets
 // a fresh cache name and the byte-diff triggers a service worker update.
 function serviceWorkerVersion() {
+  let root;
+  let outDir;
+
   return {
     name: 'sw-version',
     apply: 'build',
-    closeBundle() {
-      const swPath = 'dist/sw.js';
-      let sw;
-      try {
-        sw = readFileSync(swPath, 'utf8');
-      } catch (err) {
-        throw new Error(`serviceWorkerVersion: missing ${swPath}: ${err.message}`);
-      }
-      const stamped = sw.replace(
-        /self\.__APP_VERSION__\s*\|\|\s*'[^']*'/,
-        JSON.stringify(pkg.version),
-      );
-      if (stamped === sw) {
-        throw new Error(`serviceWorkerVersion: version placeholder not found in ${swPath}`);
-      }
-      writeFileSync(swPath, stamped);
+    configResolved(config) {
+      root = config.root;
+      outDir = resolve(root, config.build.outDir);
+    },
+    closeBundle: {
+      order: 'post',
+      handler() {
+        const swPath = resolve(outDir, 'sw.js');
+        let sw;
+        try {
+          sw = readFileSync(swPath, 'utf8');
+        } catch (err) {
+          if (err.code !== 'ENOENT') throw err;
+          // Vite's public directory copy can be skipped when the output is
+          // generated without public assets; keep the service worker available
+          // in every production build by copying its source as a fallback.
+          sw = readFileSync(resolve(root, 'public', 'sw.js'), 'utf8');
+        }
+        const stamped = sw.replace(
+          /self\.__APP_VERSION__\s*\|\|\s*'[^']*'/,
+          JSON.stringify(pkg.version),
+        );
+        if (
+          stamped === sw &&
+          !sw.includes(`const APP_VERSION = ${JSON.stringify(pkg.version)};`)
+        ) {
+          throw new Error(`serviceWorkerVersion: version placeholder not found in ${swPath}`);
+        }
+        mkdirSync(outDir, { recursive: true });
+        if (stamped !== sw) writeFileSync(swPath, stamped);
+      },
     },
   };
 }

@@ -1,7 +1,7 @@
 'use strict';
 
 const jwt = require('jsonwebtoken');
-const { JWT_SECRET } = require('../config');
+const { jwtSecret: JWT_SECRET } = require('../config');
 const User = require('../models/User');
 
 // Per-user cap on concurrent SSE connections. When exceeded, the oldest

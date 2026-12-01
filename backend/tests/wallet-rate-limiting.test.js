@@ -3,19 +3,30 @@
  * Ensures /api/wallet/fund and /api/wallet/send use per-user Redis-backed rate limiting
  */
 
+jest.mock('../src/utils/crypto', () => {
+  const actual = jest.requireActual('../src/utils/crypto');
+  return {
+    ...actual,
+    decryptUserSecretKey: jest.fn(async (secret) => secret),
+  };
+});
+
 const jwt = require('jsonwebtoken');
 const { request, app, mockQuery, getCsrf } = require('./setup');
 const stellar = jest.requireMock('../src/utils/stellar');
+const perUserRateLimiter = require('../src/middleware/rateLimitPerUser');
 
 // Store original environment
 const originalEnv = { ...process.env };
 
 beforeEach(() => {
   jest.clearAllMocks();
+  perUserRateLimiter._reset();
   stellar.isTestnet = true;
   
   // Reset environment
   Object.assign(process.env, originalEnv);
+  process.env.RATE_LIMIT_SEND_MAX = '5';
 });
 
 afterEach(() => {

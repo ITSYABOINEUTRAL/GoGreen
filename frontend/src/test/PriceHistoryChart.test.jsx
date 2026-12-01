@@ -19,24 +19,24 @@ const twoPoints = [
 describe('PriceHistoryChart (#432)', () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it('shows "No price history available" for null data (no productId)', () => {
+  it('shows the insufficient-history state for null data (no productId)', () => {
     render(<PriceHistoryChart data={null} />);
-    expect(screen.getByText('No price history available.')).toBeInTheDocument();
+    expect(screen.getByText('Not enough price history yet.')).toBeInTheDocument();
   });
 
   it('shows "No price history available" for empty array', () => {
     render(<PriceHistoryChart data={[]} />);
-    expect(screen.getByText('No price history available.')).toBeInTheDocument();
+    expect(screen.getByText('Not enough price history yet.')).toBeInTheDocument();
   });
 
   it('shows "No price history available" for single data point', () => {
     render(<PriceHistoryChart data={[{ recorded_at: '2024-01-01', price: '1.5' }]} />);
-    expect(screen.getByText('No price history available.')).toBeInTheDocument();
+    expect(screen.getByText('Not enough price history yet.')).toBeInTheDocument();
   });
 
   it('renders chart for multiple data points', () => {
     render(<PriceHistoryChart data={twoPoints} />);
-    expect(screen.queryByText('No price history available.')).not.toBeInTheDocument();
+    expect(screen.queryByText('Not enough price history yet.')).not.toBeInTheDocument();
     expect(screen.getByText(/Price History/i)).toBeInTheDocument();
   });
 
@@ -64,6 +64,6 @@ describe('PriceHistoryChart (#432)', () => {
   it('shows empty state when range returns no data', async () => {
     api.getPriceHistory.mockResolvedValue({ data: [] });
     render(<PriceHistoryChart productId={42} />);
-    await waitFor(() => expect(screen.getByText('No price history available.')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('Not enough price history yet.')).toBeInTheDocument());
   });
 });

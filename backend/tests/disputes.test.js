@@ -107,19 +107,19 @@ describe('GET /api/disputes', () => {
   });
 });
 
-describe('PATCH /api/disputes/:id', () => {
-  it('admin moves dispute from open to under_review', async () => {
+describe('PATCH /api/disputes/:id/resolve', () => {
+  it('admin resolves an open dispute in the buyer’s favor', async () => {
     mockDb.query
       .mockResolvedValueOnce({ rows: [{ id: 1, status: 'open', buyer_id: 2, order_id: 10, resolution: null }], rowCount: 1 })
       .mockResolvedValueOnce({ rows: [], rowCount: 1 }); // UPDATE
 
     const res = await request(app)
-      .patch('/api/disputes/1')
+      .patch('/api/disputes/1/resolve')
       .set('Authorization', `Bearer ${adminToken}`)
-      .send({ status: 'under_review' });
+      .send({ resolution: 'buyer' });
 
     expect(res.status).toBe(200);
-    expect(res.body.status).toBe('under_review');
+    expect(res.body.status).toBe('resolved');
   });
 
   it('admin resolves dispute with resolution note and triggers email', async () => {
@@ -131,9 +131,9 @@ describe('PATCH /api/disputes/:id', () => {
       .mockResolvedValueOnce({ rows: [{ id: 5, name: 'Apples' }], rowCount: 1 });               // product
 
     const res = await request(app)
-      .patch('/api/disputes/1')
+      .patch('/api/disputes/1/resolve')
       .set('Authorization', `Bearer ${adminToken}`)
-      .send({ status: 'resolved', resolution: 'Refund issued to buyer' });
+      .send({ resolution: 'buyer' });
 
     expect(res.status).toBe(200);
     expect(res.body.status).toBe('resolved');
@@ -147,21 +147,21 @@ describe('PATCH /api/disputes/:id', () => {
       rowCount: 1,
     });
     const res = await request(app)
-      .patch('/api/disputes/1')
+      .patch('/api/disputes/1/resolve')
       .set('Authorization', `Bearer ${adminToken}`)
-      .send({ status: 'resolved' });
+      .send({});
     expect(res.status).toBe(400);
   });
 
-  it('returns 400 for invalid status transition (open → resolved)', async () => {
+  it('returns 400 for an unsupported resolution', async () => {
     mockDb.query.mockResolvedValueOnce({
       rows: [{ id: 1, status: 'open', buyer_id: 2, order_id: 10 }],
       rowCount: 1,
     });
     const res = await request(app)
-      .patch('/api/disputes/1')
+      .patch('/api/disputes/1/resolve')
       .set('Authorization', `Bearer ${adminToken}`)
-      .send({ status: 'resolved', resolution: 'some note' });
+      .send({ resolution: 'cancelled' });
     expect(res.status).toBe(400);
   });
 
@@ -171,26 +171,26 @@ describe('PATCH /api/disputes/:id', () => {
       rowCount: 1,
     });
     const res = await request(app)
-      .patch('/api/disputes/1')
+      .patch('/api/disputes/1/resolve')
       .set('Authorization', `Bearer ${adminToken}`)
-      .send({ status: 'open' });
+      .send({ resolution: 'buyer' });
     expect(res.status).toBe(400);
   });
 
   it('returns 404 for unknown dispute', async () => {
     mockDb.query.mockResolvedValueOnce({ rows: [], rowCount: 0 });
     const res = await request(app)
-      .patch('/api/disputes/9999')
+      .patch('/api/disputes/9999/resolve')
       .set('Authorization', `Bearer ${adminToken}`)
-      .send({ status: 'under_review' });
+      .send({ resolution: 'buyer' });
     expect(res.status).toBe(404);
   });
 
   it('returns 403 for buyers', async () => {
     const res = await request(app)
-      .patch('/api/disputes/1')
+      .patch('/api/disputes/1/resolve')
       .set('Authorization', `Bearer ${buyerToken}`)
-      .send({ status: 'under_review' });
+      .send({ resolution: 'buyer' });
     expect(res.status).toBe(403);
   });
 });

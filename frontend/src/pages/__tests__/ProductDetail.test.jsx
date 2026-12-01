@@ -10,11 +10,13 @@ import { HelmetProvider } from 'react-helmet-async';
 import ProductDetail from '../ProductDetail';
 import { api } from '../../api/client';
 
+const { mockNavigate } = vi.hoisted(() => ({ mockNavigate: vi.fn() }));
+
 // ── Minimal dependency stubs ──────────────────────────────────────────────────
 
 vi.mock('react-router-dom', () => ({
   useParams: () => ({ id: '42' }),
-  useNavigate: () => vi.fn(),
+  useNavigate: () => mockNavigate,
 }));
 
 vi.mock('../../api/client', () => ({
@@ -176,6 +178,7 @@ describe('ProductDetail — missing product guard', () => {
     api.getAuction.mockResolvedValue({ data: null });
 
     renderPage();
+
 
     await waitFor(() => {
       expect(screen.getByTestId('product-not-found')).toBeTruthy();

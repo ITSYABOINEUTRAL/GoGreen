@@ -5,6 +5,8 @@
  * for waitlist entries when products are restocked.
  */
 
+jest.unmock('../services/AutomaticOrderProcessor');
+
 const AutomaticOrderProcessor = require('../services/AutomaticOrderProcessor');
 const db = require('../db/schema');
 
@@ -31,6 +33,7 @@ jest.mock('../utils/stellar-contracts', () => ({
 const { sendPayment, getBalance } = require('../utils/stellar');
 const { sendOrderEmails } = require('../utils/mailer');
 const { invokeEscrowContract } = require('../utils/stellar-contracts');
+const VALID_STELLAR_SECRET = `S${'A'.repeat(55)}`;
 
 describe('AutomaticOrderProcessor', () => {
   let processor;
@@ -63,7 +66,7 @@ describe('AutomaticOrderProcessor', () => {
       name: 'Test Buyer',
       email: 'buyer@test.com',
       stellar_public_key: 'GTEST_BUYER_KEY',
-      stellar_secret_key: 'STEST_BUYER_SECRET',
+      stellar_secret_key: VALID_STELLAR_SECRET,
     };
 
     const mockFarmer = {
@@ -90,7 +93,7 @@ describe('AutomaticOrderProcessor', () => {
         .mockResolvedValueOnce() // BEGIN transaction
         .mockResolvedValueOnce({ rowCount: 1 }) // Update stock
         .mockResolvedValueOnce({
-          rows: [{ id: 1001, ...mockWaitlistEntry, total_price: 21.0, status: 'pending' }],
+          rows: [{ ...mockWaitlistEntry, id: 1001, total_price: 21.0, status: 'pending' }],
         }) // Insert order
         .mockResolvedValueOnce() // Update order with payment
         .mockResolvedValueOnce(); // COMMIT transaction
@@ -111,7 +114,7 @@ describe('AutomaticOrderProcessor', () => {
         senderSecret: mockBuyer.stellar_secret_key,
         receiverPublicKey: mockFarmer.stellar_public_key,
         amount: 21.0,
-        memo: 'AutoOrder#1001',
+        memo: 'Order#1001',
       });
 
       // Verify notifications were sent
@@ -175,7 +178,7 @@ describe('AutomaticOrderProcessor', () => {
         .mockResolvedValueOnce() // BEGIN transaction
         .mockResolvedValueOnce({ rowCount: 1 }) // Update stock
         .mockResolvedValueOnce({
-          rows: [{ id: 1001, ...mockWaitlistEntry, total_price: 21.0, status: 'pending' }],
+          rows: [{ ...mockWaitlistEntry, id: 1001, total_price: 21.0, status: 'pending' }],
         }) // Insert order
         .mockResolvedValueOnce(); // ROLLBACK transaction
 
@@ -216,7 +219,7 @@ describe('AutomaticOrderProcessor', () => {
         .mockResolvedValueOnce() // BEGIN transaction
         .mockResolvedValueOnce({ rowCount: 1 }) // Update stock
         .mockResolvedValueOnce({
-          rows: [{ id: 1001, ...mockWaitlistEntry, total_price: 21.0, status: 'pending' }],
+          rows: [{ ...mockWaitlistEntry, id: 1001, total_price: 21.0, status: 'pending' }],
         }) // Insert order
         .mockResolvedValueOnce() // Update order with escrow details
         .mockResolvedValueOnce(); // COMMIT transaction
@@ -251,7 +254,7 @@ describe('AutomaticOrderProcessor', () => {
         .mockResolvedValueOnce() // BEGIN transaction
         .mockResolvedValueOnce({ rowCount: 1 }) // Update stock
         .mockResolvedValueOnce({
-          rows: [{ id: 1001, ...mockWaitlistEntry, total_price: 21.0, status: 'pending' }],
+          rows: [{ ...mockWaitlistEntry, id: 1001, total_price: 21.0, status: 'pending' }],
         }) // Insert order
         .mockResolvedValueOnce() // Mark order escrow_failed
         .mockResolvedValueOnce() // Restore stock
@@ -273,7 +276,7 @@ describe('AutomaticOrderProcessor', () => {
 
     const mockBuyer = {
       stellar_public_key: 'GTEST_BUYER_KEY',
-      stellar_secret_key: 'STEST_BUYER_SECRET',
+      stellar_secret_key: VALID_STELLAR_SECRET,
     };
 
     const mockFarmer = {
@@ -294,7 +297,7 @@ describe('AutomaticOrderProcessor', () => {
         senderSecret: mockBuyer.stellar_secret_key,
         receiverPublicKey: mockFarmer.stellar_public_key,
         amount: mockOrder.total_price,
-        memo: 'AutoOrder#1001',
+        memo: 'Order#1001',
       });
     });
 
@@ -348,7 +351,7 @@ describe('AutomaticOrderProcessor', () => {
           buyer_name: 'Buyer 1',
           buyer_email: 'buyer1@test.com',
           stellar_public_key: 'GBUYER1',
-          stellar_secret_key: 'SBUYER1',
+          stellar_secret_key: VALID_STELLAR_SECRET,
         },
         {
           id: 2,
@@ -359,7 +362,7 @@ describe('AutomaticOrderProcessor', () => {
           buyer_name: 'Buyer 2',
           buyer_email: 'buyer2@test.com',
           stellar_public_key: 'GBUYER2',
-          stellar_secret_key: 'SBUYER2',
+          stellar_secret_key: VALID_STELLAR_SECRET,
         },
         {
           id: 3,
@@ -370,7 +373,7 @@ describe('AutomaticOrderProcessor', () => {
           buyer_name: 'Buyer 3',
           buyer_email: 'buyer3@test.com',
           stellar_public_key: 'GBUYER3',
-          stellar_secret_key: 'SBUYER3',
+          stellar_secret_key: VALID_STELLAR_SECRET,
         },
       ];
 
@@ -384,7 +387,6 @@ describe('AutomaticOrderProcessor', () => {
       sendPayment.mockResolvedValue('tx_hash');
 
       // Mock createAutomaticOrder to succeed for first two, fail for third (insufficient stock)
-      const originalCreateOrder = processor.createAutomaticOrder;
       processor.createAutomaticOrder = jest
         .fn()
         .mockResolvedValueOnce({ success: true, orderId: 2001 }) // First entry succeeds

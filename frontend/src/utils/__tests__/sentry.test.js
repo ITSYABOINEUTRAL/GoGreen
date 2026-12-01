@@ -1,18 +1,19 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-const initMock = vi.fn();
-const captureExceptionMock = vi.fn();
-
-vi.mock('@sentry/react', () => ({
-  init: initMock,
-  captureException: captureExceptionMock,
+const { initMock, captureExceptionMock, loadSentryMock } = vi.hoisted(() => ({
+  initMock: vi.fn(),
+  captureExceptionMock: vi.fn(),
+  loadSentryMock: vi.fn(),
 }));
+
+vi.mock('../sentryLoader', () => ({ loadSentry: loadSentryMock }));
 
 describe('sentry utils', () => {
   beforeEach(() => {
     vi.resetModules();
     initMock.mockReset();
     captureExceptionMock.mockReset();
+    loadSentryMock.mockResolvedValue({ init: initMock, captureException: captureExceptionMock });
   });
 
   afterEach(() => {
@@ -31,16 +32,13 @@ describe('sentry utils', () => {
 
   it('swallows a rejected @sentry/react import', async () => {
     vi.stubEnv('VITE_SENTRY_DSN', 'https://example@sentry.io/1');
-    vi.doMock('@sentry/react', () => {
-      throw new Error('import failed');
-    });
+    loadSentryMock.mockRejectedValueOnce(new Error('import failed'));
 
     const { initSentry } = await import('../sentry');
 
     await expect(initSentry()).resolves.toBeUndefined();
     expect(initMock).not.toHaveBeenCalled();
 
-    vi.doUnmock('@sentry/react');
   });
 
   it('calls Sentry.init with dsn, environment and tracesSampleRate after a successful import', async () => {

@@ -9,10 +9,10 @@ on:
 jobs:
   e2e:
     name: Playwright E2E
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       NODE_ENV: development
-      JWT_SECRET: ci-e2e-secret
+      JWT_SECRET: ci-e2e-secret-0123456789abcdef
       STELLAR_NETWORK: testnet
       SMTP_HOST: ""
       PORT: 4000
@@ -40,7 +40,7 @@ jobs:
           restore-keys: ${{ runner.os }}-frontend-
 
       - name: Install backend dependencies
-        run: npm install
+        run: npm ci
         working-directory: backend
 
       - name: Install frontend dependencies
@@ -67,7 +67,7 @@ jobs:
         run: npm start &
         working-directory: backend
         env:
-          JWT_SECRET: ci-e2e-secret
+          JWT_SECRET: ci-e2e-secret-0123456789abcdef
           STELLAR_NETWORK: testnet
           SMTP_HOST: ""
 

@@ -17,15 +17,7 @@ function startDailyBackupCron({ env = process.env, createBackup } = {}) {
   if (!jobsEnabled(env)) return false;
 
   const backup = createBackup || require('../../scripts/backup').createBackup;
-  cron.schedule('0 0 * * *', async () => {
-    logger.info('Starting scheduled daily backup');
-    try {
-      await backup();
-      logger.info('Daily backup completed successfully');
-    } catch (error) {
-      logger.error('Daily backup failed:', { error: error.message });
-    }
-  }, {
+  cron.schedule('0 0 * * *', () => runDailyBackup(backup), {
     scheduled: true,
     timezone: 'UTC'
   });
@@ -34,4 +26,14 @@ function startDailyBackupCron({ env = process.env, createBackup } = {}) {
   return true;
 }
 
-module.exports = { startDailyBackupCron };
+async function runDailyBackup(backup = require('../../scripts/backup').createBackup) {
+  logger.info('Starting scheduled daily backup');
+  try {
+    await backup();
+    logger.info('Daily backup completed successfully');
+  } catch (error) {
+    logger.error('Daily backup failed:', { error: error.message });
+  }
+}
+
+module.exports = { startDailyBackupCron, runDailyBackup };

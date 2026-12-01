@@ -1,16 +1,17 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { api, setAccessToken, clearAccessToken, setLogoutCallback, setLoadingCallback } from '../api/client';
+import { api, __resetForTests, setLogoutCallback, setLoadingCallback } from '../api/client';
 
-const BASE = '/api';
+const BASE = '/api/v1';
 
 describe('api/client.js (#442)', () => {
   let logoutCallback;
 
   beforeEach(() => {
+    document.cookie = 'csrf_token=test-csrf-token; path=/';
     logoutCallback = vi.fn();
     setLogoutCallback(logoutCallback);
     setLoadingCallback(null);
-    clearAccessToken();
+    __resetForTests();
     vi.restoreAllMocks();
   });
 
@@ -44,9 +45,9 @@ describe('api/client.js (#442)', () => {
     const result = await api.getProducts();
     expect(result).toEqual({ success: true, data: 'test' });
     expect(callLog).toEqual([
-      '/api/products',
-      '/api/auth/refresh',
-      '/api/products',
+      `${BASE}/products`,
+      `${BASE}/auth/refresh`,
+      `${BASE}/products`,
     ]);
     expect(logoutCallback).not.toHaveBeenCalled();
   });

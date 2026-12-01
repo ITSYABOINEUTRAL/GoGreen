@@ -83,19 +83,23 @@ describe('POST /api/products/:id/share', () => {
 
   it('records a share event for an authenticated user', async () => {
     const { token: csrf, cookieStr } = await getCsrf();
-    mockQuery.mockResolvedValueOnce({ rows: [], rowCount: 1 }); // INSERT share_events
+    mockQuery
+      .mockResolvedValueOnce({ rows: [{ active: true }], rowCount: 1 }) // optional auth lookup
+      .mockResolvedValueOnce({ rows: [], rowCount: 1 }); // INSERT share_events
 
     const res = await request(app)
       .post('/api/products/1/share')
       .set('Authorization', `Bearer ${buyerToken}`)
+      .set('User-Agent', 'GoGreen test client')
       .set('Cookie', cookieStr).set('X-CSRF-Token', csrf)
       .send({ platform: 'twitter' });
 
     expect(res.status).toBe(201);
     expect(res.body.success).toBe(true);
-    expect(mockQuery).toHaveBeenCalledWith(
+    expect(mockQuery).toHaveBeenNthCalledWith(
+      2,
       expect.stringContaining('INSERT INTO share_events'),
-      [1, 2, 'twitter', expect.anything()]
+      [1, 2, 'twitter', 'GoGreen test client']
     );
   });
 
@@ -105,6 +109,7 @@ describe('POST /api/products/:id/share', () => {
 
     const res = await request(app)
       .post('/api/products/1/share')
+      .set('User-Agent', 'GoGreen test client')
       .set('Cookie', cookieStr).set('X-CSRF-Token', csrf)
       .send({ platform: 'whatsapp' });
 

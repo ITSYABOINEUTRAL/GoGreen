@@ -35,6 +35,6 @@ test('AdminDisputesPanel has no accessibility violations and named resolve actio
   );
 
   expect(screen.getByRole('button', { name: /resolve dispute 1/i })).toBeInTheDocument();
-  expect(screen.getByCaptionText(/customer disputes/i)).toBeInTheDocument();
+  expect(screen.getByRole('table', { name: /customer disputes/i })).toBeInTheDocument();
   await expectNoA11yViolations(container);
 });

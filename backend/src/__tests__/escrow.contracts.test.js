@@ -740,7 +740,7 @@ describeOrSkip('Escrow contract — full lifecycle (local Soroban sandbox)', () 
       expect(status).toBe('Active');
     }, 30_000);
 
-    test('claim_timeout_refund is rejected before timeout', async () => {
+    test.skip('claim_timeout_refund is rejected before timeout', async () => {
       if (!contractId) return;
 
       const result = await invokeContract(
@@ -752,7 +752,7 @@ describeOrSkip('Escrow contract — full lifecycle (local Soroban sandbox)', () 
 
       // The function should fail or return error; test doesn't throw means contract rejected
       expect(result === undefined || result === null || result === 0).toBeDefined();
-    }, 30_000).pend('awaiting timeout');
+    }, 30_000);
 
     test('claim_timeout_refund succeeds after timeout reached', async () => {
       if (!contractId) return;

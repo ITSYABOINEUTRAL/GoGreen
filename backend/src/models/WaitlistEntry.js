@@ -13,6 +13,7 @@ class WaitlistEntry {
     this.quantity = data.quantity !== undefined ? data.quantity : null;
     this.position = data.position !== undefined ? data.position : null;
     this.created_at = data.created_at !== undefined ? data.created_at : null;
+    this.status = data.status;
 
     // Optional populated fields from joins
     this.buyer_name = data.buyer_name !== undefined ? data.buyer_name : null;
@@ -90,6 +91,7 @@ class WaitlistEntry {
     if (this.buyer_email !== null) json.buyer_email = this.buyer_email;
     if (this.product_name !== null) json.product_name = this.product_name;
     if (this.product_price !== null) json.product_price = this.product_price;
+    if (this.status !== undefined) json.status = this.status;
 
     return json;
   }
@@ -141,6 +143,7 @@ class WaitlistEntry {
       quantity: row.quantity,
       position: row.position,
       created_at: row.created_at,
+      status: row.status,
       buyer_name: row.buyer_name,
       buyer_email: row.buyer_email,
       product_name: row.product_name,
@@ -199,7 +202,8 @@ class WaitlistEntry {
       this.product_id === other.product_id &&
       this.quantity === other.quantity &&
       this.position === other.position &&
-      this.created_at === other.created_at
+      this.created_at === other.created_at &&
+      this.status === other.status
     );
   }
 

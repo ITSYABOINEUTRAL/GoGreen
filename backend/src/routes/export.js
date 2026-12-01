@@ -1,7 +1,6 @@
 const productsRouter = require('express').Router();
 const ordersRouter = require('express').Router();
 const { stringify } = require('csv-stringify');
-const { PassThrough } = require('stream');
 const PDFDocument = require('pdfkit');
 const db = require('../db/schema');
 const auth = require('../middleware/auth');

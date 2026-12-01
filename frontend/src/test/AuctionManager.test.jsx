@@ -2,14 +2,14 @@ import React from 'react';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 
-vi.mock('../../api/client', () => ({
+vi.mock('../api/client', () => ({
   api: {
     createAuction: vi.fn(),
   },
 }));
 
-import AuctionManager from '../../components/dashboard/AuctionManager';
-import { api } from '../../api/client';
+import AuctionManager from '../components/dashboard/AuctionManager';
+import { api } from '../api/client';
 
 const PRODUCTS = [
   { id: 1, name: 'Heirloom Tomatoes' },
@@ -83,7 +83,7 @@ describe('AuctionManager — end-time validation', () => {
     await submitForm();
 
     expect(api.createAuction).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(/auction created/i);
   });
 });
 
@@ -109,7 +109,7 @@ describe('AuctionManager — reserve price validation', () => {
     await submitForm();
 
     expect(api.createAuction).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(/auction created/i);
   });
 
   it('accepts a reserve price above the starting price', async () => {
@@ -120,7 +120,7 @@ describe('AuctionManager — reserve price validation', () => {
     await submitForm();
 
     expect(api.createAuction).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(/auction created/i);
   });
 
   it('omits reserve_price from payload when the field is left blank', async () => {

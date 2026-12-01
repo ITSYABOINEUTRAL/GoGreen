@@ -36,24 +36,23 @@ describe('GET /api/market/xlm-usdc', () => {
   });
 
   it('returns 503 when Stellar DEX is unavailable and no cache exists', async () => {
-    // Force the module cache to be empty by resetting the module between tests
-    // is not easily possible without jest.resetModules; instead we verify the
-    // error path by ensuring getOrderBook rejects and cached data is absent.
-    // We isolate this test by importing a fresh instance.
+    // Use a fresh router instance so this test does not inherit the previous
+    // request's module-level cache.
     jest.resetModules();
 
-    // Re-apply mocks that resetModules clears
-    jest.mock('../src/db/schema', () => jest.requireMock('../src/db/schema'));
-    jest.mock('../src/utils/stellar', () => ({
-      ...jest.requireMock('../src/utils/stellar'),
+    jest.doMock('../src/db/schema', () => ({
+      query: jest.fn().mockResolvedValue({ rows: [], rowCount: 0 }),
+    }));
+    jest.doMock('../src/utils/stellar', () => ({
       getOrderBook: jest.fn().mockRejectedValue(new Error('DEX down')),
     }));
 
-    const freshApp = require('../src/app');
+    const express = require('express');
+    const freshApp = express();
+    freshApp.use('/api/market', require('../src/routes/market'));
     const freshRequest = require('supertest');
     const res = await freshRequest(freshApp).get('/api/market/xlm-usdc');
-    // Either 503 (no stale cache) or 200 with stale:true if cache was warm from prior tests
-    expect([200, 503]).toContain(res.status);
+    expect(res.status).toBe(503);
   });
 
   it('is publicly accessible without authentication', async () => {

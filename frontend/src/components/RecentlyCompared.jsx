@@ -102,7 +102,7 @@ export default function RecentlyCompared() {
       const unavailableIds = results.filter(result => result.unavailable).map(result => result.id);
       if (unavailableIds.length) {
         skipHistorySync.current = true;
-        removeProductsFromHistory(unavailableIds);
+        unavailableIds.forEach(removeProductsFromHistory);
       }
     });
     return () => controller.abort();

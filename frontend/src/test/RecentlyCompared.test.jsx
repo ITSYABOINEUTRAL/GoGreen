@@ -84,6 +84,6 @@ describe('RecentlyCompared / CompareContext MAX_RECENTLY_COMPARED eviction (#120
     render(<RecentlyCompared />, { wrapper });
 
     expect(await screen.findByText('No longer available')).toBeInTheDocument();
-    await waitFor(() => expect(JSON.parse(localStorage.getItem(HISTORY_KEY))).toEqual([]));
+    await waitFor(() => expect(localStorage.getItem(HISTORY_KEY)).toBeNull());
   });
 });

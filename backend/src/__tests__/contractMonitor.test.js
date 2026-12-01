@@ -26,12 +26,6 @@ jest.mock('../config', () => ({
   sorobanEscrowContractId: 'CESCROW123',
 }));
 
-const db = require('../db/schema');
-const { getContractEvents } = require('../utils/stellar');
-const mailer = require('../utils/mailer');
-const { sendPushToUser } = require('../utils/pushNotifications');
-const logger = require('../logger');
-
 // Fresh require each test group to reset module state
 function loadMonitor() {
   jest.resetModules();
@@ -108,9 +102,9 @@ describe('release event → escrow_status = released, status = paid, buyer notif
       .mockResolvedValueOnce({ rows: [] }); // storeInvocation
 
     const mailerMod = require('../utils/mailer');
-    mailerMod.sendStatusUpdateEmail = jest.fn().mockResolvedValue();
+    mailerMod.sendStatusUpdateEmail.mockResolvedValue();
     const pushMod = require('../utils/pushNotifications');
-    pushMod.sendPushToUser = jest.fn().mockResolvedValue();
+    pushMod.sendPushToUser.mockResolvedValue();
 
     await _handlers.handleRelease(CONTRACT_ID, ['escrow', 'release', 2001], [9750000, 250000], 'txhash2');
 
@@ -134,9 +128,9 @@ describe('release event → escrow_status = released, status = paid, buyer notif
       .mockResolvedValueOnce({ rows: [] });
 
     const mailerMod = require('../utils/mailer');
-    mailerMod.sendStatusUpdateEmail = jest.fn().mockResolvedValue();
+    mailerMod.sendStatusUpdateEmail.mockResolvedValue();
     const pushMod = require('../utils/pushNotifications');
-    pushMod.sendPushToUser = jest.fn().mockResolvedValue();
+    pushMod.sendPushToUser.mockResolvedValue();
 
     await _handlers.handleRelease(CONTRACT_ID, ['escrow', 'release', 2001], null, 'txhash2');
 
@@ -158,7 +152,7 @@ describe('release event → escrow_status = released, status = paid, buyer notif
       .mockResolvedValueOnce({ rows: [] }); // SELECT — no row
 
     const mailerMod = require('../utils/mailer');
-    mailerMod.sendStatusUpdateEmail = jest.fn();
+    mailerMod.sendStatusUpdateEmail.mockResolvedValue();
 
     await expect(
       _handlers.handleRelease(CONTRACT_ID, ['escrow', 'release', 9999], null, null)
@@ -200,9 +194,9 @@ describe('refund event → escrow_status = refunded, buyer notified', () => {
       .mockResolvedValueOnce({ rows: [] });
 
     const mailerMod = require('../utils/mailer');
-    mailerMod.sendStatusUpdateEmail = jest.fn().mockResolvedValue();
+    mailerMod.sendStatusUpdateEmail.mockResolvedValue();
     const pushMod = require('../utils/pushNotifications');
-    pushMod.sendPushToUser = jest.fn().mockResolvedValue();
+    pushMod.sendPushToUser.mockResolvedValue();
 
     await _handlers.handleRefund(CONTRACT_ID, ['escrow', 'refund', 3001], 5000000, 'txhash3');
 
@@ -251,7 +245,7 @@ describe('dispatchEvent — routes events to correct handler', () => {
     // Return empty rows for all queries (incl. notification lookups)
     dbMod.query = jest.fn().mockResolvedValue({ rows: [] });
     const mailerMod = require('../utils/mailer');
-    mailerMod.sendStatusUpdateEmail = jest.fn().mockResolvedValue();
+    mailerMod.sendStatusUpdateEmail.mockResolvedValue();
 
     const ev = makeEscrowEvent(action, orderId, null, 200);
     await _handlers.dispatchEvent(CONTRACT_ID, ev);
@@ -328,7 +322,7 @@ describe('cursor — persist and resume from last ledger', () => {
       .mockResolvedValue({ rows: [] });
 
     const stellar = require('../utils/stellar');
-    stellar.getContractEvents = jest.fn().mockResolvedValue({ events: [] });
+    stellar.getContractEvents.mockResolvedValue({ events: [] });
 
     await monitor.runMonitoringJob();
 
@@ -350,7 +344,7 @@ describe('cursor — persist and resume from last ledger', () => {
       .mockResolvedValue({ rows: [] });                                  // all subsequent
 
     const stellar = require('../utils/stellar');
-    stellar.getContractEvents = jest.fn().mockResolvedValue({
+    stellar.getContractEvents.mockResolvedValue({
       events: [
         makeEscrowEvent('deposit', 1, null, 110),
         makeEscrowEvent('release', 2, null, 115),
@@ -390,22 +384,21 @@ describe('retry logic — exponential backoff', () => {
 
     const stellar = require('../utils/stellar');
     let calls = 0;
-    stellar.getContractEvents = jest.fn().mockImplementation(() => {
+    stellar.getContractEvents.mockImplementation(() => {
       calls++;
-      if (calls <= 3) return Promise.reject(new Error('RPC unavailable'));
+      if (calls <= monitor.MAX_RETRIES) return Promise.reject(new Error('RPC unavailable'));
       return Promise.resolve({ events: [] });
     });
 
     const jobPromise = monitor.runMonitoringJob();
-    for (let i = 0; i < 4; i++) {
-      jest.advanceTimersByTime(Math.min(Math.pow(2, i) * 1000, 60000));
-      await Promise.resolve();
+    for (let i = 0; i < monitor.MAX_RETRIES; i++) {
+      await jest.advanceTimersByTimeAsync(Math.min(Math.pow(2, i) * 1000, monitor.MAX_BACKOFF_MS));
     }
     await jobPromise;
 
-    expect(stellar.getContractEvents).toHaveBeenCalledTimes(4);
+    expect(stellar.getContractEvents).toHaveBeenCalledTimes(monitor.MAX_RETRIES + 1);
     const logMod = require('../logger');
-    expect(logMod.warn).toHaveBeenCalledTimes(3);
+    expect(logMod.warn).toHaveBeenCalledTimes(monitor.MAX_RETRIES);
   });
 
   test('sends admin alert after MAX_RETRIES exhausted', async () => {
@@ -414,19 +407,23 @@ describe('retry logic — exponential backoff', () => {
     dbMod.query = jest
       .fn()
       .mockResolvedValueOnce({ rows: [{ contract_id: CONTRACT_ID }] })
-      .mockResolvedValueOnce({ rows: [] })  // getLastLedger
-      .mockResolvedValueOnce({ rows: [{ email: 'admin@test.com' }] }); // admin lookup
+      .mockImplementation((sql) =>
+        Promise.resolve(
+          typeof sql === 'string' && sql.includes("SELECT email FROM users WHERE role = 'admin'")
+            ? { rows: [{ email: 'admin@test.com' }] }
+            : { rows: [] }
+        )
+      );
 
     const stellar = require('../utils/stellar');
-    stellar.getContractEvents = jest.fn().mockRejectedValue(new Error('RPC down'));
+    stellar.getContractEvents.mockRejectedValue(new Error('RPC down'));
 
     const mailerMod = require('../utils/mailer');
-    mailerMod.sendContractAlert = jest.fn().mockResolvedValue();
+    mailerMod.sendContractAlert.mockResolvedValue();
 
     const jobPromise = monitor.runMonitoringJob();
-    for (let i = 0; i < 6; i++) {
-      jest.advanceTimersByTime(Math.min(Math.pow(2, i) * 1000, 60000));
-      await Promise.resolve();
+    for (let i = 0; i < monitor.MAX_RETRIES; i++) {
+      await jest.advanceTimersByTimeAsync(Math.min(Math.pow(2, i) * 1000, monitor.MAX_BACKOFF_MS));
     }
     await jobPromise;
 

@@ -11,6 +11,7 @@ jest.mock('dns', () => ({
 }));
 
 const jwt = require('jsonwebtoken');
+const dns = require('dns');
 const { request, app, mockQuery, getCsrf } = require('./setup');
 
 const SECRET = process.env.JWT_SECRET || 'test-secret-for-jest';
@@ -23,6 +24,7 @@ global.fetch = mockFetch;
 
 beforeEach(() => {
   mockFetch.mockReset();
+  dns.promises.lookup.mockResolvedValue([{ address: '93.184.216.34' }]);
 });
 
 // ============================================================================
@@ -63,6 +65,7 @@ describe('POST /api/network/peers', () => {
       json: async () => validIdentity,
     });
     mockQuery
+      .mockResolvedValueOnce({ rows: [], rowCount: 1 }) // admin audit log
       .mockResolvedValueOnce({ rows: [], rowCount: 0 }) // INSERT (upsert)
       .mockResolvedValueOnce({
         rows: [

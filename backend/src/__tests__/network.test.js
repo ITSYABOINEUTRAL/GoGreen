@@ -1,11 +1,17 @@
 'use strict';
 
 const crypto = require('crypto');
+const ORIGINAL_JWT_SECRET = process.env.JWT_SECRET;
+
+// These helper tests deliberately remove JWT_SECRET while importing the route.
+// Keep that independent of logger/config initialization.
+jest.mock('../middleware/error', () => ({ err: jest.fn() }));
 
 describe('keyPair / publicKeyHex / sign', () => {
   afterEach(() => {
     delete process.env.NETWORK_SIGNING_SECRET;
-    delete process.env.JWT_SECRET;
+    if (ORIGINAL_JWT_SECRET === undefined) delete process.env.JWT_SECRET;
+    else process.env.JWT_SECRET = ORIGINAL_JWT_SECRET;
   });
 
   it('keyPair() throws when neither NETWORK_SIGNING_SECRET nor JWT_SECRET is set', () => {

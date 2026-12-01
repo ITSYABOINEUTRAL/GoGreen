@@ -10,7 +10,7 @@ jobs:
   # ── Build the frontend once, then fan out to browser matrix ────────────────
   build:
     name: Build Frontend
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: frontend
@@ -48,7 +48,7 @@ jobs:
   browser-tests:
     name: E2E — ${{ matrix.browser }}
     needs: build
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
 
     strategy:
@@ -135,7 +135,7 @@ jobs:
   report:
     name: Merge Browser Test Reports
     needs: browser-tests
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     if: always()
     steps:
       - uses: actions/checkout@v4

@@ -49,10 +49,11 @@ describe('POST /api/messages', () => {
     await request(app)
       .post('/api/messages')
       .set('Authorization', `Bearer ${buyerToken}`)
-      .send({ receiver_id: 20, content: '<script>alert(1)</script>' });
+      .send({ receiver_id: 20, content: 'Hello <script>alert(1)</script>' });
 
     const insertCall = mockQuery.mock.calls.find(([sql]) => sql.includes('INSERT INTO messages'));
-    expect(insertCall[1][3]).toBe('alert(1)');
+    // sanitize-html drops both the script element and its executable contents.
+    expect(insertCall[1][3]).toBe('Hello');
   });
 
   it('always uses the authenticated user as sender, ignoring a spoofed sender_id', async () => {
@@ -137,8 +138,7 @@ describe('GET /api/messages', () => {
 describe('GET /api/messages/:userId', () => {
   it('returns messages exchanged with the given user, scoped to the caller', async () => {
     mockQuery
-      .mockResolvedValueOnce({ rows: [], rowCount: 0 }) // mark-as-read update
-      .mockResolvedValueOnce({ rows: [{ total: '2' }], rowCount: 1 }) // count
+      .mockResolvedValueOnce({ rows: [{ id: 20 }], rowCount: 1 }) // conversation partner exists
       .mockResolvedValueOnce({
         rows: [
           { id: 1, sender_id: 10, receiver_id: 20, content: 'Hi' },
@@ -153,12 +153,11 @@ describe('GET /api/messages/:userId', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.data).toHaveLength(2);
-    expect(res.body.total).toBe(2);
 
     // The history query is always scoped by the authenticated caller's id
     // (from the verified JWT), never by anything the client can control —
     // so a user can never read another account's conversation.
-    const historyCall = mockQuery.mock.calls.find(([sql]) => sql.includes('s.name as sender_name'));
+    const historyCall = mockQuery.mock.calls.find(([sql]) => sql.includes('FROM messages') && sql.includes('ORDER BY created_at DESC'));
     expect(historyCall[1]).toEqual([10, 20, 20, 0]);
   });
 
@@ -219,27 +218,30 @@ describe('unread-count lifecycle', () => {
 });
 
 // ── PATCH /api/messages/:id/read — cannot mark another account's message ──────
-describe('PATCH /api/messages/:id/read', () => {
+describe('POST /api/messages/:conversation_id/read', () => {
   it("marks the caller's own received message as read", async () => {
-    mockQuery.mockResolvedValueOnce({ rows: [], rowCount: 1 });
+    mockQuery
+      .mockResolvedValueOnce({ rows: [{ id: 1 }], rowCount: 1 }) // shared conversation
+      .mockResolvedValueOnce({ rows: [], rowCount: 1 }) // mark received messages read
+      .mockResolvedValueOnce({ rows: [{ count: '0' }], rowCount: 1 }); // unread count
 
     const res = await request(app)
-      .patch('/api/messages/1/read')
+      .post('/api/messages/10/read')
       .set('Authorization', `Bearer ${farmerToken}`);
 
     expect(res.status).toBe(200);
 
     // Scoped by receiver_id = the authenticated caller — a user can never
     // mark a message addressed to someone else as read.
-    const updateCall = mockQuery.mock.calls[0];
-    expect(updateCall[1]).toEqual([1, 20]);
+    const updateCall = mockQuery.mock.calls.find(([sql]) => sql.includes('UPDATE messages SET read_at'));
+    expect(updateCall[1]).toEqual([10, 20]);
   });
 
   it('returns 404 when the message does not belong to the caller (impersonation attempt)', async () => {
     mockQuery.mockResolvedValueOnce({ rows: [], rowCount: 0 }); // no row matched receiver_id = caller
 
     const res = await request(app)
-      .patch('/api/messages/1/read')
+      .post('/api/messages/999/read')
       .set('Authorization', `Bearer ${buyerToken}`); // not the actual receiver
 
     expect(res.status).toBe(404);
@@ -247,7 +249,7 @@ describe('PATCH /api/messages/:id/read', () => {
 
   it('returns 400 for a non-numeric message id', async () => {
     const res = await request(app)
-      .patch('/api/messages/not-a-number/read')
+      .post('/api/messages/not-a-number/read')
       .set('Authorization', `Bearer ${farmerToken}`);
     expect(res.status).toBe(400);
   });

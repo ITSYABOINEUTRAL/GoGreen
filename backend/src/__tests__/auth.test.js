@@ -2,7 +2,7 @@
  * Integration tests for auth endpoints.
  */
 
-process.env.JWT_SECRET = 'test-secret-for-jest';
+process.env.JWT_SECRET = 'test-secret-for-jest-32-bytes-long';
 process.env.NODE_ENV = 'test';
 process.env.RATE_LIMIT_AUTH_MAX = '10000';
 process.env.RATE_LIMIT_GENERAL_MAX = '10000';
@@ -194,7 +194,7 @@ describe('POST /api/auth/login', () => {
       name: VALID_USER.name,
       email: VALID_USER.email,
       role: VALID_USER.role,
-      stellar_public_key: 'GPUB',
+      publicKey: 'GPUB',
     });
     expect(res.body.user).not.toHaveProperty('password');
     expect(JSON.stringify(res.body)).not.toMatch(/\$2[aby]\$/);
@@ -221,9 +221,7 @@ describe('POST /api/auth/login', () => {
       .post('/api/auth/login')
       .send({ email: VALID_USER.email, password: VALID_USER.password });
     expect(res.status).toBe(200);
-    expect(mockDb.query.mock.calls.length).toBeGreaterThanOrEqual(2);
-    const [secondSql] = mockDb.query.mock.calls[1];
-    expect(String(secondSql)).toMatch(/INSERT\s+INTO\s+refresh_tokens/i);
+    expect(mockDb.query.mock.calls.some(([sql]) => /INSERT\s+INTO\s+refresh_tokens/i.test(String(sql)))).toBe(true);
   });
 
   it('sets an HttpOnly refresh token cookie on login', async () => {

@@ -2,7 +2,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const Database = require('better-sqlite3');
-const { runMigrations, getPendingFiles } = require('../db/migrationRunner');
+const { runMigrations, getPendingFiles, assertUniqueMigrationIdentities } = require('../db/migrationRunner');
 const { resolveUndoPath, getAdapter } = require('../../migrate');
 
 describe('migration runner failure recovery', () => {
@@ -169,7 +169,7 @@ describe('migrate.js SQLite adapter SELECT/WITH detection', () => {
 });
 
 describe('migration identity uniqueness', () => {
-  const { assertUniqueMigrationIdentities, getPendingFiles, runMigrations } = require('../db/migrationRunner');
+  const { runMigrations } = require('../db/migrationRunner');
 
   it('applies two same-prefix different-description migrations', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mig-prefix-'));
@@ -197,7 +197,9 @@ describe('migration identity uniqueness', () => {
       fs.rmSync(dir, { recursive: true });
     }
   });
+});
 
+describe('migration identity validation', () => {
   it('rejects a duplicated full migration identity', () => {
     expect(() => assertUniqueMigrationIdentities(['001_a.sql', '001_a.sql'])).toThrow(
       /Duplicate migration identity/,
@@ -369,15 +371,5 @@ describe('migrationRunner pending and undo selection', () => {
   it('resolveUndoPath returns null when neither undo file exists', () => {
     expect(runner.resolveUndoPath(dir, '001_a.sql', 'postgres')).toBeNull();
     expect(runner.resolveUndoPath(dir, '001_a.sql', 'sqlite')).toBeNull();
-  });
-});
-
-  it('rejects a duplicated full migration identity', () => {
-    expect(() => assertUniqueMigrationIdentities(['001_a.sql', '001_a.sql'])).toThrow(
-      /Duplicate migration identity/,
-    );
-  });
-});
-
   });
 });

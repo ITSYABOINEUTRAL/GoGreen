@@ -145,25 +145,23 @@ describe('Issue #486 – normalizeWasmHash validation logic', () => {
   });
 
   it('normalizeWasmHash is exported from stellar.js mock', () => {
-    // The global mock in jest.setup.js mocks stellar; verify the real export
-    // by checking the source file directly
-    const stellarSrc = fs.readFileSync(
-      path.join(__dirname, '../src/utils/stellar.js'),
+    const contractsSrc = fs.readFileSync(
+      path.join(__dirname, '../src/utils/stellar-contracts.js'),
       'utf8'
     );
-    expect(stellarSrc).toMatch(/normalizeWasmHash/);
+    expect(contractsSrc).toMatch(/normalizeWasmHash/);
     // Verify it's in the exports
-    expect(stellarSrc).toMatch(/module\.exports\s*=\s*\{[^}]*normalizeWasmHash/s);
+    expect(contractsSrc).toMatch(/module\.exports\s*=\s*\{[^}]*normalizeWasmHash/s);
   });
 
   it('getContractWasmHash validates hash format in stellar.js source', () => {
-    const stellarSrc = fs.readFileSync(
-      path.join(__dirname, '../src/utils/stellar.js'),
+    const contractsSrc = fs.readFileSync(
+      path.join(__dirname, '../src/utils/stellar-contracts.js'),
       'utf8'
     );
     // Verify the validation is present in the source
-    expect(stellarSrc).toMatch(/Unexpected WASM hash format/);
-    expect(stellarSrc).toMatch(/\[0-9a-f\]\{64\}/);
+    expect(contractsSrc).toMatch(/Unexpected WASM hash format/);
+    expect(contractsSrc).toMatch(/\[0-9a-f\]\{64\}/);
   });
 });
 

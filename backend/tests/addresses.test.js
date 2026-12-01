@@ -93,8 +93,8 @@ describe('POST /api/addresses', () => {
   it('clears other defaults when is_default is true', async () => {
     const { token: csrf, cookieStr } = await getCsrf();
     mockQuery
-      .mockResolvedValueOnce({ rows: [], rowCount: 1 }) // UPDATE clear defaults
-      .mockResolvedValueOnce({ rows: [{ id: 2 }], rowCount: 1 }) // INSERT
+      .mockResolvedValueOnce({ rows: [{ id: 2 }], rowCount: 1 }) // INSERT with atomic limit check
+      .mockResolvedValueOnce({ rows: [], rowCount: 1 }) // clear prior defaults
       .mockResolvedValueOnce({ rows: [{ ...addrRow, id: 2, is_default: 1 }], rowCount: 1 });
     const res = await request(app)
       .post('/api/addresses')
@@ -180,8 +180,6 @@ describe('PATCH /api/addresses/:id/default', () => {
     const { token: csrf, cookieStr } = await getCsrf();
     mockQuery
       .mockResolvedValueOnce({ rows: [addrRow], rowCount: 1 }) // ownership check
-      .mockResolvedValueOnce({ rows: [], rowCount: 1 }) // clear defaults
-      .mockResolvedValueOnce({ rows: [], rowCount: 1 }) // set default
       .mockResolvedValueOnce({ rows: [{ ...addrRow, is_default: 1 }], rowCount: 1 }); // SELECT
     const res = await request(app)
       .patch('/api/addresses/1/default')

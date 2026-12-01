@@ -8,6 +8,35 @@ const { decryptUserSecretKey } = require('../utils/crypto');
 // All /admin routes require an authenticated admin.
 router.use(auth, requireAdmin);
 
+// GET /api/admin/products - inventory for the admin feature controls
+router.get('/products', async (_req, res) => {
+  const { rows } = await db.query(
+    `SELECT p.*, u.name AS farmer_name
+     FROM products p LEFT JOIN users u ON u.id = p.farmer_id
+     ORDER BY p.is_featured DESC, p.created_at DESC`
+  );
+  res.json(rows);
+});
+
+// PATCH /api/admin/products/:id/feature
+router.patch('/products/:id/feature', async (req, res) => {
+  const { rows } = await db.query('SELECT id, is_featured FROM products WHERE id = $1', [req.params.id]);
+  const product = rows[0];
+  if (!product) return res.status(404).json({ error: 'Product not found' });
+
+  let featured;
+  if (req.body?.featured === undefined) {
+    featured = !product.is_featured;
+  } else if (typeof req.body.featured === 'boolean') {
+    featured = req.body.featured;
+  } else {
+    return res.status(400).json({ error: 'featured must be a boolean' });
+  }
+
+  await db.query('UPDATE products SET is_featured = $1 WHERE id = $2', [featured, product.id]);
+  res.json({ id: product.id, is_featured: featured });
+});
+
 // GET /api/admin/returns - list all return requests
 router.get('/returns', async (req, res) => {
   const { rows: returns } = await db.query(`

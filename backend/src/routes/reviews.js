@@ -17,8 +17,8 @@ async function recalcRating(productId) {
   );
   const row = rows[0];
   await db.query('UPDATE products SET avg_rating = $1, review_count = $2 WHERE id = $3', [
-    row.avg || 0,
-    row.cnt || 0,
+    Number(row.avg) || 0,
+    Number(row.cnt) || 0,
     productId,
   ]);
 }

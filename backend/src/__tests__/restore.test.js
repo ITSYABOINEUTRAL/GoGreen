@@ -2,6 +2,7 @@ jest.mock('../../src/logger', () => ({ info: jest.fn(), error: jest.fn() }));
 jest.mock('fs');
 
 const fs = require('fs');
+const path = require('path');
 const { restoreFromBackup } = require('../../scripts/restore');
 
 describe('restoreFromBackup', () => {
@@ -29,8 +30,9 @@ describe('restoreFromBackup', () => {
 
   it('creates a safety copy before restoring', async () => {
     fs.existsSync.mockReturnValue(true);
-    await restoreFromBackup('/tmp/market-2026-01-01.db');
+    const backupPath = path.resolve('/tmp/market-2026-01-01.db');
+    await restoreFromBackup(backupPath);
     expect(fs.copyFileSync).toHaveBeenNthCalledWith(1, expect.stringContaining('market.db'), expect.stringContaining('market.db.backup'));
-    expect(fs.copyFileSync).toHaveBeenNthCalledWith(2, '/tmp/market-2026-01-01.db', expect.stringContaining('market.db'));
+    expect(fs.copyFileSync).toHaveBeenNthCalledWith(2, backupPath, expect.stringContaining('market.db'));
   });
 });

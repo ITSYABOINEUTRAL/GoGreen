@@ -11,6 +11,7 @@ vi.mock('../api/client', () => ({
       { id: 2, product_name: 'Carrots', quantity: 1, unit: 'kg', farmer_name: 'Alice', status: 'disputed', total_price: '5', created_at: '2024-01-02T00:00:00Z' },
       { id: 3, product_name: 'Apples', quantity: 3, unit: 'kg', farmer_name: 'Charlie', status: 'pending', total_price: '15', created_at: '2024-01-03T00:00:00Z' },
     ]}),
+    getOrdersStreamUrl: vi.fn().mockResolvedValue('/api/orders/stream?token=test'),
     getBundleOrders: vi.fn().mockResolvedValue({ data: [] }),
   },
 }));

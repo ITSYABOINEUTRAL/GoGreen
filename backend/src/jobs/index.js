@@ -35,7 +35,7 @@ const JOBS = [
   {
     name: 'daily-backup',
     cron: '0 0 * * *', // 00:00 UTC
-    run: () => require('../../scripts/backup').createBackup(),
+    run: () => require('./dailyBackupCron').runDailyBackup(),
   },
   {
     name: 'product-views-aggregation',

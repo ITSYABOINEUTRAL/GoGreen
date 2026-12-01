@@ -48,7 +48,7 @@ const openDispute = {
   total_price: '50.00', product_id: 7,
 };
 
-function primeDb({ adminSecret = 'SADMIN' } = {}) {
+function primeDb({ adminSecret = `S${'A'.repeat(55)}` } = {}) {
   mockQuery
     .mockResolvedValueOnce({ rows: [openDispute], rowCount: 1 })
     .mockResolvedValueOnce({ rows: [{ id: 10, stellar_public_key: 'GBUYER' }], rowCount: 1 })
@@ -88,7 +88,7 @@ describe('PATCH /api/disputes/:id/resolve', () => {
     expect(mockInvokeEscrowContract).toHaveBeenCalledWith(
       expect.objectContaining({
         action: 'resolve_dispute',
-        senderSecret: 'SADMIN',
+        senderSecret: `S${'A'.repeat(55)}`,
         orderId: 42,
         buyerBps: bps,
       })

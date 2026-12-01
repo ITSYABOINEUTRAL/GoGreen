@@ -290,7 +290,7 @@ export default function AdminDashboard() {
   const [invocError, setInvocError] = useState('');
 
   async function loadDisputes() {
-    try { const res = await api.adminGetDisputes(); setDisputes(res.data ?? res); } catch {}
+    try { const res = await api.adminGetDisputes(); setDisputes(res.data ?? res); } catch { /* Keep the current dispute list when loading fails. */ }
   }
 
   async function loadStats() {
@@ -327,6 +327,9 @@ export default function AdminDashboard() {
     loadContracts();
     loadContractAlerts('unacknowledged');
     loadDisputes();
+    // Refreshing from this effect on query-param changes would retrigger the loaders,
+    // which also update those params. Page actions call the loaders directly.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
     async function loadContracts(filters = contractFilter) {
@@ -639,6 +642,7 @@ export default function AdminDashboard() {
             style={{ ...inputStyle }}
             value={deployForm.type}
             onChange={e => setDeployForm(f => ({ ...f, type: e.target.value }))}
+            aria-label="Contract type to deploy"
           >
             <option value="escrow">escrow</option>
             <option value="token">token</option>
@@ -649,6 +653,7 @@ export default function AdminDashboard() {
             accept=".wasm"
             onChange={e => setDeployForm(f => ({ ...f, wasm: e.target.files[0] }))}
             style={{ ...inputStyle, flex: '2 1 200px' }}
+            aria-label="Soroban contract WASM file"
             required
           />
           <button
@@ -686,12 +691,12 @@ export default function AdminDashboard() {
         <form onSubmit={handleRegisterContract} style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 16 }}>
           <input style={{ ...monoInputStyle, flex: '2 1 200px' }} placeholder="Contract ID" value={contractForm.contract_id} onChange={e => setContractForm(f => ({ ...f, contract_id: e.target.value }))} required />
           <input style={{ ...inputStyle, flex: '1 1 140px' }} placeholder="Display name" value={contractForm.name} onChange={e => setContractForm(f => ({ ...f, name: e.target.value }))} required />
-          <select style={{ ...inputStyle }} value={contractForm.type} onChange={e => setContractForm(f => ({ ...f, type: e.target.value }))}>
+          <select style={{ ...inputStyle }} value={contractForm.type} onChange={e => setContractForm(f => ({ ...f, type: e.target.value }))} aria-label="Registered contract type">
             <option value="escrow">escrow</option>
             <option value="token">token</option>
             <option value="other">other</option>
           </select>
-          <select style={{ ...inputStyle }} value={contractForm.network} onChange={e => setContractForm(f => ({ ...f, network: e.target.value }))}>
+          <select style={{ ...inputStyle }} value={contractForm.network} onChange={e => setContractForm(f => ({ ...f, network: e.target.value }))} aria-label="Registered contract network">
             <option value="testnet">testnet</option>
             <option value="mainnet">mainnet</option>
           </select>
@@ -699,12 +704,12 @@ export default function AdminDashboard() {
         </form>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 16, alignItems: 'center' }}>
           <span style={{ fontSize: 13, color: '#666' }}>Filter:</span>
-          <select style={inputStyle} value={contractFilter.network} onChange={(e) => { const nf = { ...contractFilter, network: e.target.value }; setContractFilter(nf); loadContracts(nf); }}>
+          <select style={inputStyle} value={contractFilter.network} onChange={(e) => { const nf = { ...contractFilter, network: e.target.value }; setContractFilter(nf); loadContracts(nf); }} aria-label="Filter contracts by network">
             <option value="">All networks</option>
             <option value="testnet">testnet</option>
             <option value="mainnet">mainnet</option>
           </select>
-          <select style={inputStyle} value={contractFilter.type} onChange={(e) => { const tf = { ...contractFilter, type: e.target.value }; setContractFilter(tf); loadContracts(tf); }}>
+          <select style={inputStyle} value={contractFilter.type} onChange={(e) => { const tf = { ...contractFilter, type: e.target.value }; setContractFilter(tf); loadContracts(tf); }} aria-label="Filter contracts by type">
             <option value="">All types</option>
             <option value="escrow">escrow</option>
             <option value="token">token</option>
@@ -877,6 +882,7 @@ export default function AdminDashboard() {
             style={monoInputStyle}
             value={simContractId}
             onChange={(e) => setSimContractId(e.target.value)}
+            aria-label="Contract to simulate"
           >
             <option value="">— Select registered contract —</option>
             {contracts.map((c) => (
@@ -1025,6 +1031,7 @@ export default function AdminDashboard() {
             style={{ ...s.input, flex: '1 1 120px' }}
             value={evtFilters.type}
             onChange={e => setEvtFilters(f => ({ ...f, type: e.target.value }))}
+            aria-label="Filter events by type"
           >
             <option value="">All types</option>
             <option value="contract">contract</option>
@@ -1037,6 +1044,7 @@ export default function AdminDashboard() {
             placeholder="From"
             value={evtFilters.from}
             onChange={e => setEvtFilters(f => ({ ...f, from: e.target.value }))}
+            aria-label="Events from date and time"
           />
           <input
             type="datetime-local"
@@ -1044,6 +1052,7 @@ export default function AdminDashboard() {
             placeholder="To"
             value={evtFilters.to}
             onChange={e => setEvtFilters(f => ({ ...f, to: e.target.value }))}
+            aria-label="Events to date and time"
           />
           <button type="submit" disabled={evtLoading} style={s.btn(evtLoading)}>
             {evtLoading ? 'Loading…' : 'Fetch Events'}
@@ -1123,6 +1132,7 @@ export default function AdminDashboard() {
                 } catch (err) { setAclMsg(err.message); }
               }
             }}
+            aria-label="Contract for access control"
           >
             <option value="">— Select contract —</option>
             {contracts.map((c) => (
@@ -1158,6 +1168,7 @@ export default function AdminDashboard() {
                 style={{ padding: '8px 12px', border: '1px solid #ddd', borderRadius: 8, fontSize: 14 }}
                 value={aclForm.role}
                 onChange={(e) => setAclForm((f) => ({ ...f, role: e.target.value }))}
+                aria-label="Access control role"
               >
                 <option value="admin">admin</option>
                 <option value="operator">operator</option>
@@ -1376,6 +1387,7 @@ export default function AdminDashboard() {
             value={invocRegistryId}
             onChange={(e) => { setInvocRegistryId(e.target.value); setInvocData(null); }}
             required
+            aria-label="Contract invocation history"
           >
             <option value="">— Select contract —</option>
             {contracts.map((c) => (
@@ -1393,12 +1405,14 @@ export default function AdminDashboard() {
             style={{ ...s.input, flex: '1 1 160px' }}
             value={invocFilters.from}
             onChange={(e) => setInvocFilters((f) => ({ ...f, from: e.target.value }))}
+            aria-label="Invocations from date and time"
           />
           <input
             type="datetime-local"
             style={{ ...s.input, flex: '1 1 160px' }}
             value={invocFilters.to}
             onChange={(e) => setInvocFilters((f) => ({ ...f, to: e.target.value }))}
+            aria-label="Invocations to date and time"
           />
           <button type="submit" disabled={invocLoading || !invocRegistryId} style={s.btn(invocLoading)}>
             {invocLoading ? 'Loading…' : 'Fetch'}

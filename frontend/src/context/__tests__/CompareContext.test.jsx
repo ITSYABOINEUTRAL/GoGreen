@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, screen, act } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { CompareProvider, useCompare, parseStoredHistory } from '../CompareContext';
 
 const HISTORY_KEY = 'comparison_history';

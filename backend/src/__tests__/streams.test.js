@@ -5,7 +5,7 @@
  * 404, invalid id 400, and POST forwarding of end_time in seconds.
  */
 
-process.env.JWT_SECRET = 'test-secret-for-jest';
+process.env.JWT_SECRET = 'test-secret-for-jest-32-bytes-long';
 process.env.NODE_ENV = 'test';
 
 const request = require('supertest');

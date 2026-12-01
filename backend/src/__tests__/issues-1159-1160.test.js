@@ -5,7 +5,10 @@
  */
 
 const jwt = require('jsonwebtoken');
-const SECRET = 'test-secret-for-jest';
+const SECRET = process.env.JWT_SECRET || 'test-secret-for-jest-32-bytes-long';
+
+// Exercise the real middleware instead of the shared no-op route mock.
+jest.unmock('../middleware/auth');
 
 // ── auth middleware (issue #1160) ─────────────────────────────────────────
 describe('#1160 — auth.js single verify with clockTolerance:30', () => {
@@ -13,16 +16,14 @@ describe('#1160 — auth.js single verify with clockTolerance:30', () => {
 
   beforeEach(() => {
     jest.resetModules();
-    mockDb = { query: jest.fn() };
-    jest.mock('../db/schema', () => mockDb);
-    jest.mock('./error', () => ({ err: jest.fn((res, status, msg) => res.status(status).json({ error: msg })) }), { virtual: true });
-    jest.mock('../middleware/error', () => ({ err: (res, status, msg) => res.status(status).json({ error: msg }) }));
-    auth = require('../middleware/auth');
+    mockDb = jest.requireMock('../db/schema');
+    mockDb.query.mockReset();
+    auth = jest.requireActual('../middleware/auth');
   });
 
   function makeReqRes(token) {
     const req = { headers: { authorization: `Bearer ${token}` } };
-    const res = { status: jest.fn().mockReturnThis(), json: jest.fn() };
+    const res = { status: jest.fn().mockReturnThis(), json: jest.fn(), set: jest.fn().mockReturnThis() };
     const next = jest.fn();
     return { req, res, next };
   }
@@ -66,15 +67,14 @@ describe('#1159 — adminAuth.js: no fallback secret, active-account check', () 
 
   beforeEach(() => {
     jest.resetModules();
-    mockDb = { query: jest.fn() };
-    jest.mock('../db/schema', () => mockDb);
-    jest.mock('../middleware/error', () => ({ err: (res, status, msg) => res.status(status).json({ error: msg }) }));
+    mockDb = jest.requireMock('../db/schema');
+    mockDb.query.mockReset();
     adminAuth = require('../middleware/adminAuth');
   });
 
   function makeReqRes(token) {
     const req = { headers: { authorization: `Bearer ${token}` } };
-    const res = { status: jest.fn().mockReturnThis(), json: jest.fn() };
+    const res = { status: jest.fn().mockReturnThis(), json: jest.fn(), set: jest.fn().mockReturnThis() };
     const next = jest.fn();
     return { req, res, next };
   }
@@ -130,7 +130,7 @@ describe('no process.env.JWT_SECRET fallback literal in codebase', () => {
     const hits = [];
     for (const f of fs.readdirSync(dir, { withFileTypes: true })) {
       const full = path.join(dir, f.name);
-      if (f.isDirectory() && f.name !== 'node_modules' && f.name !== '__tests__') {
+      if (f.isDirectory() && !['node_modules', '__tests__', 'tests'].includes(f.name)) {
         hits.push(...grep(full, pattern));
       } else if (f.isFile() && f.name.endsWith('.js')) {
         if (pattern.test(fs.readFileSync(full, 'utf8'))) hits.push(full);

@@ -1,10 +1,8 @@
 const path = require('path');
 
-const LOGGER_PATH = require.resolve('../logger');
-
 function loadLogger({ production }) {
   jest.resetModules();
-  jest.doMock('../config', () => ({ isProduction: production }));
+  jest.doMock('../config', () => ({ nodeEnv: production ? 'production' : 'test' }));
   return require('../logger');
 }
 

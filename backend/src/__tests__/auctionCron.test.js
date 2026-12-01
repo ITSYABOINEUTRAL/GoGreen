@@ -4,12 +4,16 @@ jest.mock('../utils/crypto', () => ({ decryptUserSecretKey: jest.fn(() => 'secre
 jest.mock('../utils/mailer', () => ({ sendAuctionNoSaleEmail: jest.fn(() => Promise.resolve()), sendAuctionWinnerEmail: jest.fn(() => Promise.resolve()), sendAuctionSaleEmail: jest.fn(() => Promise.resolve()) }));
 const db = require('../db/schema');
 const mailer = require('../utils/mailer');
+const { decryptUserSecretKey } = require('../utils/crypto');
 const { sendPayment } = require('../utils/stellar');
 const { closeExpiredAuctions } = require('../jobs/auctionCron');
 
 const auction = { id: 1, product_id: 2, reserve_price: 10, farmer_wallet: 'GABC' };
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  decryptUserSecretKey.mockReturnValue('secret');
+});
 
 test('cancels an auction with no bids', async () => {
   db.query.mockResolvedValueOnce({ rows: [auction] }).mockResolvedValueOnce({ rows: [] }).mockResolvedValue({ rows: [] });

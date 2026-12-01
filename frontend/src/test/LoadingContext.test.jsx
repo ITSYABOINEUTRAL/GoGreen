@@ -40,6 +40,10 @@ describe('LoadingContext (#801)', () => {
   it('shows loading after startLoading is called', async () => {
     renderWithProvider();
     await act(async () => { screen.getByTestId('start').click(); });
+    expect(screen.getByTestId('status').textContent).toBe('idle');
+    await act(async () => { vi.advanceTimersByTime(299); });
+    expect(screen.getByTestId('status').textContent).toBe('idle');
+    await act(async () => { vi.advanceTimersByTime(1); });
     expect(screen.getByTestId('status').textContent).toBe('loading');
   });
 
@@ -47,6 +51,7 @@ describe('LoadingContext (#801)', () => {
     renderWithProvider();
 
     await act(async () => { screen.getByTestId('start').click(); });
+    await act(async () => { vi.advanceTimersByTime(300); });
     expect(screen.getByTestId('status').textContent).toBe('loading');
 
     // Stop before 300ms has elapsed
@@ -68,6 +73,7 @@ describe('LoadingContext (#801)', () => {
 
     await act(async () => { screen.getByTestId('start').click(); });
     await act(async () => { vi.advanceTimersByTime(300); });
+    await act(async () => { vi.advanceTimersByTime(300); });
     // Min time met, still loading (not stopped yet)
     expect(screen.getByTestId('status').textContent).toBe('loading');
 
@@ -80,6 +86,7 @@ describe('LoadingContext (#801)', () => {
 
     await act(async () => { screen.getByTestId('start').click(); }); // count = 1
     await act(async () => { screen.getByTestId('start').click(); }); // count = 2
+    await act(async () => { vi.advanceTimersByTime(300); });
 
     await act(async () => { screen.getByTestId('stop').click(); }); // count = 1
     // Advance past min display time
@@ -97,11 +104,14 @@ describe('LoadingContext (#801)', () => {
     // First cycle
     await act(async () => { screen.getByTestId('start').click(); });
     await act(async () => { vi.advanceTimersByTime(300); });
+    await act(async () => { vi.advanceTimersByTime(300); });
     await act(async () => { screen.getByTestId('stop').click(); });
     expect(screen.getByTestId('status').textContent).toBe('idle');
 
     // Second cycle
     await act(async () => { screen.getByTestId('start').click(); });
+    expect(screen.getByTestId('status').textContent).toBe('idle');
+    await act(async () => { vi.advanceTimersByTime(300); });
     expect(screen.getByTestId('status').textContent).toBe('loading');
 
     await act(async () => { screen.getByTestId('stop').click(); });

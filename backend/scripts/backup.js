@@ -11,7 +11,7 @@ function databasePath() {
   return path.resolve(process.env.DB_PATH || path.join(__dirname, '../market.db'));
 }
 
-async function createBackup() {
+async function createBackup(options = {}) {
   try {
     const timestamp = new Date().toISOString().split('T')[0]; // YYYY-MM-DD format
     const backupsDir = options.backupsDir || path.join(__dirname, '../backups');
@@ -23,7 +23,7 @@ async function createBackup() {
     }
     
     // Determine database file path
-    const dbPath = databasePath();
+    const dbPath = options.dbPath || databasePath();
     if (!fs.existsSync(dbPath)) {
       throw new Error(`Database file not found: ${dbPath}`);
     }

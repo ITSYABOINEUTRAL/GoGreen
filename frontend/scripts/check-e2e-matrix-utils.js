@@ -6,6 +6,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { pathToFileURL } = require('url');
 
 /**
  * Returns whether `filePath` matches a minimatch-style glob pattern.
@@ -71,11 +72,21 @@ async function getUnmatchedSpecs({ root, specDirs, configPath }) {
   let playwrightConfig;
   try {
     // The config uses ESM `export default` — dynamic import works in Node ≥ 12
-    const mod = await import(`file://${configPath}`);
+    const mod = await import(pathToFileURL(configPath).href);
     playwrightConfig = mod.default;
   } catch {
-    // Fallback: attempt to read the testMatch directly from text if import fails
-    playwrightConfig = null;
+    // Parse the two top-level selectors from simple ESM configs when Node
+    // cannot import them (for example, Windows temp fixtures without package.json).
+    try {
+      const source = fs.readFileSync(configPath, 'utf8');
+      const testDir = source.match(/\btestDir\s*:\s*['"]([^'"]+)['"]/);
+      const testMatch = source.match(/\btestMatch\s*:\s*['"]([^'"]+)['"]/);
+      playwrightConfig = testDir && testMatch
+        ? { testDir: testDir[1], testMatch: testMatch[1], projects: [] }
+        : null;
+    } catch {
+      playwrightConfig = null;
+    }
   }
 
   // Collect testMatch patterns from all projects

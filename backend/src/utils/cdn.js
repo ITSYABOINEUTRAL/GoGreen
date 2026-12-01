@@ -9,7 +9,7 @@ function rewriteImageUrl(url) {
   const base = process.env.CDN_URL;
   if (!base) return url;
   if (url.startsWith('http://') || url.startsWith('https://')) return url;
-  return `${base.replace(/\/$/, '')}${url}`;
+  return `${base.replace(/\/+$/, '')}/${url.replace(/^\/+/, '')}`;
 }
 
 module.exports = { rewriteImageUrl };

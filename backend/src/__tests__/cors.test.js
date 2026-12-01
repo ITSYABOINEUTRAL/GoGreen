@@ -41,7 +41,7 @@ describe('CORS origin callback', () => {
   it('allows requests with no Origin header', async () => {
     const app = loadApp({ corsOrigin: ALLOWED_ORIGIN, nodeEnv: 'production' });
 
-    const res = await request(app).get('/health');
+    const res = await request(app).get('/health').set('X-Forwarded-Proto', 'https');
 
     expect(res.status).not.toBe(500);
     expect(res.headers['access-control-allow-origin']).toBeUndefined();
@@ -50,7 +50,10 @@ describe('CORS origin callback', () => {
   it('allows an origin present in CORS_ORIGIN', async () => {
     const app = loadApp({ corsOrigin: ALLOWED_ORIGIN, nodeEnv: 'production' });
 
-    const res = await request(app).get('/health').set('Origin', ALLOWED_ORIGIN);
+    const res = await request(app)
+      .get('/health')
+      .set('X-Forwarded-Proto', 'https')
+      .set('Origin', ALLOWED_ORIGIN);
 
     expect(res.headers['access-control-allow-origin']).toBe(ALLOWED_ORIGIN);
   });
@@ -58,7 +61,10 @@ describe('CORS origin callback', () => {
   it('rejects an unknown origin when NODE_ENV=production', async () => {
     const app = loadApp({ corsOrigin: ALLOWED_ORIGIN, nodeEnv: 'production' });
 
-    const res = await request(app).get('/health').set('Origin', UNKNOWN_ORIGIN);
+    const res = await request(app)
+      .get('/health')
+      .set('X-Forwarded-Proto', 'https')
+      .set('Origin', UNKNOWN_ORIGIN);
 
     expect(res.status).toBe(500);
     expect(res.headers['access-control-allow-origin']).toBeUndefined();

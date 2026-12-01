@@ -3,6 +3,8 @@
  * Tests Stellar network configuration and validation
  */
 
+jest.mock('../logger', () => ({ info: jest.fn(), warn: jest.fn(), error: jest.fn() }));
+
 describe('stellar-config', () => {
   let originalEnv;
 

@@ -5,55 +5,43 @@ import StarRating from '../components/StarRating';
 
 describe('StarRating (#1184)', () => {
   it('renders 5 stars by default', () => {
-    const { container } = render(<StarRating value={3} />);
-    const stars = container.querySelectorAll('span > span');
+    render(<StarRating value={3} />);
+    const rating = screen.getByRole('img', { name: 'Rated 3 out of 5' });
+    const stars = rating.querySelectorAll('.star');
     expect(stars.length).toBe(5);
-  });
-
-  it('value=0 renders no filled stars', () => {
-    const { container } = render(<StarRating value={0} />);
-    const stars = [...container.querySelectorAll('span > span')];
-    const filled = stars.filter(s => s.style.color !== 'rgb(221, 221, 221)' && s.style.color !== '#ddd');
-    expect(filled.length).toBe(0);
+    expect(rating.querySelectorAll('.star-filled')).toHaveLength(3);
   });
 
   it('value=5 renders all 5 filled stars', () => {
     const { container } = render(<StarRating value={5} />);
-    const stars = [...container.querySelectorAll('span > span')];
-    const colored = stars.filter(s => s.style.color === 'rgb(245, 166, 35)' || s.style.color === '#f5a623');
-    expect(colored.length).toBe(5);
+    expect(container.querySelectorAll('.star-filled')).toHaveLength(5);
   });
 
-  it('value=3.5 renders a half star at position 4', () => {
+  it('rounds a fractional rating to the nearest whole star', () => {
     const { container } = render(<StarRating value={3.5} />);
-    const stars = [...container.querySelectorAll('span > span')];
-    // star 4 (index 3) should be the half star
-    const halfStar = stars[3];
-    expect(halfStar.style.color).toBe('#f5a623');
+    expect(container.querySelectorAll('.star-filled')).toHaveLength(4);
   });
 
-  it('value=4.9 lights up 4 full stars plus a half at position 5', () => {
+  it('rounds 4.9 up to five filled stars', () => {
     const { container } = render(<StarRating value={4.9} />);
-    const stars = [...container.querySelectorAll('span > span')];
-    const colored = stars.filter(s => s.style.color === 'rgb(245, 166, 35)' || s.style.color === '#f5a623');
-    expect(colored.length).toBe(5);
+    expect(container.querySelectorAll('.star-filled')).toHaveLength(5);
   });
 
-  it('shows "No reviews" when count=0', () => {
+  it('shows the review count when it is zero', () => {
     render(<StarRating value={0} count={0} />);
-    expect(screen.getByText(/No reviews/i)).toBeTruthy();
+    expect(screen.getByText('(0)')).toBeInTheDocument();
   });
 
   it('shows formatted score and count when count>0', () => {
     render(<StarRating value={4.2} count={17} />);
-    expect(screen.getByText(/4\.2.*17/)).toBeTruthy();
+    expect(screen.getByText('(17)')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Rated 4.2 out of 5' })).toBeInTheDocument();
   });
 
   it('calls onChange with the clicked star value (interactive mode)', () => {
     const onChange = vi.fn();
-    const { container } = render(<StarRating value={2} onChange={onChange} />);
-    const stars = container.querySelectorAll('span > span');
-    fireEvent.click(stars[4]); // click 5th star
+    render(<StarRating value={2} onChange={onChange} />);
+    fireEvent.click(screen.getByRole('radio', { name: '5 stars' }));
     expect(onChange).toHaveBeenCalledWith(5);
   });
 

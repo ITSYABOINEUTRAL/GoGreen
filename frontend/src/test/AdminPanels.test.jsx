@@ -45,7 +45,7 @@ describe('admin panels', () => {
     const dispute = { id: 3, buyer_name: 'A', product_name: 'Corn', quantity: 1,
       total_price: 2, status: 'open', reason: 'Late' };
     render(<AdminDisputesPanel disputes={[dispute]} onResolve={onResolve} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Resolve' }));
+    fireEvent.click(screen.getByRole('button', { name: /resolve dispute 3/i }));
     expect(onResolve).toHaveBeenCalledWith(dispute);
   });
 

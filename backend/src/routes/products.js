@@ -1,6 +1,7 @@
 const router = require('express').Router();
 const db = require('../db/schema');
 const auth = require('../middleware/auth');
+const optionalAuth = require('../middleware/optionalAuth');
 const requireEmailVerified = require('../middleware/requireEmailVerified');
 const cache = require('../cache');
 const validate = require('../middleware/validate');
@@ -147,7 +148,7 @@ async function listProducts(req, res) {
      ${popularJoin}
      ${where}
      GROUP BY p.id, u.name, u.latitude, u.longitude, u.farm_address${sortKey === 'popular' ? ', oc.order_count' : ''}
-     ORDER BY ${orderBy} LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+     ORDER BY p.is_featured DESC, ${orderBy} LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
     [...params, limit, offset]
   );
 
@@ -160,13 +161,13 @@ async function listProducts(req, res) {
 
   const payload = { success: true, data: productsWithImages, total, page, limit, totalPages: Math.ceil(total / limit) };
   if (role !== 'farmer') {
-    payload.data = payload.data.map(({ low_stock_threshold, ...rest }) => rest);
+    payload.data = payload.data.map(({ low_stock_threshold: _low_stock_threshold, ...rest }) => rest);
   }
   if (shouldCache) await cache.set(cacheKey, payload, 60);
   res.json(payload);
 }
 
-router.get('/', listProducts);
+router.get('/', optionalAuth, listProducts);
 
 // GET /api/products/allergens — returns the canonical allergen whitelist
 router.get('/allergens', (req, res) => {
@@ -186,7 +187,7 @@ router.get('/categories', async (_req, res) => {
 });
 
 // GET /api/products/search — search alias used by the marketplace client.
-router.get('/search', listProducts);
+router.get('/search', optionalAuth, listProducts);
 
 // GET /api/products/:id
 router.get('/:id', async (req, res) => {
@@ -317,7 +318,7 @@ router.post('/', auth, requireEmailVerified, validate.product, async (req, res) 
   }
 
   await cache.delByPattern('products:*');
-  res.json({ id: productId, message: 'Product listed' });
+  res.json({ success: true, id: productId, message: 'Product listed' });
 });
 
 // PUT /api/products/:id/schedule - farmer sets or updates pre-order availability
@@ -690,7 +691,7 @@ router.delete('/:id/images/:imgId', auth, async (req, res) => {
   await db.query('DELETE FROM product_images WHERE id = $1', [req.params.imgId]);
   const fs = require('fs');
   const filePath = require('path').join(__dirname, '../../uploads', require('path').basename(iRows[0].url));
-  try { fs.unlinkSync(filePath); } catch {}
+  try { fs.unlinkSync(filePath); } catch { /* File may already have been removed. */ }
 
   const { rows: firstRows } = await db.query(
     'SELECT url FROM product_images WHERE product_id = $1 ORDER BY sort_order ASC, id ASC LIMIT 1',
@@ -924,6 +925,44 @@ router.get('/:id/batches', async (req, res) => {
   res.json({ success: true, data: rows });
 });
 
+
+// POST /api/products/:id/waitlist — join the waitlist for an out-of-stock product
+router.post('/:id/waitlist', auth, async (req, res) => {
+  if (req.user.role !== 'buyer') return err(res, 403, 'Only buyers can join waitlists', 'forbidden');
+
+  const productId = parseInt(req.params.id, 10);
+  const quantity = req.body.quantity === undefined ? 1 : Number(req.body.quantity);
+  if (!Number.isInteger(productId) || productId < 1) {
+    return err(res, 400, 'Product ID must be a positive integer', 'invalid_product_id');
+  }
+  if (!Number.isInteger(quantity) || quantity < 1) {
+    return err(res, 400, 'Quantity must be a positive integer', 'invalid_quantity');
+  }
+
+  try {
+    const service = new WaitlistService();
+    const result = await service.joinWaitlist(req.user.id, productId, quantity);
+    if (!result.success) {
+      const statusCode = ['BUYER_NOT_FOUND', 'PRODUCT_NOT_FOUND'].includes(result.code)
+        ? 404
+        : result.code === 'INTERNAL_ERROR'
+          ? 500
+          : 400;
+      return err(res, statusCode, result.error, result.code || 'waitlist_error');
+    }
+
+    return res.status(201).json({
+      success: true,
+      message: 'Joined waitlist',
+      position: result.position,
+      totalWaiting: result.totalWaiting,
+      data: result.entry,
+    });
+  } catch (error) {
+    logger.error('[Waitlist] join failed', { error: error.message });
+    return err(res, 500, 'Internal server error', 'internal_error');
+  }
+});
 
 // DELETE /api/products/:id/waitlist — leave waitlist
 router.delete('/:id/waitlist', auth, async (req, res) => {

@@ -64,6 +64,7 @@ export default function AdminAnnouncementsPanel() {
           value={annForm.type}
           onChange={(e) => setAnnForm((f) => ({ ...f, type: e.target.value }))}
           style={{ flex: '0 0 110px', padding: '8px 10px', border: '1px solid #ddd', borderRadius: 8, fontSize: 14 }}
+          aria-label="Announcement type"
         >
           <option value="info">ℹ info</option>
           <option value="warning">⚠ warning</option>
@@ -75,6 +76,7 @@ export default function AdminAnnouncementsPanel() {
           onChange={(e) => setAnnForm((f) => ({ ...f, expires_at: e.target.value }))}
           style={{ flex: '1 1 180px', padding: '8px 10px', border: '1px solid #ddd', borderRadius: 8, fontSize: 14 }}
           title="Expires at (optional)"
+          aria-label="Announcement expiration date (optional)"
         />
         <button
           type="submit"

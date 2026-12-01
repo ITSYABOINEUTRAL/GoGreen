@@ -2,7 +2,7 @@
  * Integration tests for product CRUD endpoints.
  */
 
-process.env.JWT_SECRET = 'test-secret-for-jest';
+process.env.JWT_SECRET = 'test-secret-for-jest-32-bytes-long';
 process.env.NODE_ENV = 'test';
 
 const request = require('supertest');
@@ -15,6 +15,7 @@ jest.mock('../cache', () => ({
   get: jest.fn().mockResolvedValue(null),
   set: jest.fn().mockResolvedValue(undefined),
   del: jest.fn().mockResolvedValue(undefined),
+  delByPattern: jest.fn().mockResolvedValue(undefined),
 }));
 
 // Mount only the products router to avoid loading broken sibling route files
@@ -157,7 +158,7 @@ describe('POST /api/products', () => {
   it('returns 400 when allergens is a string instead of an array', async () => {
     const res = await createProduct({ allergens: 'nuts' });
     expect(res.status).toBe(400);
-    expect(res.body.code).toBe('invalid_allergen');
+    expect(res.body.code).toBe('validation_error');
   });
 
   it('returns 400 when allergens contains an invalid allergen', async () => {
@@ -311,6 +312,7 @@ describe('GET /api/products — cache role isolation (#388)', () => {
 
   it('farmer response includes low_stock_threshold', async () => {
     mockDb.query
+      .mockResolvedValueOnce({ rows: [{ active: 1 }], rowCount: 1 })
       .mockResolvedValueOnce({ rows: [{ count: '1' }], rowCount: 1 })
       .mockResolvedValueOnce({ rows: [productRow], rowCount: 1 });
 
@@ -324,6 +326,7 @@ describe('GET /api/products — cache role isolation (#388)', () => {
 
   it('buyer response does not include low_stock_threshold', async () => {
     mockDb.query
+      .mockResolvedValueOnce({ rows: [{ active: 1 }], rowCount: 1 })
       .mockResolvedValueOnce({ rows: [{ count: '1' }], rowCount: 1 })
       .mockResolvedValueOnce({ rows: [productRow], rowCount: 1 });
 
@@ -347,29 +350,20 @@ describe('GET /api/products — cache role isolation (#388)', () => {
   });
 
   it('farmer and buyer requests use separate cache keys', async () => {
-    // Simulate farmer cache hit — buyer must NOT receive it
-    const farmerPayload = {
-      success: true,
-      data: [{ ...productRow }],
-      total: 1,
-      page: 1,
-      limit: 20,
-      totalPages: 1,
-    };
+    mockCache.get.mockResolvedValue(null);
+    mockDb.query
+      .mockResolvedValueOnce({ rows: [{ active: 1 }], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [{ count: '1' }], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [productRow], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [{ active: 1 }], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [{ count: '1' }], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [productRow], rowCount: 1 });
 
-    // First call: farmer hits cache
-    mockCache.get.mockResolvedValueOnce(farmerPayload);
     const farmerRes = await request(app)
       .get('/api/products')
       .set('Authorization', `Bearer ${farmerToken}`);
     expect(farmerRes.status).toBe(200);
     expect(farmerRes.body.data[0].low_stock_threshold).toBe(5);
-
-    // Second call: buyer — cache returns null (different key), DB is queried
-    mockCache.get.mockResolvedValueOnce(null);
-    mockDb.query
-      .mockResolvedValueOnce({ rows: [{ count: '1' }], rowCount: 1 })
-      .mockResolvedValueOnce({ rows: [productRow], rowCount: 1 });
 
     const buyerRes = await request(app)
       .get('/api/products')
@@ -377,7 +371,11 @@ describe('GET /api/products — cache role isolation (#388)', () => {
     expect(buyerRes.status).toBe(200);
     expect(buyerRes.body.data[0].low_stock_threshold).toBeUndefined();
 
-    // Verify the two cache.set calls used different keys
+    // Verify both cache lookups and writes keep role variants isolated.
+    const getCalls = mockCache.get.mock.calls;
+    const readKeys = getCalls.map(([k]) => k);
+    expect(readKeys.some((k) => k.includes(':farmer:'))).toBe(true);
+    expect(readKeys.some((k) => k.includes(':buyer:'))).toBe(true);
     const setCalls = mockCache.set.mock.calls;
     const keys = setCalls.map(([k]) => k);
     expect(keys.some((k) => k.includes(':farmer:'))).toBe(true);
@@ -426,6 +424,9 @@ describe('GET /api/products?q= — full-text search (#803)', () => {
     const countCall = mockDb.query.mock.calls[0][0];
     expect(countCall).toMatch(/LIKE/); // seller filter
     mockDb.isPostgres = undefined;
+  });
+});
+
 // #835 — allergens endpoint and PATCH allergen validation
 // ---------------------------------------------------------------------------
 describe('GET /api/products/allergens', () => {

@@ -171,8 +171,8 @@ describe('WaitlistService Enhanced Validation', () => {
       const result = await service.joinWaitlist(123, 1, 2);
 
       expect(result.success).toBe(false);
-      expect(result.error).toBe('Failed to join waitlist');
-      expect(result.code).toBe('INTERNAL_ERROR');
+      expect(result.error).toBe('Failed to validate buyer');
+      expect(result.code).toBe('VALIDATION_ERROR');
     });
 
     test('validates limit parameter in getProductWaitlistEntries', async () => {

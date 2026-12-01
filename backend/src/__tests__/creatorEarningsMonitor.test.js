@@ -21,13 +21,14 @@ jest.mock('../config', () => ({
 
 const CONTRACT_ID = 'CEARNINGS123';
 
-function loadMonitor() {
+function loadMonitor(configureStellar = () => {}) {
   jest.resetModules();
   jest.mock('../db/schema');
   jest.mock('../utils/stellar');
   jest.mock('../utils/mailer', () => ({ sendContractAlert: jest.fn() }));
   jest.mock('../logger');
   jest.mock('../config', () => ({ sorobanCreatorEarningsContractId: 'CEARNINGS123' }));
+  configureStellar(require('../utils/stellar'), require('../utils/mailer'));
   return require('../jobs/creatorEarningsMonitor');
 }
 
@@ -104,8 +105,8 @@ describe('dispatchEvent — routes events to correct handler', () => {
     await _handlers.dispatchEvent(ev);
 
     expect(dbMod.query).toHaveBeenCalledWith(
-      expect.stringContaining("'credit'"),
-      expect.arrayContaining(['GCREATOR1'])
+      expect.stringContaining('INSERT INTO creator_earnings_ledger'),
+      expect.arrayContaining(['GCREATOR1', 'credit'])
     );
   });
 
@@ -216,7 +217,9 @@ describe('cursor — persist and resume from last ledger', () => {
   });
 
   test('runMonitoringJob resumes from last_ledger + 1', async () => {
-    const monitor = loadMonitor();
+    const monitor = loadMonitor((stellar) => {
+      stellar.getContractEvents.mockResolvedValue({ events: [] });
+    });
     const dbMod = require('../db/schema');
     dbMod.query = jest
       .fn()
@@ -224,8 +227,6 @@ describe('cursor — persist and resume from last ledger', () => {
       .mockResolvedValue({ rows: [] });
 
     const stellar = require('../utils/stellar');
-    stellar.getContractEvents = jest.fn().mockResolvedValue({ events: [] });
-
     await monitor.runMonitoringJob();
 
     expect(stellar.getContractEvents).toHaveBeenCalledWith(
@@ -243,7 +244,7 @@ describe('cursor — persist and resume from last ledger', () => {
     jest.mock('../config', () => ({ sorobanCreatorEarningsContractId: null }));
     const monitor = require('../jobs/creatorEarningsMonitor');
     const stellar = require('../utils/stellar');
-    stellar.getContractEvents = jest.fn();
+    stellar.getContractEvents.mockReset();
 
     await monitor.runMonitoringJob();
 
@@ -264,23 +265,20 @@ describe('retry logic — exponential backoff', () => {
   });
 
   test('retries up to MAX_RETRIES with exponential backoff', async () => {
-    const monitor = loadMonitor();
+    const monitor = loadMonitor((stellar) => {
+      let calls = 0;
+      stellar.getContractEvents.mockImplementation(() => {
+        calls++;
+        if (calls <= 3) return Promise.reject(new Error('RPC unavailable'));
+        return Promise.resolve({ events: [] });
+      });
+    });
     const dbMod = require('../db/schema');
     dbMod.query = jest.fn().mockResolvedValue({ rows: [] });
 
     const stellar = require('../utils/stellar');
-    let calls = 0;
-    stellar.getContractEvents = jest.fn().mockImplementation(() => {
-      calls++;
-      if (calls <= 3) return Promise.reject(new Error('RPC unavailable'));
-      return Promise.resolve({ events: [] });
-    });
-
     const jobPromise = monitor.runMonitoringJob();
-    for (let i = 0; i < 4; i++) {
-      jest.advanceTimersByTime(Math.min(Math.pow(2, i) * 1000, 60000));
-      await Promise.resolve();
-    }
+    await jest.advanceTimersByTimeAsync(60000);
     await jobPromise;
 
     expect(stellar.getContractEvents).toHaveBeenCalledTimes(4);
@@ -289,24 +287,21 @@ describe('retry logic — exponential backoff', () => {
   });
 
   test('sends admin alert after MAX_RETRIES exhausted', async () => {
-    const monitor = loadMonitor();
+    const monitor = loadMonitor((stellar, mailer) => {
+      stellar.getContractEvents.mockRejectedValue(new Error('RPC down'));
+      mailer.sendContractAlert.mockResolvedValue();
+    });
     const dbMod = require('../db/schema');
-    dbMod.query = jest
-      .fn()
-      .mockResolvedValueOnce({ rows: [] }) // getLastLedger
-      .mockResolvedValueOnce({ rows: [{ email: 'admin@test.com' }] }); // admin lookup
-
-    const stellar = require('../utils/stellar');
-    stellar.getContractEvents = jest.fn().mockRejectedValue(new Error('RPC down'));
+    dbMod.query = jest.fn((sql) => Promise.resolve(
+      sql.includes('SELECT email FROM users')
+        ? { rows: [{ email: 'admin@test.com' }] }
+        : { rows: [] }
+    ));
 
     const mailerMod = require('../utils/mailer');
-    mailerMod.sendContractAlert = jest.fn().mockResolvedValue();
 
     const jobPromise = monitor.runMonitoringJob();
-    for (let i = 0; i < 6; i++) {
-      jest.advanceTimersByTime(Math.min(Math.pow(2, i) * 1000, 60000));
-      await Promise.resolve();
-    }
+    await jest.advanceTimersByTimeAsync(60000);
     await jobPromise;
 
     const logMod = require('../logger');

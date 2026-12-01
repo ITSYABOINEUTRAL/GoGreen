@@ -2,7 +2,7 @@
  * Unit tests for utils/cdn.js — image URL rewriting for CDN
  */
 
-const { rewriteImageUrl } = require('../utils/cdn');
+const { rewriteImageUrl } = jest.requireActual('../utils/cdn');
 
 describe('cdn.js — rewriteImageUrl', () => {
   const originalEnv = process.env.CDN_URL;

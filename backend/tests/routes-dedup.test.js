@@ -1,6 +1,7 @@
 'use strict';
 
 const app = require('../src/app');
+const exportRoutes = require('../src/routes/export');
 
 /**
  * Collect every path string registered on the root Express router stack,
@@ -56,7 +57,6 @@ describe('Route deduplication', () => {
 
   const suspectPaths = [
     '/api/coupons',
-    '/api/export',
     '/api/categories',
     '/api/reviews',
   ];
@@ -65,6 +65,12 @@ describe('Route deduplication', () => {
     const entries = collectRouterEntries(routerStack);
     const matches = entries.filter((e) => e.path === mountPath);
     expect(matches.length).toBe(1);
+  });
+
+  test('product and sales exports are each mounted once', () => {
+    const entries = collectRouterEntries(routerStack);
+    expect(entries.filter((entry) => entry.handle === exportRoutes.productsRouter)).toHaveLength(2);
+    expect(entries.filter((entry) => entry.handle === exportRoutes.ordersRouter)).toHaveLength(2);
   });
 
   test('no router handle object appears more than once in the top-level stack', () => {

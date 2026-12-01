@@ -1,5 +1,6 @@
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
+const speakeasy = require('speakeasy');
 const { request, app, mockQuery, getCsrf } = require('./setup');
 
 beforeEach(() => {
@@ -216,7 +217,10 @@ describe('POST /api/auth/2fa/login', () => {
 
     const res = await request(app)
       .post('/api/auth/2fa/login')
-      .send({ mfa_token: mfaToken, code: '123456' });
+      .send({
+        mfa_token: mfaToken,
+        code: speakeasy.totp({ secret: 'JBSWY3DPEHPK3PXP', encoding: 'base32' }),
+      });
     expect(res.status).toBe(200);
     expect(res.body.token).toBeDefined();
     const cookie = res.headers['set-cookie']?.[0] || '';
@@ -278,10 +282,10 @@ describe('POST /api/auth/refresh', () => {
 describe('PATCH /api/auth/password', () => {
   it('updates the current password and allows login with the new password', async () => {
     const oldHash = await bcrypt.hash('OldPass1', 12);
+    const newHash = await bcrypt.hash('NewSecure1', 12);
     const token = jwt.sign({ id: 1, role: 'buyer' }, SECRET, { expiresIn: '15m' });
 
     mockQuery
-      .mockResolvedValueOnce({ rows: [{ id: 1, active: 1 }], rowCount: 1 })
       .mockResolvedValueOnce({ rows: [{ id: 1, password: oldHash }], rowCount: 1 })
       .mockResolvedValueOnce({ rows: [], rowCount: 1 })
       .mockResolvedValueOnce({ rows: [], rowCount: 1 })
@@ -290,13 +294,12 @@ describe('PATCH /api/auth/password', () => {
           id: 1,
           name: 'Carol',
           email: 'carol@test.com',
-          password: await bcrypt.hash('NewSecure1', 12),
+          password: newHash,
           role: 'buyer',
           stellar_public_key: 'GPUB',
         }],
         rowCount: 1,
       })
-      .mockResolvedValueOnce({ rows: [{ id: 1, name: 'Carol', email: 'carol@test.com', password: newHash, role: 'buyer', stellar_public_key: 'GPUB' }], rowCount: 1 })
       .mockResolvedValueOnce({ rows: [], rowCount: 0 })
       .mockResolvedValueOnce({ rows: [], rowCount: 1 });
 

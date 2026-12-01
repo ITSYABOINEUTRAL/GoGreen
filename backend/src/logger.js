@@ -66,4 +66,10 @@ const logger = winston.createLogger({
   exitOnError: false,
 });
 
+// Winston forwards transport errors to the logger itself. Consume those too so
+// a filesystem issue cannot become an unhandled EventEmitter error.
+logger.on('error', (error) => {
+  console.error('[logger] Transport error:', error);
+});
+
 module.exports = logger;

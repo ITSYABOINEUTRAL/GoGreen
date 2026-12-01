@@ -2,7 +2,7 @@
  * Tests for GET /api/health/ready — readiness probe (issue #94)
  */
 
-process.env.JWT_SECRET = 'test-secret-for-jest';
+process.env.JWT_SECRET = 'test-secret-for-jest-32-bytes-long';
 process.env.NODE_ENV = 'test';
 
 const request = require('supertest');
@@ -35,10 +35,13 @@ jest.mock('../logger', () => ({
 const db = require('../db/schema');
 const cache = require('../cache');
 const app = require('../app');
+const config = require('../config');
+const originalRedisUrl = config.redisUrl;
 
 describe('GET /api/health/ready', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    config.redisUrl = originalRedisUrl;
     // Default: REDIS_URL unset
     delete process.env.REDIS_URL;
   });
@@ -74,25 +77,25 @@ describe('GET /api/health/ready', () => {
 
   it('reports cache as ready when REDIS_URL is set and cache isReady returns true', async () => {
     db.query.mockResolvedValueOnce({ rows: [], rowCount: 1 });
-    process.env.REDIS_URL = 'redis://localhost:6379';
+    config.redisUrl = 'redis://localhost:6379';
     cache.isReady.mockReturnValueOnce(true);
 
     const res = await request(app).get('/health/ready');
 
     expect(res.body.cache.status).toBe('ready');
 
-    delete process.env.REDIS_URL;
+    config.redisUrl = originalRedisUrl;
   });
 
   it('reports cache as unavailable when REDIS_URL is set but cache not ready', async () => {
     db.query.mockResolvedValueOnce({ rows: [], rowCount: 1 });
-    process.env.REDIS_URL = 'redis://localhost:6379';
+    config.redisUrl = 'redis://localhost:6379';
     cache.isReady.mockReturnValueOnce(false);
 
     const res = await request(app).get('/health/ready');
 
     expect(res.body.cache.status).toBe('unavailable');
 
-    delete process.env.REDIS_URL;
+    config.redisUrl = originalRedisUrl;
   });
 });

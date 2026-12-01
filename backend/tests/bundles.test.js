@@ -12,14 +12,6 @@ const SECRET = process.env.JWT_SECRET || 'test-secret-for-jest';
 const farmerToken = jwt.sign({ id: 1, role: 'farmer' }, SECRET);
 const buyerToken  = jwt.sign({ id: 2, role: 'buyer'  }, SECRET);
 
-function mockPrepare(getResult, allResult, runResult) {
-  mockDb.prepare.mockReturnValue({
-    get:  jest.fn().mockReturnValue(getResult),
-    all:  jest.fn().mockReturnValue(allResult  ?? []),
-    run:  jest.fn().mockReturnValue(runResult  ?? { lastInsertRowid: 1, changes: 1 }),
-  });
-}
-
 beforeEach(() => {
   jest.clearAllMocks();
   mockDb.query.mockResolvedValue({ rows: [], rowCount: 0 });
@@ -28,7 +20,6 @@ beforeEach(() => {
 // ── GET /api/bundles ──────────────────────────────────────────────────────────
 describe('GET /api/bundles', () => {
   it('returns empty list when no bundles exist', async () => {
-    mockPrepare(null, []);
     const res = await request(app).get('/api/bundles');
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
@@ -40,9 +31,9 @@ describe('GET /api/bundles', () => {
     const items  = [{ product_id: 5, quantity: 2, product_name: 'Carrot', unit: 'kg', stock: 10 }];
 
     // first prepare call → .all() for bundles; second → .all(id) for items
-    mockDb.prepare
-      .mockReturnValueOnce({ all: jest.fn().mockReturnValue([bundle]) })
-      .mockReturnValueOnce({ all: jest.fn().mockReturnValue(items) });
+    mockQuery
+      .mockResolvedValueOnce({ rows: [bundle], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: items, rowCount: 1 });
 
     const res = await request(app).get('/api/bundles');
     expect(res.status).toBe(200);
@@ -113,11 +104,7 @@ describe('POST /api/bundles', () => {
   it('returns 400 when a product does not belong to the farmer', async () => {
     const { token: csrf, cookieStr } = await getCsrf();
     // product exists but belongs to farmer_id 99, not 1
-    mockDb.prepare.mockReturnValue({
-      get: jest.fn().mockReturnValue({ id: 3, farmer_id: 99 }),
-      all: jest.fn().mockReturnValue([]),
-      run: jest.fn().mockReturnValue({ lastInsertRowid: 1, changes: 1 }),
-    });
+    mockQuery.mockResolvedValueOnce({ rows: [{ id: 3, farmer_id: 99 }], rowCount: 1 });
     const res = await request(app)
       .post('/api/bundles')
       .set('Authorization', `Bearer ${farmerToken}`)
@@ -129,12 +116,10 @@ describe('POST /api/bundles', () => {
   it('creates a bundle and returns 201', async () => {
     const { token: csrf, cookieStr } = await getCsrf();
     // product ownership check passes (farmer_id === 1)
-    mockDb.prepare.mockReturnValue({
-      get: jest.fn().mockReturnValue({ id: 3, farmer_id: 1 }),
-      all: jest.fn().mockReturnValue([]),
-      run: jest.fn().mockReturnValue({ lastInsertRowid: 7, changes: 1 }),
-    });
-    mockDb.transaction.mockImplementation((fn) => () => fn());
+    mockQuery
+      .mockResolvedValueOnce({ rows: [{ id: 3, farmer_id: 1 }], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [{ id: 7 }], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [], rowCount: 1 });
 
     const res = await request(app)
       .post('/api/bundles')
@@ -160,7 +145,7 @@ describe('DELETE /api/bundles/:id', () => {
 
   it('returns 404 when bundle not found', async () => {
     const { token: csrf, cookieStr } = await getCsrf();
-    mockPrepare(null);
+    mockQuery.mockResolvedValueOnce({ rows: [], rowCount: 0 });
     const res = await request(app)
       .delete('/api/bundles/999')
       .set('Authorization', `Bearer ${farmerToken}`)
@@ -170,9 +155,9 @@ describe('DELETE /api/bundles/:id', () => {
 
   it('deletes own bundle and returns 200', async () => {
     const { token: csrf, cookieStr } = await getCsrf();
-    mockDb.prepare
-      .mockReturnValueOnce({ get: jest.fn().mockReturnValue({ id: 1, farmer_id: 1 }) })
-      .mockReturnValueOnce({ run: jest.fn().mockReturnValue({ changes: 1 }) });
+    mockQuery
+      .mockResolvedValueOnce({ rows: [{ id: 1, farmer_id: 1 }], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [], rowCount: 1 });
     const res = await request(app)
       .delete('/api/bundles/1')
       .set('Authorization', `Bearer ${farmerToken}`)
@@ -206,7 +191,7 @@ describe('POST /api/bundles/purchase', () => {
 
   it('returns 404 when bundle does not exist', async () => {
     const { token: csrf, cookieStr } = await getCsrf();
-    mockPrepare(null);
+    mockQuery.mockResolvedValueOnce({ rows: [], rowCount: 0 });
     const res = await request(app)
       .post('/api/bundles/purchase')
       .set('Authorization', `Bearer ${buyerToken}`)
@@ -224,7 +209,10 @@ describe('GET /api/bundles/orders', () => {
   });
 
   it('returns buyer order history', async () => {
-    mockPrepare(null, [{ id: 1, bundle_name: 'Fruit Box', total_price: 15 }]);
+    mockQuery.mockResolvedValueOnce({
+      rows: [{ id: 1, bundle_name: 'Fruit Box', total_price: 15 }],
+      rowCount: 1,
+    });
     const res = await request(app)
       .get('/api/bundles/orders')
       .set('Authorization', `Bearer ${buyerToken}`);

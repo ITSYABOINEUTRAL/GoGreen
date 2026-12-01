@@ -24,6 +24,7 @@ beforeEach(() => {
   api.uploadProductImage.mockResolvedValue({ imageUrl: '/uploads/product.jpg' });
   api.createProduct.mockResolvedValue({});
   globalThis.URL.createObjectURL = vi.fn(() => 'blob:product');
+  globalThis.URL.revokeObjectURL = vi.fn();
 });
 
 function fillRequiredFields() {

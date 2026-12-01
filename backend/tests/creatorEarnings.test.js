@@ -1,9 +1,11 @@
 'use strict';
 
-process.env.SOROBAN_CREATOR_EARNINGS_CONTRACT_ID =
+const CREATOR_EARNINGS_CONTRACT_ID =
   process.env.SOROBAN_CREATOR_EARNINGS_CONTRACT_ID || 'CEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM';
-process.env.SOROBAN_XLM_TOKEN_CONTRACT_ID =
+const XLM_TOKEN_CONTRACT_ID =
   process.env.SOROBAN_XLM_TOKEN_CONTRACT_ID || 'CCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM';
+process.env.SOROBAN_CREATOR_EARNINGS_CONTRACT_ID = CREATOR_EARNINGS_CONTRACT_ID;
+process.env.SOROBAN_XLM_TOKEN_CONTRACT_ID = XLM_TOKEN_CONTRACT_ID;
 
 const { request, app, mockQuery } = require('./setup');
 const stellar = jest.requireMock('../src/utils/stellar');
@@ -83,7 +85,7 @@ describe('GET /api/creator-earnings/:address/balance', () => {
     expect(res.body.success).toBe(true);
     expect(res.body.data.balance_xlm).toBe(5);
     expect(stellar.simulateContractCall).toHaveBeenCalledWith(
-      process.env.SOROBAN_CREATOR_EARNINGS_CONTRACT_ID,
+      CREATOR_EARNINGS_CONTRACT_ID,
       'balance',
       [{ type: 'address', value: FARMER_ADDRESS }],
     );
@@ -186,7 +188,7 @@ describe('POST /api/creator-earnings/:address/claim — idempotency (#1027)', ()
 
   test("403 if the address belongs to a different farmer", async () => {
     getCachedResponse.mockResolvedValueOnce(null);
-    mockQuery.mockResolvedValueOnce({ rows: [{ ...farmerRow, id: 2 }], rowCount: 1 });
+    mockQuery.mockResolvedValueOnce({ rows: [farmerRow], rowCount: 1 });
 
     const res = await request(app)
       .post(`/api/creator-earnings/${FARMER_ADDRESS}/claim`)
@@ -232,11 +234,11 @@ describe('POST /api/creator-earnings/:address/claim — idempotency (#1027)', ()
     );
 
     expect(stellar.invokeContract).toHaveBeenCalledWith({
-      contractId: process.env.SOROBAN_CREATOR_EARNINGS_CONTRACT_ID,
+      contractId: CREATOR_EARNINGS_CONTRACT_ID,
       method: 'claim',
       args: [
         { type: 'address', value: FARMER_ADDRESS },
-        { type: 'address', value: process.env.SOROBAN_XLM_TOKEN_CONTRACT_ID },
+        { type: 'address', value: XLM_TOKEN_CONTRACT_ID },
       ],
       signerSecret: farmerRow.stellar_secret_key,
     });

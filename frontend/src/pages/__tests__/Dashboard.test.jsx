@@ -1,6 +1,7 @@
 import React from 'react';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { HelmetProvider } from 'react-helmet-async';
+import { MemoryRouter } from 'react-router-dom';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 import Dashboard from '../Dashboard';
 import FarmerProfile from '../FarmerProfile';
@@ -11,6 +12,8 @@ vi.mock('../../api/client', () => ({
     getMyProducts: vi.fn(),
     getSales: vi.fn(),
     getFarmer: vi.fn(),
+    getFarmerCooperatives: vi.fn(),
+    getBatchesByFarmer: vi.fn(),
     getBundles: vi.fn(),
     getCooperatives: vi.fn(),
     getHarvestBatches: vi.fn(),
@@ -60,6 +63,8 @@ beforeEach(() => {
   api.getMyProducts.mockResolvedValue({ data: [] });
   api.getSales.mockResolvedValue({ data: [] });
   api.getFarmer.mockResolvedValue({});
+  api.getFarmerCooperatives.mockResolvedValue({ data: [] });
+  api.getBatchesByFarmer.mockResolvedValue({ data: [] });
   api.getBundles.mockResolvedValue({ data: [] });
   api.getCooperatives.mockResolvedValue({ data: [] });
   api.getHarvestBatches.mockResolvedValue({ data: [] });
@@ -173,11 +178,13 @@ describe('FarmerProfile - verified badge', () => {
 
     render(
       <HelmetProvider>
-        <FarmerProfile />
+        <MemoryRouter initialEntries={['/farmer/farmer-1']}>
+          <FarmerProfile />
+        </MemoryRouter>
       </HelmetProvider>
     );
 
-    expect(await screen.findByText(/verified/i)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getAllByText(/Verified Farmer/)).toHaveLength(2));
   });
 });
 

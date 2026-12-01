@@ -3,7 +3,7 @@
 const {
   checkCoordinateGeoFence,
   haversineKm,
-} = require('../utils/geocheck');
+} = jest.requireActual('../utils/geocheck');
 
 describe('haversineKm', () => {
   test('returns 0 for identical points', () => {

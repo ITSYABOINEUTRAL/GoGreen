@@ -1,5 +1,5 @@
 const config = require('../config');
-const { StellarSdk, isTestnet, server, networkPassphrase } = require('./stellar-config');
+const { StellarSdk, server, networkPassphrase } = require('./stellar-config');
 const { getBalance } = require('./stellar-accounts');
 const logger = require('../logger');
 
@@ -484,6 +484,7 @@ async function getOrderBook(
 }
 
 module.exports = {
+  wrapWithFeeBump,
   sendPayment,
   getTransactions,
   findIncomingPaymentsByMemo,

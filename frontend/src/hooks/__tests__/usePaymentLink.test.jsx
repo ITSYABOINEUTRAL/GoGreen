@@ -1,16 +1,18 @@
 import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 
-const api = { placeOrder: vi.fn(), getOrderPaymentLink: vi.fn() };
-vi.mock('../../api/client', () => ({ api }));
+const mocks = vi.hoisted(() => ({
+  api: { placeOrder: vi.fn(), getOrderPaymentLink: vi.fn() },
+  showToast: vi.fn(),
+  keyFor: vi.fn((inputs) => `key-for-${JSON.stringify(inputs)}`),
+  settle: vi.fn(),
+}));
+const { api, showToast, keyFor, settle } = mocks;
+vi.mock('../../api/client', () => ({ api: mocks.api }));
+vi.mock('../../utils/toast', () => ({ showToast: (...args) => mocks.showToast(...args) }));
 
-const showToast = vi.fn();
-vi.mock('../../utils/toast', () => ({ showToast: (...args) => showToast(...args) }));
-
-const keyFor = vi.fn((inputs) => `key-for-${JSON.stringify(inputs)}`);
-const settle = vi.fn();
 vi.mock('../useIdempotencyKey', () => ({
-  useIdempotencyKey: () => ({ keyFor, settle }),
+  useIdempotencyKey: () => ({ keyFor: mocks.keyFor, settle: mocks.settle }),
 }));
 
 import { usePaymentLink } from '../usePaymentLink';

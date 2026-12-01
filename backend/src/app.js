@@ -30,7 +30,6 @@ const { notFoundHandler } = require('./middleware/error');
 const { sanitizeResponse } = require('./middleware/sanitize');
 const { sanitizeFilename } = require('./utils/sanitizeFilename');
 const requestLogger = require('./middleware/requestLogger');
-const categoriesRouter = require('./routes/categories');
 const db = require('./db/schema');
 
 const app = express();
@@ -72,14 +71,16 @@ app.use(helmet({
   } : false
 }));
 
-const corsOrigins = process.env.CORS_ORIGIN || process.env.FRONTEND_ORIGIN || 'http://localhost:3000';
-const allowedOrigins = corsOrigins.split(',').map((o) => o.trim());
+function getAllowedOrigins() {
+  const corsOrigins = process.env.CORS_ORIGIN || process.env.FRONTEND_ORIGIN || 'http://localhost:3000';
+  return corsOrigins.split(',').map((origin) => origin.trim());
+}
 
 app.use(
   cors({
     origin: (origin, callback) => {
       if (!origin) return callback(null, true);
-      if (allowedOrigins.includes(origin)) return callback(null, true);
+      if (getAllowedOrigins().includes(origin)) return callback(null, true);
       const msg = `CORS origin not allowed: ${origin}`;
       if (process.env.NODE_ENV === 'production') {
         logger.warn(msg);

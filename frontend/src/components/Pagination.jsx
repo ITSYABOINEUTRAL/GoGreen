@@ -14,23 +14,22 @@ const s = {
  * Offset-based pagination controls.
  * Props: page, totalPages, total, limit, onChange(newPage)
  */
-export default function Pagination({ page, totalPages, total, limit, onChange }) {
+export default function Pagination({ page, totalPages, total, onChange }) {
   const containerRef = useRef(null);
   const { t } = useTranslation();
 
-  if (!totalPages || totalPages <= 1) return null;
-
   // Clamp page to a valid range so stale props don't render out-of-range buttons
-  const safePage = Math.max(1, Math.min(page, totalPages));
-  const pages = buildPageList(safePage, totalPages);
+  const pageCount = Math.max(1, Number(totalPages) || 1);
+  const safePage = Math.max(1, Math.min(page, pageCount));
+  const pages = buildPageList(safePage, pageCount);
 
   const goPrev = useCallback(() => {
     if (safePage > 1) onChange(safePage - 1);
   }, [safePage, onChange]);
 
   const goNext = useCallback(() => {
-    if (safePage < totalPages) onChange(safePage + 1);
-  }, [safePage, totalPages, onChange]);
+    if (safePage < pageCount) onChange(safePage + 1);
+  }, [safePage, pageCount, onChange]);
 
   // Keyboard navigation: left/right arrow keys
   const handleKeyDown = useCallback((e) => {
@@ -49,6 +48,8 @@ export default function Pagination({ page, totalPages, total, limit, onChange })
     el.addEventListener('keydown', handleKeyDown);
     return () => el.removeEventListener('keydown', handleKeyDown);
   }, [handleKeyDown]);
+
+  if (!totalPages || totalPages <= 1) return null;
 
   return (
     <nav aria-label="Pagination" ref={containerRef}>
@@ -81,8 +82,8 @@ export default function Pagination({ page, totalPages, total, limit, onChange })
         )}
 
         <button
-          style={{ ...s.btn, ...(safePage >= totalPages ? s.disabled : {}) }}
-          disabled={safePage >= totalPages}
+          style={{ ...s.btn, ...(safePage >= pageCount ? s.disabled : {}) }}
+          disabled={safePage >= pageCount}
           onClick={goNext}
           aria-label="Next page"
         >

@@ -1,12 +1,13 @@
 import React from 'react';
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
-import FlashSaleManager from '../../components/dashboard/FlashSaleManager';
-import { api } from '../../api/client';
+import { render, screen, fireEvent, act } from '@testing-library/react';
+import { vi } from 'vitest';
+import FlashSaleManager from '../components/dashboard/FlashSaleManager';
+import { api } from '../api/client';
 
-jest.mock('../../api/client', () => ({
+vi.mock('../api/client', () => ({
   api: {
-    setFlashSale: jest.fn(),
-    cancelFlashSale: jest.fn(),
+    setFlashSale: vi.fn(),
+    cancelFlashSale: vi.fn(),
   },
 }));
 
@@ -17,39 +18,41 @@ const PRODUCTS = [
 
 function futureDateTime() {
   // Returns a datetime-local string 1 hour from now
-  const d = new Date(Date.now() + 3600000);
+  const utc = new Date(Date.now() + 3600000);
+  const d = new Date(utc.getTime() - utc.getTimezoneOffset() * 60000);
   // datetime-local format: YYYY-MM-DDTHH:mm
   return d.toISOString().slice(0, 16);
 }
 
 function pastDateTime() {
-  const d = new Date(Date.now() - 3600000);
+  const utc = new Date(Date.now() - 3600000);
+  const d = new Date(utc.getTime() - utc.getTimezoneOffset() * 60000);
   return d.toISOString().slice(0, 16);
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
 });
 
 // ── #1031 — Cancel confirmation dialog ───────────────────────────────────────
 
 describe('FlashSaleManager — cancel confirmation (#1031)', () => {
   it('does not call api.cancelFlashSale immediately on cancel click', () => {
-    render(<FlashSaleManager products={PRODUCTS} onChanged={jest.fn()} />);
+    render(<FlashSaleManager products={PRODUCTS} onChanged={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: /cancel/i }));
     expect(api.cancelFlashSale).not.toHaveBeenCalled();
   });
 
   it('shows a confirmation dialog mentioning the product name after cancel click', () => {
-    render(<FlashSaleManager products={PRODUCTS} onChanged={jest.fn()} />);
+    render(<FlashSaleManager products={PRODUCTS} onChanged={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: /cancel/i }));
     expect(screen.getByRole('dialog')).toBeInTheDocument();
-    expect(screen.getByText(/apples/i)).toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toHaveTextContent('Apples');
   });
 
   it('calls api.cancelFlashSale after confirming in the dialog', async () => {
     api.cancelFlashSale.mockResolvedValue({});
-    render(<FlashSaleManager products={PRODUCTS} onChanged={jest.fn()} />);
+    render(<FlashSaleManager products={PRODUCTS} onChanged={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: /cancel/i }));
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /yes, cancel sale/i }));
@@ -58,7 +61,7 @@ describe('FlashSaleManager — cancel confirmation (#1031)', () => {
   });
 
   it('does NOT call api.cancelFlashSale if the user dismisses the confirmation', async () => {
-    render(<FlashSaleManager products={PRODUCTS} onChanged={jest.fn()} />);
+    render(<FlashSaleManager products={PRODUCTS} onChanged={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: /cancel/i }));
     fireEvent.click(screen.getByRole('button', { name: /keep sale/i }));
     expect(api.cancelFlashSale).not.toHaveBeenCalled();
@@ -79,7 +82,7 @@ describe('FlashSaleManager — future date validation (#1032)', () => {
   }
 
   it('does not call api.setFlashSale and shows an error for a past end time', async () => {
-    render(<FlashSaleManager products={PRODUCTS} onChanged={jest.fn()} />);
+    render(<FlashSaleManager products={PRODUCTS} onChanged={vi.fn()} />);
     fillForm(pastDateTime());
     await act(async () => {
       fireEvent.submit(screen.getByRole('button', { name: /set flash sale/i }).closest('form'));
@@ -91,7 +94,7 @@ describe('FlashSaleManager — future date validation (#1032)', () => {
 
   it('calls api.setFlashSale when end time is in the future', async () => {
     api.setFlashSale.mockResolvedValue({ data: { id: 2 } });
-    render(<FlashSaleManager products={PRODUCTS} onChanged={jest.fn()} />);
+    render(<FlashSaleManager products={PRODUCTS} onChanged={vi.fn()} />);
     fillForm(futureDateTime());
     await act(async () => {
       fireEvent.submit(screen.getByRole('button', { name: /set flash sale/i }).closest('form'));
@@ -102,7 +105,7 @@ describe('FlashSaleManager — future date validation (#1032)', () => {
   });
 
   it('clears the error message when the user corrects the end time', async () => {
-    render(<FlashSaleManager products={PRODUCTS} onChanged={jest.fn()} />);
+    render(<FlashSaleManager products={PRODUCTS} onChanged={vi.fn()} />);
     fillForm(pastDateTime());
     await act(async () => {
       fireEvent.submit(screen.getByRole('button', { name: /set flash sale/i }).closest('form'));

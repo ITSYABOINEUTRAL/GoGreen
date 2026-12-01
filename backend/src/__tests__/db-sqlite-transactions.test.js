@@ -10,8 +10,9 @@ jest.mock('better-sqlite3', () => {
 jest.mock('../db/migrationRunner', () => ({
   runMigrations: jest.fn().mockResolvedValue(undefined),
 }));
+jest.unmock('../db/schema');
 
-const db = require('../db/schema');
+const db = jest.requireActual('../db/schema');
 
 describe('SQLite withTransaction queue', () => {
   beforeAll(async () => {

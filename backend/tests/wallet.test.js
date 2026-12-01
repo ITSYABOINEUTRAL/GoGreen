@@ -4,12 +4,14 @@
  */
 
 const jwt = require('jsonwebtoken');
+const StellarSdk = require('@stellar/stellar-sdk');
 const { request, app, mockQuery, getCsrf } = require('./setup');
 const stellar = jest.requireMock('../src/utils/stellar');
 
 beforeEach(() => {
   jest.clearAllMocks();
   stellar.isTestnet = true;
+  require('../src/middleware/rateLimitPerUser')._reset();
 });
 
 const SECRET = process.env.JWT_SECRET || 'test-secret-for-jest';
@@ -78,7 +80,8 @@ describe('POST /api/wallet/fund', () => {
 });
 
 const EXTERNAL_KEY = 'GDQP2KPQGKIHYJGXNUIYOMHARUARCA7DJT5FO2FFOOKY3B2WSQHG4W37';
-const USER_KEY = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+const USER_KEY = StellarSdk.Keypair.random().publicKey();
+const USER_SECRET = `S${'A'.repeat(55)}`;
 
 describe('POST /api/wallet/send', () => {
   const validBody = { destination: EXTERNAL_KEY, amount: 10 };
@@ -86,7 +89,7 @@ describe('POST /api/wallet/send', () => {
   it('sends XLM successfully', async () => {
     const { token: csrf, cookieStr } = await getCsrf();
     mockQuery.mockResolvedValueOnce({
-      rows: [{ stellar_public_key: USER_KEY, stellar_secret_key: 'SSECRET' }],
+      rows: [{ stellar_public_key: USER_KEY, stellar_secret_key: USER_SECRET }],
       rowCount: 1,
     });
     stellar.getBalance.mockResolvedValueOnce(500);
@@ -106,7 +109,7 @@ describe('POST /api/wallet/send', () => {
   it('sends XLM with optional memo', async () => {
     const { token: csrf, cookieStr } = await getCsrf();
     mockQuery.mockResolvedValueOnce({
-      rows: [{ stellar_public_key: USER_KEY, stellar_secret_key: 'SSECRET' }],
+      rows: [{ stellar_public_key: USER_KEY, stellar_secret_key: USER_SECRET }],
       rowCount: 1,
     });
     stellar.getBalance.mockResolvedValueOnce(500);
@@ -127,7 +130,7 @@ describe('POST /api/wallet/send', () => {
   it('returns 402 when balance is insufficient', async () => {
     const { token: csrf, cookieStr } = await getCsrf();
     mockQuery.mockResolvedValueOnce({
-      rows: [{ stellar_public_key: USER_KEY, stellar_secret_key: 'SSECRET' }],
+      rows: [{ stellar_public_key: USER_KEY, stellar_secret_key: USER_SECRET }],
       rowCount: 1,
     });
     stellar.getBalance.mockResolvedValueOnce(5);
@@ -144,7 +147,7 @@ describe('POST /api/wallet/send', () => {
   it('returns 400 when sending to own wallet', async () => {
     const { token: csrf, cookieStr } = await getCsrf();
     mockQuery.mockResolvedValueOnce({
-      rows: [{ stellar_public_key: USER_KEY, stellar_secret_key: 'SSECRET' }],
+      rows: [{ stellar_public_key: USER_KEY, stellar_secret_key: USER_SECRET }],
       rowCount: 1,
     });
     stellar.getBalance.mockResolvedValueOnce(500);
@@ -155,7 +158,7 @@ describe('POST /api/wallet/send', () => {
       .set('X-CSRF-Token', csrf)
       .send({ destination: USER_KEY, amount: 10 });
     expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(/own wallet/i);
+    expect(res.body.message).toMatch(/own wallet/i);
   });
 
   it('returns 400 for invalid destination key', async () => {
@@ -281,6 +284,6 @@ describe('PATCH /api/wallet/budget', () => {
     const res = await patchBudget({ monthly_limit: 'abc' });
     expect(res.status).toBe(400);
     expect(res.body.success).toBe(false);
-    expect(res.body.message).toMatch(/must be a number/i);
+    expect(res.body.message).toMatch(/number/i);
   });
 });

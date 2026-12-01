@@ -3,6 +3,10 @@
  * Tests for graceful SMTP configuration handling
  */
 
+// The shared route test setup replaces this module with no-op mail functions.
+// These tests cover the real SMTP configuration and retry behavior.
+jest.unmock('../utils/mailer');
+
 describe('Mailer - SMTP Configuration', () => {
   let originalEnv;
 
@@ -132,11 +136,8 @@ describe('sendWithRetry', () => {
 
     const promise = mailer.sendWithRetry(mailOptions, 'other');
 
-    await Promise.resolve();
-    jest.advanceTimersByTime(1000);
-    await Promise.resolve();
-    jest.advanceTimersByTime(2000);
-    await Promise.resolve();
+    await jest.advanceTimersByTimeAsync(1000);
+    await jest.advanceTimersByTimeAsync(2000);
 
     await promise;
 
@@ -151,11 +152,8 @@ describe('sendWithRetry', () => {
 
     const promise = mailer.sendWithRetry(mailOptions, 'order_confirmation', mockDb);
 
-    await Promise.resolve();
-    jest.advanceTimersByTime(1000);
-    await Promise.resolve();
-    jest.advanceTimersByTime(2000);
-    await Promise.resolve();
+    await jest.advanceTimersByTimeAsync(1000);
+    await jest.advanceTimersByTimeAsync(2000);
 
     await promise;
 
@@ -174,9 +172,7 @@ describe('sendWithRetry', () => {
 
     const promise = mailer.sendWithRetry(mailOptions, 'order_confirmation', mockDb);
 
-    await Promise.resolve();
-    jest.advanceTimersByTime(1000);
-    await Promise.resolve();
+    await jest.advanceTimersByTimeAsync(1000);
 
     await promise;
 

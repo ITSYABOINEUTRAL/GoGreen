@@ -1,8 +1,22 @@
 import React from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach } from 'vitest';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { HelmetProvider } from 'react-helmet-async';
 import ProductDetail from '../pages/ProductDetail';
+
+const originalIntersectionObserver = globalThis.IntersectionObserver;
+beforeEach(() => {
+  globalThis.IntersectionObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) { this.callback([{ target, isIntersecting: true }], this); }
+    unobserve() {}
+    disconnect() {}
+  };
+});
+afterEach(() => {
+  globalThis.IntersectionObserver = originalIntersectionObserver;
+});
 
 if (typeof globalThis.EventSource === 'undefined') {
   globalThis.EventSource = class {
@@ -16,6 +30,7 @@ if (typeof globalThis.EventSource === 'undefined') {
 vi.mock('../api/client', () => ({
   api: {
     getProduct: vi.fn(),
+    getWaitlistStatus: vi.fn().mockResolvedValue({ is_on_waitlist: false }),
     getProductReviews: vi.fn().mockResolvedValue({ data: [] }),
     getProductShareMeta: vi.fn().mockResolvedValue({ data: null }),
     getProductImages: vi.fn().mockResolvedValue({ data: [] }),
@@ -27,6 +42,7 @@ vi.mock('../api/client', () => ({
     getOrders: vi.fn().mockResolvedValue({ data: [] }),
     getWalletAssets: vi.fn().mockResolvedValue({ data: [] }),
     getFeePreview: vi.fn().mockResolvedValue(null),
+    getMarketRate: vi.fn().mockResolvedValue({ midPrice: 0.1 }),
     getXlmRate: vi.fn().mockResolvedValue({ usd: () => '' }),
     trackShareEvent: vi.fn(),
   },
@@ -71,6 +87,7 @@ function renderProductDetail(id = '1') {
 describe('ProductDetail – farm location map', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    api.getWaitlistStatus.mockResolvedValue({ is_on_waitlist: false });
     api.getProductReviews.mockResolvedValue({ data: [] });
     api.getProductShareMeta.mockResolvedValue({ data: null });
     api.getProductImages.mockResolvedValue({ data: [] });
@@ -82,6 +99,7 @@ describe('ProductDetail – farm location map', () => {
     api.getOrders.mockResolvedValue({ data: [] });
     api.getWalletAssets.mockResolvedValue({ data: [] });
     api.getFeePreview.mockResolvedValue(null);
+    api.getMarketRate.mockResolvedValue({ midPrice: 0.1 });
     api.getXlmRate.mockResolvedValue({ usd: () => '' });
   });
 
@@ -101,7 +119,7 @@ describe('ProductDetail – farm location map', () => {
     renderProductDetail();
 
     await waitFor(() => expect(screen.getByText('Herbs')).toBeInTheDocument());
-    const mapView = screen.getByTestId('map-view');
+    const mapView = await screen.findByTestId('map-view');
 
     expect(mapView).toBeInTheDocument();
     expect(mapView).toHaveAttribute('data-lat', '34.123');

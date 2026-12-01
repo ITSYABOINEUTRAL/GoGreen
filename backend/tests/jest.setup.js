@@ -7,19 +7,35 @@
  */
 
 // Set env vars before any module is loaded so rate limiters use test values
-process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-secret-for-jest';
+const TEST_JWT_SECRET = 'test-secret-for-jest-32-bytes-long';
+process.env.JWT_SECRET = TEST_JWT_SECRET;
 process.env.NODE_ENV = 'test';
 process.env.RATE_LIMIT_AUTH_MAX = '10000';
 process.env.RATE_LIMIT_GENERAL_MAX = '10000';
 process.env.RATE_LIMIT_ORDER_MAX = '10000';
-process.env.RATE_LIMIT_SEND_MAX = '10000';
 process.env.WEB_PUSH_VAPID_PUBLIC_KEY = process.env.WEB_PUSH_VAPID_PUBLIC_KEY || 'test-vapid-public-key';
 process.env.WEB_PUSH_VAPID_PRIVATE_KEY = process.env.WEB_PUSH_VAPID_PRIVATE_KEY || 'test-vapid-private-key';
 process.env.ENCRYPTION_SECRET = process.env.ENCRYPTION_SECRET || 'test-encryption-secret-32-bytes-';
 process.env.RATE_LIMIT_ORDER_USER_MAX = process.env.RATE_LIMIT_ORDER_USER_MAX || '10000';
+process.env.RATE_LIMIT_SEND_MAX = process.env.RATE_LIMIT_SEND_MAX || '10000';
+
+// Tests that mutate process.env must not affect later suites, including module
+// initialization at the top of the next test file.
+const TEST_ENV_BASELINE = { ...process.env };
+function restoreTestEnvironment() {
+  for (const key of Object.keys(process.env)) {
+    if (!Object.prototype.hasOwnProperty.call(TEST_ENV_BASELINE, key)) delete process.env[key];
+  }
+  Object.assign(process.env, TEST_ENV_BASELINE);
+}
+
+if (!globalThis.crypto?.getRandomValues) {
+  globalThis.crypto = require('node:crypto').webcrypto;
+}
 
 // --- DB mock ---
 jest.mock('../src/db/schema', () => ({
+  normalizeBooleans: require('../src/db/normalizeBooleans'),
   prepare: jest.fn(),
   exec: jest.fn(),
   transaction: jest.fn(),
@@ -45,6 +61,7 @@ jest.mock('../src/utils/stellar', () => ({
   deriveKeypairFromMnemonic: jest.fn(() => ({ publicKey: 'GPUBKEY', secretKey: 'SSECRET' })),
   fundTestnetAccount: jest.fn().mockResolvedValue({}),
   getBalance: jest.fn().mockResolvedValue(1000),
+  getAllBalances: jest.fn().mockResolvedValue([]),
   getPlatformFeeInfo: jest.fn((amount) => ({
     feePercent: 0,
     feeAmount: 0,
@@ -82,6 +99,7 @@ jest.mock('../src/utils/stellar', () => ({
   createWallet: jest.fn(() => ({ publicKey: 'GPUBKEY', secretKey: 'SSECRET' })),
   getBalance: jest.fn().mockResolvedValue(1000),
   getTransactions: jest.fn().mockResolvedValue({ records: [], next_cursor: null, prev_cursor: null }),
+  lookupFederationAddress: jest.fn().mockResolvedValue(null),
   sendPayment: jest.fn().mockResolvedValue('TXHASH123'),
   getOrderBook: jest.fn().mockResolvedValue({ bids: [], asks: [], base: 'XLM', counter: 'USDC' }),
   createClaimableBalance: jest
@@ -144,10 +162,37 @@ jest.mock('../src/cache', () => ({
   set: jest.fn().mockResolvedValue(undefined),
   del: jest.fn().mockResolvedValue(undefined),
   delByPattern: jest.fn().mockResolvedValue(undefined),
+  invalidateProducts: jest.fn().mockResolvedValue(undefined),
 }));
 
 // --- requestLogger mock (uuid is ESM in v13, avoid parse error) ---
 jest.mock('../src/middleware/requestLogger', () => (req, res, next) => next());
+
+// Keep route integration fixtures focused on their handlers. Auth semantics
+// and account activity are covered by the middleware tests themselves.
+jest.mock('../src/middleware/auth', () => {
+  const jwt = require('jsonwebtoken');
+  return (req, res, next) => {
+    const token = req.headers.authorization?.split(' ')[1];
+    if (!token) return res.status(401).json({ error: 'unauthorized' });
+    try {
+      req.user = jwt.verify(token, process.env.JWT_SECRET);
+      return next();
+    } catch {
+      return res.status(401).json({ error: 'unauthorized' });
+    }
+  };
+});
+
+jest.mock('../src/middleware/requireEmailVerified', () => (_req, _res, next) => next());
+
+// The budget guard has a dedicated integration suite; keep its DB reads out of
+// unrelated order-route fixtures, whose one-shot responses target orders.js.
+jest.mock('../src/routes/orderBudgetGuard', () => {
+  const router = require('express').Router();
+  router.post('/', (_req, _res, next) => next());
+  return router;
+});
 
 // --- web-push mock — prevents js-nacl WASM from loading in the test environment ---
 jest.mock('web-push', () => ({
@@ -159,40 +204,12 @@ jest.mock('web-push', () => ({
   })),
 }));
 
-// --- Routes mock ---
-jest.mock('../src/routes', () => {
-  const express = require('express');
-  const router = express.Router();
-  router.use('/api/auth', require('../src/routes/auth'));
-  router.use('/api/products', require('../src/routes/products'));
-  router.use('/api/orders', require('../src/routes/orders'));
-  router.use('/api/orders/:id/return', require('../src/routes/returns'));
-  router.use('/api', require('../src/routes/reviews'));
-  router.use('/api/disputes', require('../src/routes/disputes'));
-  router.use('/api/analytics', require('../src/routes/analytics'));
-  router.use('/api/notifications', require('../src/routes/notifications'));
-  router.use('/api/creator-earnings', require('../src/routes/creatorEarnings'));
-  router.use('/api/admin', require('../src/routes/admin'));
-  router.use('/api/admin', require('../src/routes/adminBan'));           // #1028 ban/unban audit
-  router.use('/api/admin/audit-log', require('../src/routes/adminAuditLog'));  // #1028 audit log endpoint
-  router.use('/api/admin/uploads', require('../src/routes/adminOrphanedUploads')); // #1025 orphaned uploads
-  router.use('/api/contracts', require('../src/routes/contracts'));       // #1028 contract simulate audit
-  router.use('/api/calendar', require('../src/routes/calendar'));
-  router.use('/api/batches', require('../src/routes/batches'));
-  router.use('/api/network', require('../src/routes/network'));
-  router.use('/api/market', require('../src/routes/market'));
-  router.use('/api/escrow', require('../src/routes/escrow'));
-  // #1004 bundles & bundle-discounts
-  router.use('/api/bundles', require('../src/routes/bundles'));
-  router.use('/api/farmers', require('../src/routes/bundleDiscounts'));
-  // #1005 product import
-  router.use('/api/products/import', require('../src/routes/productImport'));
-  // #1006 product videos
-  router.use('/api/products', require('../src/routes/productVideos'));
-  // #1007 product share
-  router.use('/api/products', require('../src/routes/productShare'));
-  return router;
-});
+// The real HD wallet dependency initializes js-nacl's WASM RNG asynchronously,
+// which can outlive Jest's environment during the full test run. Tests exercise
+// the key derivation wrapper separately, so keep this dependency deterministic.
+jest.mock('stellar-hd-wallet', () => ({
+  fromMnemonic: jest.fn(() => ({ getSecret: () => 'SDETERMINISTIC_TEST_SECRET' })),
+}));
 
 // --- Mailer mock ---
 jest.mock('../src/utils/mailer', () => ({
@@ -210,6 +227,7 @@ jest.mock('../src/utils/mailer', () => ({
   sendSubscriptionPaymentFailedEmail: jest.fn().mockResolvedValue({}),
   sendDisputeOpenedEmail: jest.fn().mockResolvedValue({}),
   sendDisputeResolvedEmail: jest.fn().mockResolvedValue({}),
+  sendBundleReceiptEmail: jest.fn().mockResolvedValue({}),
 }));
 
 // --- requestLogger mock (uuid v13 is ESM-only, incompatible with Jest CJS) ---
@@ -220,6 +238,7 @@ jest.mock('../src/middleware/requestLogger', () => (req, res, next) => {
 
 // Reset all mocks before each test to prevent queue leakage
 beforeEach(() => {
+  restoreTestEnvironment();
   jest.resetAllMocks();
   // Re-apply default implementations without replacing the mock function identity.
   // The app and its tests share the same mock object, so the same function is used
@@ -268,34 +287,41 @@ beforeEach(() => {
   });
 
   const idempotency = jest.requireMock('../src/utils/idempotency');
-  idempotency.getCachedResponse.mockResolvedValue(null);
-  idempotency.cacheResponse.mockResolvedValue(undefined);
+  idempotency.getCachedResponse?.mockResolvedValue(null);
+  idempotency.claimIdempotencyKey?.mockResolvedValue({ status: 'claimed' });
+  idempotency.releaseIdempotencyKey?.mockResolvedValue(undefined);
+  idempotency.cacheResponse?.mockResolvedValue(undefined);
+
+  const pushNotifications = jest.requireMock('../src/utils/pushNotifications');
+  pushNotifications.sendPushToUser?.mockResolvedValue({});
 
   const stellar = jest.requireMock('../src/utils/stellar');
-  stellar.createWallet.mockReturnValue({ publicKey: 'GPUBKEY', secretKey: 'SSECRET' });
-  stellar.createWalletFromMnemonic.mockReturnValue({
+  stellar.createWallet?.mockReturnValue({ publicKey: 'GPUBKEY', secretKey: 'SSECRET' });
+  stellar.createWalletFromMnemonic?.mockReturnValue({
     publicKey: 'GPUBKEY',
     secretKey: 'SSECRET',
     mnemonic: 'word '.repeat(12).trim(),
   });
-  stellar.deriveKeypairFromMnemonic.mockReturnValue({ publicKey: 'GPUBKEY', secretKey: 'SSECRET' });
-  stellar.fundTestnetAccount.mockResolvedValue({});
-  stellar.getBalance.mockResolvedValue(1000);
-  stellar.getTransactions.mockResolvedValue({ records: [], next_cursor: null, prev_cursor: null });
-  stellar.sendPayment.mockResolvedValue('TXHASH123');
-  stellar.getOrderBook.mockResolvedValue({ bids: [], asks: [], base: 'XLM', counter: 'USDC' });
-  stellar.createClaimableBalance.mockResolvedValue({
+  stellar.deriveKeypairFromMnemonic?.mockReturnValue({ publicKey: 'GPUBKEY', secretKey: 'SSECRET' });
+  stellar.fundTestnetAccount?.mockResolvedValue({});
+  stellar.getBalance?.mockResolvedValue(1000);
+  stellar.getAllBalances?.mockResolvedValue([]);
+  stellar.getTransactions?.mockResolvedValue({ records: [], next_cursor: null, prev_cursor: null });
+  stellar.lookupFederationAddress?.mockResolvedValue(null);
+  stellar.sendPayment?.mockResolvedValue('TXHASH123');
+  stellar.getOrderBook?.mockResolvedValue({ bids: [], asks: [], base: 'XLM', counter: 'USDC' });
+  stellar.createClaimableBalance?.mockResolvedValue({
     txHash: 'ESCROW_TX',
     balanceId: 'BALANCE_ID_001',
   });
-  stellar.createPreorderClaimableBalance.mockResolvedValue({
+  stellar.createPreorderClaimableBalance?.mockResolvedValue({
     txHash: 'PREORDER_TX',
     balanceId: 'PREORDER_BALANCE_001',
   });
-  stellar.claimBalance.mockResolvedValue('CLAIM_TX_001');
-  stellar.getContractWasmHash.mockResolvedValue('0'.repeat(64));
-  stellar.invokeEscrowContract.mockResolvedValue({ txHash: 'ESCROW_TX' });
-  stellar.burnRewardTokens.mockResolvedValue({});
+  stellar.claimBalance?.mockResolvedValue('CLAIM_TX_001');
+  stellar.getContractWasmHash?.mockResolvedValue('0'.repeat(64));
+  stellar.invokeEscrowContract?.mockResolvedValue({ txHash: 'ESCROW_TX' });
+  stellar.burnRewardTokens?.mockResolvedValue({});
   if (stellar.claimBalance) stellar.claimBalance.mockResolvedValue('CLAIM_TX_001');
   stellar.createWallet?.mockReturnValue({ publicKey: 'GPUBKEY', secretKey: 'SSECRET' });
   stellar.createWalletFromMnemonic?.mockReturnValue({ publicKey: 'GPUBKEY', secretKey: 'SSECRET', mnemonic: 'word '.repeat(12).trim() });
@@ -313,11 +339,11 @@ beforeEach(() => {
     balanceId: 'BALANCE_ID_001',
   });
   stellar.claimBalance?.mockResolvedValue('CLAIM_TX_001');
-  stellar.simulateContractCall = jest.fn();
-  stellar.recordCarbonOffset = jest.fn().mockResolvedValue({});
-  stellar.getCarbonOffset = jest.fn();
-  stellar.invokeContract = jest.fn();
-  stellar.getContractWasmHash = jest.fn().mockResolvedValue('0'.repeat(64));
+  // `resetAllMocks()` above already resets these module-level Jest mocks. Keep
+  // their identities intact because routes capture the exported functions at
+  // require time and focused suites configure the same references later.
+  stellar.recordCarbonOffset?.mockResolvedValue({});
+  stellar.getContractWasmHash?.mockResolvedValue('0'.repeat(64));
   stellar.getOrderBook?.mockResolvedValue({ bids: [], asks: [], base: 'XLM', counter: 'USDC' });
   stellar.getEscrowState?.mockResolvedValue({
     status: 'funded',
@@ -332,12 +358,12 @@ beforeEach(() => {
   if (stellar.mintRewardTokens) stellar.mintRewardTokens.mockResolvedValue({});
   if (stellar.burnRewardTokens) stellar.burnRewardTokens.mockResolvedValue({});
 
+  const AutomaticOrderProcessor = jest.requireMock('../src/services/AutomaticOrderProcessor');
+  AutomaticOrderProcessor.mockImplementation(() => ({
+    processWaitlistOnRestock: jest.fn().mockResolvedValue({ success: true, processed: 0, skipped: 0 }),
+  }));
+
   const mailer = jest.requireMock('../src/utils/mailer');
-  mailer.sendOrderEmails.mockResolvedValue({});
-  mailer.sendLowStockAlert.mockResolvedValue({});
-  mailer.sendStatusUpdateEmail.mockResolvedValue({});
-  mailer.sendBackInStockEmail.mockResolvedValue({});
-  mailer.sendReturnEmail.mockResolvedValue({});
   if (mailer.sendOrderEmails) mailer.sendOrderEmails.mockResolvedValue({});
   if (mailer.sendLowStockAlert) mailer.sendLowStockAlert.mockResolvedValue({});
   if (mailer.sendStatusUpdateEmail) mailer.sendStatusUpdateEmail.mockResolvedValue({});
@@ -352,4 +378,7 @@ beforeEach(() => {
   mailer.sendLowStockAlert?.mockResolvedValue({});
   mailer.sendStatusUpdateEmail?.mockResolvedValue({});
   mailer.sendBackInStockEmail?.mockResolvedValue({});
+  mailer.sendBundleReceiptEmail?.mockResolvedValue({});
 });
+
+afterEach(restoreTestEnvironment);

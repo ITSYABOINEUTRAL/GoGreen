@@ -1,8 +1,22 @@
-const jwt = require('jsonwebtoken');
-const { request, app, mockAll, mockQuery } = require('./setup');
-const mailer = jest.requireMock('../src/utils/mailer');
+jest.mock('../src/services/WaitlistService', () => jest.fn());
 
-beforeEach(() => jest.clearAllMocks());
+const jwt = require('jsonwebtoken');
+const { request, app, mockQuery } = require('./setup');
+const mailer = jest.requireMock('../src/utils/mailer');
+const WaitlistService = jest.requireMock('../src/services/WaitlistService');
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  WaitlistService.mockImplementation(() => ({
+    joinWaitlist: jest.fn().mockResolvedValue({
+      success: true,
+      position: 1,
+      totalWaiting: 1,
+      entry: { id: 1, product_id: 10, position: 1 },
+    }),
+    leaveWaitlist: jest.fn().mockResolvedValue({ success: true, message: 'Left waitlist' }),
+  }));
+});
 
 const SECRET      = process.env.JWT_SECRET || 'secret';
 const farmerToken = jwt.sign({ id: 1, role: 'farmer' }, SECRET);
@@ -10,57 +24,65 @@ const buyerToken  = jwt.sign({ id: 2, role: 'buyer'  }, SECRET);
 
 // ── Favourites ───────────────────────────────────────────────────────────────
 
-describe('POST /api/alerts/favourites/:productId', () => {
+describe('POST /api/favorites', () => {
   it('adds a product to favourites', async () => {
+    mockQuery
+      .mockResolvedValueOnce({ rows: [{ id: 10 }], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [], rowCount: 1 });
     const res = await request(app)
-      .post('/api/alerts/favourites/10')
-      .set('Authorization', `Bearer ${buyerToken}`);
+      .post('/api/favorites')
+      .set('Authorization', `Bearer ${buyerToken}`)
+      .send({ product_id: 10 });
     expect(res.status).toBe(200);
-    expect(res.body.message).toMatch(/favourites/i);
+    expect(res.body.message).toMatch(/favorites/i);
   });
 
   it('returns 401 without auth', async () => {
-    const res = await request(app).post('/api/alerts/favourites/10');
+    const res = await request(app).post('/api/favorites').send({ product_id: 10 });
     expect(res.status).toBe(401);
   });
 });
 
-describe('DELETE /api/alerts/favourites/:productId', () => {
+describe('DELETE /api/favorites/:productId', () => {
   it('removes a product from favourites', async () => {
+    mockQuery.mockResolvedValueOnce({ rows: [], rowCount: 1 });
     const res = await request(app)
-      .delete('/api/alerts/favourites/10')
+      .delete('/api/favorites/10')
       .set('Authorization', `Bearer ${buyerToken}`);
     expect(res.status).toBe(200);
   });
 });
 
-describe('GET /api/alerts/favourites', () => {
+describe('GET /api/favorites', () => {
   it('lists user favourites', async () => {
-    mockAll.mockReturnValueOnce([{ id: 10, name: 'Tomatoes' }]);
+    mockQuery
+      .mockResolvedValueOnce({ rows: [{ count: '1' }], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [{ id: 10, name: 'Tomatoes' }], rowCount: 1 });
     const res = await request(app)
-      .get('/api/alerts/favourites')
+      .get('/api/favorites')
       .set('Authorization', `Bearer ${buyerToken}`);
     expect(res.status).toBe(200);
-    expect(res.body.length).toBe(1);
+    expect(res.body.data).toHaveLength(1);
   });
 });
 
 // ── Waitlist ──────────────────────────────────────────────────────────────────
 
-describe('POST /api/alerts/waitlist/:productId', () => {
+describe('POST /api/products/:id/waitlist', () => {
   it('joins a waitlist', async () => {
     const res = await request(app)
-      .post('/api/alerts/waitlist/10')
+      .post('/api/products/10/waitlist')
       .set('Authorization', `Bearer ${buyerToken}`);
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(201);
     expect(res.body.message).toMatch(/waitlist/i);
+    expect(res.body.position).toBe(1);
   });
 });
 
-describe('DELETE /api/alerts/waitlist/:productId', () => {
+describe('DELETE /api/products/:id/waitlist', () => {
   it('leaves a waitlist', async () => {
     const res = await request(app)
-      .delete('/api/alerts/waitlist/10')
+      .delete('/api/products/10/waitlist')
       .set('Authorization', `Bearer ${buyerToken}`);
     expect(res.status).toBe(200);
   });

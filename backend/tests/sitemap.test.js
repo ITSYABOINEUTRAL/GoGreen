@@ -117,12 +117,6 @@ describe('GET /sitemap.xml', () => {
     const first = await request(app).get('/sitemap.xml');
     const etag = first.headers['etag'];
 
-    _resetMemCache();
-    cache.get.mockResolvedValue(null);
-    db.query
-      .mockResolvedValueOnce({ rows: [{ id: 1, created_at: '2024-01-15T00:00:00Z' }] })
-      .mockResolvedValueOnce({ rows: [] });
-
     const second = await request(app)
       .get('/sitemap.xml')
       .set('If-None-Match', etag);

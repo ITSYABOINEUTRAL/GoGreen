@@ -1,4 +1,12 @@
 const request = require('supertest');
+jest.mock('@stellar/stellar-sdk', () => {
+  const actual = jest.requireActual('@stellar/stellar-sdk');
+  return {
+    ...actual,
+    Horizon: { ...actual.Horizon, Server: jest.fn() },
+  };
+});
+const StellarSdk = require('@stellar/stellar-sdk');
 const app = require('../src/app');
 const { checkSorobanRPC } = require('../src/utils/stellar');
 
@@ -10,6 +18,9 @@ jest.mock('../src/utils/stellar', () => ({
 describe('Health Endpoints', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    StellarSdk.Horizon.Server.mockImplementation(() => ({
+      root: jest.fn().mockResolvedValue({}),
+    }));
   });
 
   describe('GET /api/health', () => {
@@ -18,8 +29,9 @@ describe('Health Endpoints', () => {
         .get('/api/health')
         .expect(200);
 
-      expect(response.body).toEqual({
-        status: 'ok'
+      expect(response.body).toMatchObject({
+        status: 'ok',
+        checks: { database: { status: 'ok' }, horizon: { status: 'ok' } },
       });
     });
   });
@@ -30,8 +42,10 @@ describe('Health Endpoints', () => {
         .get('/api/v1/health')
         .expect(200);
 
-      expect(response.body).toEqual({
-        status: 'ok'
+      expect(response.body).toMatchObject({
+        status: 'ok',
+        version: 'v1',
+        checks: { database: { status: 'ok' }, horizon: { status: 'ok' } },
       });
     });
   });

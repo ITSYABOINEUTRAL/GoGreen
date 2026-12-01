@@ -199,7 +199,12 @@ describe('Compare export (#782)', () => {
     expect(blobArg).toBeInstanceOf(Blob);
     expect(blobArg.type).toBe('text/csv');
 
-    const csvText = await blobArg.text();
+    const csvText = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsText(blobArg);
+    });
     expect(csvText).toContain('Attribute');
     expect(csvText).toContain('Price');
     expect(csvText).toContain('Category');

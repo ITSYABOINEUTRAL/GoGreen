@@ -6,14 +6,17 @@ import { vi, describe, it, expect, beforeEach } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { HelmetProvider } from 'react-helmet-async';
 
-const ordersData = [
-  { id: 1, product_name: 'Tomatoes', quantity: 2, unit: 'kg', farmer_name: 'Bob', status: 'paid', total_price: '10', created_at: '2024-01-01T00:00:00Z' },
-];
+const { ordersData } = vi.hoisted(() => ({
+  ordersData: [
+    { id: 1, product_name: 'Tomatoes', quantity: 2, unit: 'kg', farmer_name: 'Bob', status: 'paid', total_price: '10', created_at: '2024-01-01T00:00:00Z' },
+  ],
+}));
 
 vi.mock('../api/client', () => ({
   api: {
     getOrders: vi.fn().mockResolvedValue({ data: ordersData }),
     getBundleOrders: vi.fn().mockResolvedValue({ data: [] }),
+    getOrdersStreamUrl: vi.fn().mockResolvedValue(''),
     downloadReceipt: vi.fn(),
     exportOrders: vi.fn(),
   },
@@ -69,7 +72,7 @@ describe('#1204 Orders download/export error handling', () => {
     fireEvent.click(csvBtn);
 
     await waitFor(() => {
-      expect(screen.getByText('Session expired')).toBeInTheDocument();
+      expect(screen.getByRole('alert')).toHaveTextContent('Session expired');
     });
   });
 

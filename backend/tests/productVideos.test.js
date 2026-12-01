@@ -31,8 +31,12 @@ function mockFfprobeError(message = 'ffprobe not found') {
   execFile.mockImplementation((_bin, _args, cb) => cb(new Error(message), '', ''));
 }
 
-// A tiny valid MP4 buffer (just needs to pass multer's mimetype check)
-const DUMMY_VIDEO = Buffer.from('dummy-video-content');
+// Minimal MP4 container header for the route's magic-byte validation.
+const DUMMY_VIDEO = Buffer.from([
+  0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70,
+  0x69, 0x73, 0x6f, 0x6d, 0x00, 0x00, 0x00, 0x00,
+  0x69, 0x73, 0x6f, 0x6d, 0x69, 0x73, 0x6f, 0x32,
+]);
 
 beforeEach(() => {
   jest.clearAllMocks();

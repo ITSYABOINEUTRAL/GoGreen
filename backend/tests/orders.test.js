@@ -1,9 +1,34 @@
 const jwt = require('jsonwebtoken');
-const { request, app, mockQuery, mockDb, getCsrf } = require('./setup');
+const { request, app, mockQuery, mockDb, mockGet, mockRun, mockPrepare, getCsrf } = require('./setup');
 const stellar = jest.requireMock('../src/utils/stellar');
+const idempotency = jest.requireMock('../src/utils/idempotency');
+
+jest.mock('../src/middleware/auth', () => {
+  const jwt = require('jsonwebtoken');
+  return (req, res, next) => {
+    const token = req.headers.authorization?.split(' ')[1];
+    if (!token) return res.status(401).json({ error: 'unauthorized' });
+    try {
+      req.user = jwt.verify(token, process.env.JWT_SECRET);
+      next();
+    } catch {
+      res.status(401).json({ error: 'unauthorized' });
+    }
+  };
+});
+
+jest.mock('../src/middleware/requireEmailVerified', () => (_req, _res, next) => next());
+
+jest.mock('../src/utils/crypto', () => ({
+  decryptUserSecretKey: jest.fn(async () => 'SSECRET'),
+}));
 
 beforeEach(() => {
-  jest.resetAllMocks();
+  jest.clearAllMocks();
+  idempotency.claimIdempotencyKey.mockResolvedValue({ status: 'claimed' });
+  idempotency.releaseIdempotencyKey.mockResolvedValue(undefined);
+  idempotency.cacheResponse.mockResolvedValue(undefined);
+  mockDb.withTransaction.mockImplementation(async (work) => work(mockDb));
   mockQuery.mockResolvedValue({ rows: [], rowCount: 0 });
   stellar.getBalance.mockResolvedValue(1000);
   stellar.sendPayment.mockResolvedValue('TXHASH123');
@@ -15,6 +40,7 @@ beforeEach(() => {
 });
 
 const SECRET = process.env.JWT_SECRET || 'test-secret-for-jest';
+const VALID_UUID = '550e8400-e29b-41d4-a716-446655440000';
 const farmerToken = jwt.sign({ id: 1, role: 'farmer' }, SECRET);
 const buyerToken = jwt.sign({ id: 2, role: 'buyer' }, SECRET);
 
@@ -37,59 +63,69 @@ const buyer = {
 };
 
 describe('POST /api/orders idempotency', () => {
-  const idempotencyKey = 'test-key-123';
+  const idempotencyKey = VALID_UUID;
 
   it('first request processes normally and caches success response', async () => {
-    mockGet
-      .mockReturnValueOnce(product)
-      .mockReturnValueOnce(buyer)
-      .mockReturnValueOnce({ id: 1 }); // farmer
-    mockRun
-      .mockReturnValueOnce({ changes: 1 })
-      .mockReturnValueOnce({ lastInsertRowid: 99 })
-      .mockReturnValueOnce({}); // update status
+    mockQuery
+      .mockResolvedValueOnce({ rows: [product], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [buyer], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [{ cnt: '0' }], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [{ quantity: 8 }], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [{ id: 99 }], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [ { id: 1, stellar_public_key: 'GFARMER' } ], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [{ quantity: 8, low_stock_threshold: 5, low_stock_alerted: 0 }], rowCount: 1 });
     stellar.getBalance.mockResolvedValue(99999);
     stellar.sendPayment.mockResolvedValue('TXHASH_OK');
 
     const res = await request(app)
       .post('/api/orders')
+      .set('X-Idempotency-Key', VALID_UUID)
       .set('Authorization', `Bearer ${buyerToken}`)
-      .set('Idempotency-Key', idempotencyKey)
       .send({ product_id: 10, quantity: 2 });
 
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(201);
     expect(res.body.orderId).toBe(99);
     expect(res.body.status).toBe('paid');
 
     // Verify cached
-    expect(mockPrepare.mock.calls.some(call => call[0].includes('INSERT OR REPLACE INTO idempotency'))).toBe(true);
+    expect(idempotency.cacheResponse).toHaveBeenCalledWith(
+      idempotencyKey,
+      expect.objectContaining({ orderId: 99, _status: 201 }),
+      undefined,
+      2,
+    );
   });
 
   it('second request with same key returns cached response exactly', async () => {
-    // Clear mocks, simulate cache hit
-    mockGet.mockReturnValueOnce({ status: 200, body: { orderId: 99, status: 'paid', txHash: 'TXHASH_OK', totalPrice: 10 } }); // idempotency lookup
+    idempotency.claimIdempotencyKey.mockResolvedValueOnce({
+      status: 'cached',
+      response: { success: true, orderId: 99, status: 'paid', txHash: 'TXHASH_OK', totalPrice: 10, _status: 201 },
+    });
 
     const res = await request(app)
       .post('/api/orders')
+      .set('X-Idempotency-Key', VALID_UUID)
       .set('Authorization', `Bearer ${buyerToken}`)
-      .set('Idempotency-Key', idempotencyKey)
       .send({ product_id: 10, quantity: 2 });
 
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual({ orderId: 99, status: 'paid', txHash: 'TXHASH_OK', totalPrice: 10 });
+    expect(res.status).toBe(201);
+    expect(res.body).toEqual({ success: true, orderId: 99, status: 'paid', txHash: 'TXHASH_OK', totalPrice: 10, _status: 201 });
     // No Stellar call, no stock update for cached
     expect(stellar.sendPayment).not.toHaveBeenCalled();
-    expect(mockRun).not.toHaveBeenCalled();
+    expect(mockQuery).not.toHaveBeenCalled();
   });
 
   it('idempotency caches 402 insufficient balance exactly', async () => {
-    mockGet
-      .mockReturnValueOnce(product)
-      .mockReturnValueOnce(buyer);
+    mockQuery
+      .mockResolvedValueOnce({ rows: [product], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [buyer], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [{ cnt: '0' }], rowCount: 1 });
     stellar.getBalance.mockResolvedValueOnce(0);
 
     const res = await request(app)
       .post('/api/orders')
+      .set('X-Idempotency-Key', VALID_UUID)
       .set('Authorization', `Bearer ${buyerToken}`)
       .set('Idempotency-Key', 'insufficient-key')
       .send({ product_id: 10, quantity: 1 });
@@ -122,21 +158,17 @@ describe('POST /api/orders with bundle', () => {
       .mockResolvedValueOnce({ rows: [bundle], rowCount: 1 }) // bundle lookup
       .mockResolvedValueOnce({ rows: bundleItems, rowCount: 2 }) // bundle items
       .mockResolvedValueOnce({ rows: [buyer], rowCount: 1 }) // buyer lookup
-      .mockResolvedValueOnce({ rows: [], rowCount: 1 }) // BEGIN
+      .mockResolvedValueOnce({ rows: [{ id: 10, quantity: 10 }, { id: 11, quantity: 5 }], rowCount: 2 }) // locked products
       .mockResolvedValueOnce({ rows: [], rowCount: 1 }) // stock decrement item 1
       .mockResolvedValueOnce({ rows: [], rowCount: 1 }) // stock decrement item 2
       .mockResolvedValueOnce({ rows: [{ id: 101 }], rowCount: 1 }) // INSERT order item 1
       .mockResolvedValueOnce({ rows: [{ id: 102 }], rowCount: 1 }) // INSERT order item 2
-      .mockResolvedValueOnce({ rows: [], rowCount: 1 }) // COMMIT
       .mockResolvedValueOnce({ rows: [], rowCount: 1 }) // UPDATE order 1 paid
-      .mockResolvedValueOnce({ rows: [], rowCount: 1 }) // UPDATE order 2 paid
-      .mockResolvedValueOnce({ rows: [], rowCount: 1 }) // coupon usage (none)
-      .mockResolvedValueOnce({ rows: [], rowCount: 1 }) // coupon uses (none)
-      .mockResolvedValueOnce({ rows: [], rowCount: 1 }) // idempotency cache (none)
-      .mockResolvedValueOnce({ rows: [], rowCount: 1 }); // idempotency cache (none)
+      .mockResolvedValueOnce({ rows: [], rowCount: 1 }); // UPDATE order 2 paid
 
     const res = await request(app)
       .post('/api/orders')
+      .set('X-Idempotency-Key', VALID_UUID)
       .set('Authorization', `Bearer ${buyerToken}`)
       .set('Cookie', cookieStr)
       .set('X-CSRF-Token', csrf)
@@ -165,6 +197,7 @@ describe('POST /api/orders with bundle', () => {
 
     const res = await request(app)
       .post('/api/orders')
+      .set('X-Idempotency-Key', VALID_UUID)
       .set('Authorization', `Bearer ${buyerToken}`)
       .set('Cookie', cookieStr)
       .set('X-CSRF-Token', csrf)
@@ -182,6 +215,7 @@ describe('POST /api/orders with bundle', () => {
 
     const res = await request(app)
       .post('/api/orders')
+      .set('X-Idempotency-Key', VALID_UUID)
       .set('Authorization', `Bearer ${buyerToken}`)
       .set('Cookie', cookieStr)
       .set('X-CSRF-Token', csrf)
@@ -196,6 +230,7 @@ describe('POST /api/orders with bundle', () => {
 
     const res = await request(app)
       .post('/api/orders')
+      .set('X-Idempotency-Key', VALID_UUID)
       .set('Authorization', `Bearer ${buyerToken}`)
       .set('Cookie', cookieStr)
       .set('X-CSRF-Token', csrf)
@@ -210,6 +245,7 @@ describe('POST /api/orders with bundle', () => {
 
     const res = await request(app)
       .post('/api/orders')
+      .set('X-Idempotency-Key', VALID_UUID)
       .set('Authorization', `Bearer ${buyerToken}`)
       .set('Cookie', cookieStr)
       .set('X-CSRF-Token', csrf)
@@ -237,23 +273,22 @@ describe('POST /api/orders with bundle', () => {
       .mockResolvedValueOnce({ rows: [bundle], rowCount: 1 }) // bundle lookup
       .mockResolvedValueOnce({ rows: bundleItems, rowCount: 2 }) // bundle items
       .mockResolvedValueOnce({ rows: [buyer], rowCount: 1 }) // buyer lookup
-      .mockResolvedValueOnce({ rows: [coupon], rowCount: 1 }) // coupon lookup
-      .mockResolvedValueOnce({ rows: [{ cnt: 0 }], rowCount: 1 }) // coupon usage check
-      .mockResolvedValueOnce({ rows: [], rowCount: 1 }) // BEGIN
+      .mockResolvedValueOnce({ rows: [coupon], rowCount: 1 }) // coupon usage reservation
+      .mockResolvedValueOnce({ rows: [{ cnt: 0 }], rowCount: 1 }) // per-user coupon check
+      .mockResolvedValueOnce({ rows: [{ used_count: 1 }], rowCount: 1 }) // reserve per-user coupon use
+      .mockResolvedValueOnce({ rows: [{ id: coupon.id }], rowCount: 1 }) // reserve coupon use
+      .mockResolvedValueOnce({ rows: [{ id: 1 }], rowCount: 1 }) // coupon use insert
+      .mockResolvedValueOnce({ rows: [{ id: 10, quantity: 10 }, { id: 11, quantity: 5 }], rowCount: 2 }) // locked products
       .mockResolvedValueOnce({ rows: [], rowCount: 1 }) // stock decrement item 1
       .mockResolvedValueOnce({ rows: [], rowCount: 1 }) // stock decrement item 2
       .mockResolvedValueOnce({ rows: [{ id: 101 }], rowCount: 1 }) // INSERT order item 1
       .mockResolvedValueOnce({ rows: [{ id: 102 }], rowCount: 1 }) // INSERT order item 2
-      .mockResolvedValueOnce({ rows: [], rowCount: 1 }) // COMMIT
       .mockResolvedValueOnce({ rows: [], rowCount: 1 }) // UPDATE order 1 paid
-      .mockResolvedValueOnce({ rows: [], rowCount: 1 }) // UPDATE order 2 paid
-      .mockResolvedValueOnce({ rows: [], rowCount: 1 }) // UPDATE coupon used_count
-      .mockResolvedValueOnce({ rows: [], rowCount: 1 }) // INSERT coupon_uses
-      .mockResolvedValueOnce({ rows: [], rowCount: 1 }) // idempotency cache (none)
-      .mockResolvedValueOnce({ rows: [], rowCount: 1 }); // idempotency cache (none)
+      .mockResolvedValueOnce({ rows: [], rowCount: 1 }); // UPDATE order 2 paid
 
     const res = await request(app)
       .post('/api/orders')
+      .set('X-Idempotency-Key', VALID_UUID)
       .set('Authorization', `Bearer ${buyerToken}`)
       .set('Cookie', cookieStr)
       .set('X-CSRF-Token', csrf)
@@ -279,12 +314,11 @@ describe('POST /api/orders with bundle', () => {
       .mockResolvedValueOnce({ rows: [bundle], rowCount: 1 }) // bundle lookup
       .mockResolvedValueOnce({ rows: bundleItems, rowCount: 2 }) // bundle items
       .mockResolvedValueOnce({ rows: [buyer], rowCount: 1 }) // buyer lookup
-      .mockResolvedValueOnce({ rows: [], rowCount: 1 }) // BEGIN
+      .mockResolvedValueOnce({ rows: [{ id: 10, quantity: 10 }, { id: 11, quantity: 5 }], rowCount: 2 }) // locked products
       .mockResolvedValueOnce({ rows: [], rowCount: 1 }) // stock decrement item 1
       .mockResolvedValueOnce({ rows: [], rowCount: 1 }) // stock decrement item 2
       .mockResolvedValueOnce({ rows: [{ id: 101 }], rowCount: 1 }) // INSERT order item 1
       .mockResolvedValueOnce({ rows: [{ id: 102 }], rowCount: 1 }) // INSERT order item 2
-      .mockResolvedValueOnce({ rows: [], rowCount: 1 }) // COMMIT
       .mockResolvedValueOnce({ rows: [], rowCount: 1 }) // BEGIN (rollback)
       .mockResolvedValueOnce({ rows: [], rowCount: 1 }) // UPDATE order 1 failed
       .mockResolvedValueOnce({ rows: [], rowCount: 1 }) // UPDATE order 2 failed
@@ -296,6 +330,7 @@ describe('POST /api/orders with bundle', () => {
 
     const res = await request(app)
       .post('/api/orders')
+      .set('X-Idempotency-Key', VALID_UUID)
       .set('Authorization', `Bearer ${buyerToken}`)
       .set('Cookie', cookieStr)
       .set('X-CSRF-Token', csrf)
@@ -316,7 +351,8 @@ describe('POST /api/orders', () => {
     mockQuery
       .mockResolvedValueOnce({ rows: [product], rowCount: 1 }) // product lookup
       .mockResolvedValueOnce({ rows: [buyer], rowCount: 1 }) // buyer lookup
-      .mockResolvedValueOnce({ rows: [], rowCount: 1 }) // stock decrement
+      .mockResolvedValueOnce({ rows: [{ cnt: '0' }], rowCount: 1 }) // no paid sibling products
+      .mockResolvedValueOnce({ rows: [{ quantity: 8 }], rowCount: 1 }) // stock decrement
       .mockResolvedValueOnce({ rows: [{ id: 99 }], rowCount: 1 }) // INSERT order
       .mockResolvedValueOnce({ rows: [], rowCount: 1 }) // UPDATE order paid
       .mockResolvedValueOnce({ rows: [{ id: 1 }], rowCount: 1 }) // farmer lookup
@@ -327,12 +363,13 @@ describe('POST /api/orders', () => {
 
     const res = await request(app)
       .post('/api/orders')
+      .set('X-Idempotency-Key', VALID_UUID)
       .set('Authorization', `Bearer ${buyerToken}`)
       .set('Cookie', cookieStr)
       .set('X-CSRF-Token', csrf)
       .send({ product_id: 10, quantity: 2 });
 
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(201);
     expect(res.body.status).toBe('paid');
   });
 
@@ -341,6 +378,7 @@ describe('POST /api/orders', () => {
     const { token: csrf, cookieStr } = await getCsrf();
     const res = await request(app)
       .post('/api/orders')
+      .set('X-Idempotency-Key', VALID_UUID)
       .set('Authorization', `Bearer ${farmerToken}`)
       .set('Cookie', cookieStr)
       .set('X-CSRF-Token', csrf)
@@ -350,23 +388,12 @@ describe('POST /api/orders', () => {
 
   it('returns 404 for non-existent product', async () => {
     const { token: csrf, cookieStr } = await getCsrf();
-    stellar.getBalance.mockResolvedValueOnce(9999);
-    mockQuery
-      .mockResolvedValueOnce({ rows: [buyer], rowCount: 1 }) // buyer lookup (idempotency check first)
-      .mockResolvedValueOnce({ rows: [], rowCount: 0 }); // product not found
-
-    // Actually the route checks idempotency key first (no key sent), then product
-    mockQuery.mockReset();
-    mockQuery
-      .mockResolvedValueOnce({ rows: [], rowCount: 0 }) // product not found
-      .mockResolvedValueOnce({ rows: [buyer], rowCount: 1 });
-
-    // Reset and set up correctly: route order is: idempotency(skip), address(skip), product, buyer
     mockQuery.mockReset();
     mockQuery.mockResolvedValueOnce({ rows: [], rowCount: 0 }); // product not found
 
     const res = await request(app)
       .post('/api/orders')
+      .set('X-Idempotency-Key', VALID_UUID)
       .set('Authorization', `Bearer ${buyerToken}`)
       .set('Cookie', cookieStr)
       .set('X-CSRF-Token', csrf)
@@ -379,10 +406,12 @@ describe('POST /api/orders', () => {
     stellar.getBalance.mockResolvedValueOnce(0);
     mockQuery
       .mockResolvedValueOnce({ rows: [product], rowCount: 1 })
-      .mockResolvedValueOnce({ rows: [buyer], rowCount: 1 });
+      .mockResolvedValueOnce({ rows: [buyer], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [{ cnt: '0' }], rowCount: 1 }); // no paid sibling products
 
     const res = await request(app)
       .post('/api/orders')
+      .set('X-Idempotency-Key', VALID_UUID)
       .set('Authorization', `Bearer ${buyerToken}`)
       .set('Cookie', cookieStr)
       .set('X-CSRF-Token', csrf)
@@ -390,21 +419,20 @@ describe('POST /api/orders', () => {
     expect(res.status).toBe(402);
   });
 
-  it('returns 400 when stock is insufficient', async () => {
+  it('returns 409 when stock is insufficient', async () => {
     const { token: csrf, cookieStr } = await getCsrf();
-    stellar.getBalance.mockResolvedValueOnce(99999);
     mockQuery
-      .mockResolvedValueOnce({ rows: [product], rowCount: 1 })
-      .mockResolvedValueOnce({ rows: [buyer], rowCount: 1 })
-      .mockResolvedValueOnce({ rows: [], rowCount: 0 }); // stock decrement returns 0 changes
+      .mockResolvedValueOnce({ rows: [{ ...product, quantity: 10 }], rowCount: 1 });
 
     const res = await request(app)
       .post('/api/orders')
+      .set('X-Idempotency-Key', VALID_UUID)
       .set('Authorization', `Bearer ${buyerToken}`)
       .set('Cookie', cookieStr)
       .set('X-CSRF-Token', csrf)
       .send({ product_id: 10, quantity: 999 });
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe('out_of_stock');
   });
 
   it('marks order failed when payment throws', async () => {
@@ -414,13 +442,15 @@ describe('POST /api/orders', () => {
     mockQuery
       .mockResolvedValueOnce({ rows: [product], rowCount: 1 })
       .mockResolvedValueOnce({ rows: [buyer], rowCount: 1 })
-      .mockResolvedValueOnce({ rows: [], rowCount: 1 }) // stock decrement
+      .mockResolvedValueOnce({ rows: [{ cnt: '0' }], rowCount: 1 }) // no paid sibling products
+      .mockResolvedValueOnce({ rows: [{ quantity: 9 }], rowCount: 1 }) // stock decrement
       .mockResolvedValueOnce({ rows: [{ id: 99 }], rowCount: 1 }) // INSERT order
       .mockResolvedValueOnce({ rows: [], rowCount: 1 }) // UPDATE failed
       .mockResolvedValueOnce({ rows: [], rowCount: 1 }); // restore stock
 
     const res = await request(app)
       .post('/api/orders')
+      .set('X-Idempotency-Key', VALID_UUID)
       .set('Authorization', `Bearer ${buyerToken}`)
       .set('Cookie', cookieStr)
       .set('X-CSRF-Token', csrf)
@@ -442,14 +472,15 @@ describe('POST /api/orders', () => {
 
     const res = await request(app)
       .post('/api/orders')
+      .set('X-Idempotency-Key', VALID_UUID)
       .set('Authorization', `Bearer ${buyerToken}`)
       .set('Cookie', cookieStr)
       .set('X-CSRF-Token', csrf)
       .send({ product_id: 10, quantity: 1, custom_price: 3.0 });
 
     expect(res.status).toBe(422);
-    expect(res.body.code).toBe('validation_error');
-    expect(res.body.message).toContain('Minimum price is 5');
+    expect(res.body.code).toBe('below_min_price');
+    expect(res.body.message).toContain('below the minimum of 5');
   });
 
   it('accepts PWYW order when custom_price meets min_price', async () => {
@@ -464,7 +495,8 @@ describe('POST /api/orders', () => {
     mockQuery
       .mockResolvedValueOnce({ rows: [pwywProduct], rowCount: 1 })
       .mockResolvedValueOnce({ rows: [buyer], rowCount: 1 })
-      .mockResolvedValueOnce({ rows: [], rowCount: 1 }) // stock decrement
+      .mockResolvedValueOnce({ rows: [{ cnt: '0' }], rowCount: 1 }) // no paid sibling products
+      .mockResolvedValueOnce({ rows: [{ quantity: 9 }], rowCount: 1 }) // stock decrement
       .mockResolvedValueOnce({ rows: [{ id: 99 }], rowCount: 1 }) // INSERT order
       .mockResolvedValueOnce({ rows: [], rowCount: 1 }) // UPDATE order paid
       .mockResolvedValueOnce({ rows: [{ id: 1 }], rowCount: 1 }) // farmer lookup
@@ -475,12 +507,13 @@ describe('POST /api/orders', () => {
 
     const res = await request(app)
       .post('/api/orders')
+      .set('X-Idempotency-Key', VALID_UUID)
       .set('Authorization', `Bearer ${buyerToken}`)
       .set('Cookie', cookieStr)
       .set('X-CSRF-Token', csrf)
       .send({ product_id: 10, quantity: 1, custom_price: 5.0 });
 
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(201);
     expect(res.body.status).toBe('paid');
   });
 
@@ -498,6 +531,7 @@ describe('POST /api/orders', () => {
 
     const res = await request(app)
       .post('/api/orders')
+      .set('X-Idempotency-Key', VALID_UUID)
       .set('Authorization', `Bearer ${buyerToken}`)
       .set('Cookie', cookieStr)
       .set('X-CSRF-Token', csrf)
@@ -523,6 +557,7 @@ describe('POST /api/orders', () => {
 
     const res = await request(app)
       .post('/api/orders')
+      .set('X-Idempotency-Key', VALID_UUID)
       .set('Authorization', `Bearer ${buyerToken}`)
       .set('Cookie', cookieStr)
       .set('X-CSRF-Token', csrf)
@@ -546,7 +581,8 @@ describe('POST /api/orders', () => {
     mockQuery
       .mockResolvedValueOnce({ rows: [activeFlashSaleProduct], rowCount: 1 })
       .mockResolvedValueOnce({ rows: [buyer], rowCount: 1 })
-      .mockResolvedValueOnce({ rows: [], rowCount: 1 }) // stock decrement
+      .mockResolvedValueOnce({ rows: [{ cnt: '0' }], rowCount: 1 }) // no paid sibling products
+      .mockResolvedValueOnce({ rows: [{ quantity: 9 }], rowCount: 1 }) // stock decrement
       .mockResolvedValueOnce({ rows: [{ id: 99 }], rowCount: 1 }) // INSERT order
       .mockResolvedValueOnce({ rows: [], rowCount: 1 }) // UPDATE order paid
       .mockResolvedValueOnce({ rows: [{ id: 1 }], rowCount: 1 }) // farmer lookup
@@ -557,12 +593,13 @@ describe('POST /api/orders', () => {
 
     const res = await request(app)
       .post('/api/orders')
+      .set('X-Idempotency-Key', VALID_UUID)
       .set('Authorization', `Bearer ${buyerToken}`)
       .set('Cookie', cookieStr)
       .set('X-CSRF-Token', csrf)
       .send({ product_id: 10, quantity: 1 });
 
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(201);
     expect(res.body.status).toBe('paid');
   });
 
@@ -570,6 +607,7 @@ describe('POST /api/orders', () => {
     const { token: csrf, cookieStr } = await getCsrf();
     const res = await request(app)
       .post('/api/orders')
+      .set('X-Idempotency-Key', VALID_UUID)
       .set('Authorization', `Bearer ${buyerToken}`)
       .set('Cookie', cookieStr)
       .set('X-CSRF-Token', csrf)
@@ -583,6 +621,7 @@ describe('POST /api/orders', () => {
     const { token: csrf, cookieStr } = await getCsrf();
     const res = await request(app)
       .post('/api/orders')
+      .set('X-Idempotency-Key', VALID_UUID)
       .set('Authorization', `Bearer ${buyerToken}`)
       .set('Cookie', cookieStr)
       .set('X-CSRF-Token', csrf)
@@ -646,11 +685,14 @@ describe('SEP-0007 payment links', () => {
     mockQuery
       .mockResolvedValueOnce({ rows: [product], rowCount: 1 }) // product lookup
       .mockResolvedValueOnce({ rows: [buyer], rowCount: 1 }) // buyer lookup
-      .mockResolvedValueOnce({ rowCount: 1 }) // stock decrement
-      .mockResolvedValueOnce({ rows: [{ id: 99 }], rowCount: 1 }); // insert order
+      .mockResolvedValueOnce({ rows: [{ cnt: '0' }], rowCount: 1 }) // no paid sibling products
+      .mockResolvedValueOnce({ rows: [{ quantity: 8 }], rowCount: 1 }) // stock decrement
+      .mockResolvedValueOnce({ rows: [{ id: 99 }], rowCount: 1 }) // insert order
+      .mockResolvedValueOnce({ rows: [], rowCount: 1 }); // save SEP-0007 memo
 
     const res = await request(app)
       .post('/api/orders')
+      .set('X-Idempotency-Key', VALID_UUID)
       .set('Authorization', `Bearer ${buyerToken}`)
       .send({ product_id: 10, quantity: 2, payment_method: 'sep7' });
 

@@ -21,7 +21,7 @@ const buyer = {
   name: 'Buyer Bob',
   email: 'buyer@test.com',
   stellar_public_key: 'GPUB_BUYER',
-  stellar_secret_key: 'SSECRET_BUYER',
+  stellar_secret_key: `S${'A'.repeat(55)}`,
   referred_by: null,
   referral_bonus_sent: 0,
 };
@@ -88,7 +88,8 @@ describe('Full User Flow: register → login → add product → create order �
     mockQuery
       .mockResolvedValueOnce({ rows: [product], rowCount: 1 })
       .mockResolvedValueOnce({ rows: [buyer], rowCount: 1 })
-      .mockResolvedValueOnce({ rows: [], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [{ cnt: '0' }], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [{ quantity: 8 }], rowCount: 1 })
       .mockResolvedValueOnce({ rows: [{ id: 99 }], rowCount: 1 })
       .mockResolvedValueOnce({ rows: [], rowCount: 1 })
       .mockResolvedValueOnce({ rows: [farmer], rowCount: 1 })
@@ -101,8 +102,9 @@ describe('Full User Flow: register → login → add product → create order �
       .set('Authorization', `Bearer ${buyerToken}`)
       .set('Cookie', cookie3)
       .set('X-CSRF-Token', csrf3)
+      .set('X-Idempotency-Key', '5d20c57a-ec08-4def-80e3-654f52e93a01')
       .send({ product_id: 1, quantity: 2 });
-    expect(orderRes.status).toBe(200);
+    expect(orderRes.status).toBe(201);
     expect(orderRes.body.status).toBe('paid');
     expect(orderRes.body.txHash).toBe('TXHASH123');
   });
@@ -117,15 +119,17 @@ describe('Full User Flow: register → login → add product → create order �
     mockQuery
       .mockResolvedValueOnce({ rows: [product], rowCount: 1 })
       .mockResolvedValueOnce({ rows: [buyer], rowCount: 1 })
-      .mockResolvedValueOnce({ rows: [], rowCount: 0 }); // stock decrement → 0 changes
+      .mockResolvedValueOnce({ rows: [{ cnt: '0' }], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [], rowCount: 0 }); // stock reservation lost a concurrent race
 
     const orderRes = await request(app)
       .post('/api/orders')
       .set('Authorization', `Bearer ${buyerToken}`)
       .set('Cookie', cookieStr)
       .set('X-CSRF-Token', csrf)
+      .set('X-Idempotency-Key', '327c6f6a-29aa-4bc7-8760-974696b65d99')
       .send({ product_id: 1, quantity: 2 });
-    expect(orderRes.status).toBe(400);
+    expect(orderRes.status).toBe(409);
   });
 
   it('fails order on Stellar payment error, restores stock', async () => {
@@ -139,9 +143,9 @@ describe('Full User Flow: register → login → add product → create order �
     mockQuery
       .mockResolvedValueOnce({ rows: [product], rowCount: 1 })
       .mockResolvedValueOnce({ rows: [buyer], rowCount: 1 })
-      .mockResolvedValueOnce({ rows: [], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [{ cnt: '0' }], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [{ quantity: 9 }], rowCount: 1 })
       .mockResolvedValueOnce({ rows: [{ id: 55 }], rowCount: 1 })
-      .mockResolvedValueOnce({ rows: [], rowCount: 1 })
       .mockResolvedValueOnce({ rows: [], rowCount: 1 });
 
     const orderRes = await request(app)
@@ -149,6 +153,7 @@ describe('Full User Flow: register → login → add product → create order �
       .set('Authorization', `Bearer ${buyerToken}`)
       .set('Cookie', cookieStr)
       .set('X-CSRF-Token', csrf)
+      .set('X-Idempotency-Key', 'a2e8ee5d-4ea4-4243-9888-00a638b7f908')
       .send({ product_id: 1, quantity: 1 });
     expect(orderRes.status).toBe(402);
   });

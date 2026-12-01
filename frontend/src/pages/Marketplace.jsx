@@ -357,21 +357,6 @@ function GradeBadge({ grade }) {
 // color/bg pairs verified: #b42318/#fee2e2 → 5.38:1, #7a3d00/#ffe0b2 → 6.64:1,
 // #155724/#d4edda → 7.48:1
 // Note: #c0392b/#fee2e2 = 4.45:1 (fails WCAG AA) — use #b42318 instead.
-function getFreshnessBadge(bestBefore) {
-  if (!bestBefore) return null;
-  const today = new Date();
-  const expiry = new Date(bestBefore);
-  const diffTime = expiry - today;
-  const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-  if (diffDays < 0) return null; // expired, but shouldn't be shown
-  // #b42318 on #fee2e2 → 5.38:1 PASS (replaces #c0392b → 4.45:1 FAIL)
-  if (diffDays === 0) return { text: 'Expires today',   color: '#b42318', background: '#fee2e2' };
-  if (diffDays === 1) return { text: 'Expires tomorrow', color: '#7a3d00', background: '#ffe0b2' };
-  if (diffDays <= 3) return { text: `${diffDays} days left`, color: '#7a3d00', background: '#ffe0b2' };
-  if (diffDays <= 7) return { text: `${diffDays} days left`, color: '#155724', background: '#d4edda' };
-  return { text: 'Fresh', color: '#155724', background: '#d4edda' };
-}
-
 const SCROLL_SAVE_THROTTLE_MS = 250;
 
 // Stable key for the filters that affect the fetched product list.
@@ -390,7 +375,6 @@ export default function Marketplace() {
   const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(true);
   const [totalPages, setTotalPages] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
@@ -471,7 +455,7 @@ export default function Marketplace() {
     if (f.excludeAllergens && f.excludeAllergens.length > 0) {
       data = data.filter(p => {
         let allergens = [];
-        try { allergens = p.allergens ? JSON.parse(p.allergens) : []; } catch {}
+        try { allergens = p.allergens ? JSON.parse(p.allergens) : []; } catch { /* Treat malformed allergen data as empty. */ }
         return !f.excludeAllergens.some(a => allergens.includes(a));
       });
     }
@@ -514,7 +498,7 @@ export default function Marketplace() {
       if (err?.name !== 'AbortError') setProducts([]);
     }
     if (!controller.signal?.aborted) setLoading(false);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, []);
 
   // Load next page (append)
   const loadMore = useCallback(async () => {
@@ -532,7 +516,7 @@ export default function Marketplace() {
       persistSnapshot(filtersRef.current);
     } catch { /* ignore */ }
     setLoadingMore(false);
-  }, [loadingMore]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [loadingMore]);
 
   // Restore a snapshot by refetching pages startPage..page so prices, stock
   // and flash-sale state are always fresh, then restore the scroll position.
@@ -582,6 +566,8 @@ export default function Marketplace() {
       return;
     }
     load(EMPTY_FILTERS);
+    // This is the one-time page initialization; these helpers use stable refs
+    // and state setters, and rerunning on each render would duplicate requests.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -659,10 +645,10 @@ export default function Marketplace() {
     if (key === lastLoadedKeyRef.current) return;
     clearSnapshot();
     load(f);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     debouncedSearch,
     debouncedSeller,
+    filters,
     filters.category,
     filters.minPrice,
     filters.maxPrice,
@@ -673,6 +659,7 @@ export default function Marketplace() {
     filters.lat,
     filters.lng,
     debouncedRadius,
+    load,
   ]);
 
   useEffect(() => {
@@ -1547,7 +1534,7 @@ export default function Marketplace() {
           </div>
         </div>
       )}
-    </div>
       <RecentlyCompared />
+    </div>
   );
 }

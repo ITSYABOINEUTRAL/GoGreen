@@ -100,6 +100,8 @@ describe('#1406 Marketplace back-navigation restore', () => {
     sessionStorage.clear();
     vi.clearAllMocks();
     window.scrollTo = vi.fn();
+    api.getBundles.mockResolvedValue({ data: [] });
+    api.getAuctions.mockResolvedValue({ data: [] });
   });
   afterEach(() => vi.restoreAllMocks());
 

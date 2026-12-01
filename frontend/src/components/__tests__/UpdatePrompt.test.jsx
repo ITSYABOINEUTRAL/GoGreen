@@ -4,7 +4,6 @@ import { render, screen, fireEvent, act } from '@testing-library/react';
 import UpdatePrompt, { requestSkipWaiting } from '../UpdatePrompt';
 
 describe('UpdatePrompt', () => {
-  const originalLocation = window.location;
   let serviceWorker;
   let reloadSpy;
   let registrationMock;
@@ -22,15 +21,10 @@ describe('UpdatePrompt', () => {
     Object.defineProperty(navigator, 'serviceWorker', { value: serviceWorker, configurable: true });
 
     reloadSpy = vi.fn();
-    Object.defineProperty(window, 'location', {
-      configurable: true,
-      value: { ...originalLocation, reload: reloadSpy },
-    });
   });
 
   afterEach(() => {
     delete navigator.serviceWorker;
-    Object.defineProperty(window, 'location', { configurable: true, value: originalLocation });
     vi.restoreAllMocks();
   });
 
@@ -40,7 +34,7 @@ describe('UpdatePrompt', () => {
     });
 
   it('shows the banner when an SW_UPDATED message arrives', () => {
-    render(<UpdatePrompt />);
+    render(<UpdatePrompt reload={reloadSpy} />);
     expect(screen.queryByRole('alert')).toBeNull();
 
     dispatchMessage({ type: 'SW_UPDATED' });
@@ -49,7 +43,7 @@ describe('UpdatePrompt', () => {
   });
 
   it('ignores messages with a different type', () => {
-    render(<UpdatePrompt />);
+    render(<UpdatePrompt reload={reloadSpy} />);
 
     dispatchMessage({ type: 'SOMETHING_ELSE' });
 
@@ -57,14 +51,14 @@ describe('UpdatePrompt', () => {
   });
 
   it('marks the banner as a polite live region', () => {
-    render(<UpdatePrompt />);
+    render(<UpdatePrompt reload={reloadSpy} />);
     dispatchMessage({ type: 'SW_UPDATED' });
 
     expect(screen.getByRole('alert')).toHaveAttribute('aria-live', 'polite');
   });
 
   it('hides the banner on Dismiss without reloading the page', () => {
-    render(<UpdatePrompt />);
+    render(<UpdatePrompt reload={reloadSpy} />);
     dispatchMessage({ type: 'SW_UPDATED' });
 
     fireEvent.click(screen.getByRole('button', { name: /dismiss update notification/i }));
@@ -74,7 +68,7 @@ describe('UpdatePrompt', () => {
   });
 
   it('reloads the page on Refresh', () => {
-    render(<UpdatePrompt />);
+    render(<UpdatePrompt reload={reloadSpy} />);
     dispatchMessage({ type: 'SW_UPDATED' });
 
     fireEvent.click(screen.getByRole('button', { name: /refresh to apply the update/i }));
@@ -86,7 +80,7 @@ describe('UpdatePrompt', () => {
     const addSpy = vi.spyOn(serviceWorker, 'addEventListener');
     const removeSpy = vi.spyOn(serviceWorker, 'removeEventListener');
 
-    const { unmount } = render(<UpdatePrompt />);
+    const { unmount } = render(<UpdatePrompt reload={reloadSpy} />);
     unmount();
 
     // Every addEventListener call should have a matching removeEventListener.
@@ -100,7 +94,7 @@ describe('UpdatePrompt', () => {
   it('removes the controllerchange listener on unmount', async () => {
     const controllerChangeSpy = vi.spyOn(serviceWorker, 'removeEventListener');
 
-    const { unmount } = render(<UpdatePrompt />);
+    const { unmount } = render(<UpdatePrompt reload={reloadSpy} />);
     // Let the ready promise settle.
     await act(async () => {});
     unmount();
@@ -109,7 +103,7 @@ describe('UpdatePrompt', () => {
   });
 
   it('removes the updatefound listener on unmount', async () => {
-    const { unmount } = render(<UpdatePrompt />);
+    const { unmount } = render(<UpdatePrompt reload={reloadSpy} />);
     await act(async () => {});
     unmount();
 

@@ -57,14 +57,16 @@ function setupSqliteMocks(productIds = [], { upsertThrows = false } = {}) {
       : jest.fn().mockReturnValue({ changes: 1 }),
   };
 
-  db.prepare.mockImplementation((sql) => {
-    if (sql.includes('DISTINCT product_id')) return distinctStmt;
-    if (sql.includes('INSERT OR REPLACE')) return upsertStmt;
-    return { run: jest.fn(), get: jest.fn(), all: jest.fn().mockReturnValue([]) };
+  db.query.mockImplementation(async (sql, params = []) => {
+    if (sql.includes('DISTINCT product_id')) {
+      return { rows: distinctStmt.all(params[0]) };
+    }
+    if (sql.includes('INSERT OR REPLACE')) {
+      upsertStmt.run(...params);
+      return { rows: [], rowCount: 1 };
+    }
+    return { rows: [], rowCount: 0 };
   });
-
-  // transaction executes the callback immediately
-  db.transaction.mockImplementation((fn) => (...args) => fn(...args));
 
   return { distinctStmt, upsertStmt };
 }
@@ -244,8 +246,8 @@ describe('aggregateProductViews — large-volume batching', () => {
 
     expect(result).toEqual({ date: '2026-05-27', processed: 1200, skipped: 0 });
     expect(upsertStmt.run).toHaveBeenCalledTimes(1200);
-    // transaction should have been called 3 times (once per batch)
-    expect(db.transaction).toHaveBeenCalledTimes(3);
+    // SQLite performs one upsert query per product after the DISTINCT query.
+    expect(db.query.mock.calls.filter(([sql]) => sql.includes('INSERT OR REPLACE'))).toHaveLength(1200);
   });
 
   it('splits 600 products into 2 PG batches', async () => {
@@ -268,25 +270,14 @@ describe('aggregateProductViews — partial batch failure', () => {
     const ids = Array.from({ length: 600 }, (_, i) => i + 1);
     db.isPostgres = false;
 
-    const distinctStmt = { all: jest.fn().mockReturnValue(ids.map((id) => ({ product_id: id }))) };
-    let callCount = 0;
-    const upsertStmt = {
-      run: jest.fn().mockReturnValue({ changes: 1 }),
-    };
-
-    db.prepare.mockImplementation((sql) => {
-      if (sql.includes('DISTINCT product_id')) return distinctStmt;
-      if (sql.includes('INSERT OR REPLACE')) return upsertStmt;
-      return { run: jest.fn(), all: jest.fn().mockReturnValue([]) };
-    });
-
-    // First transaction call succeeds, second throws
-    db.transaction.mockImplementation((fn) => {
-      callCount++;
-      if (callCount === 2) {
-        return () => { throw new Error('Disk full'); };
+    db.query.mockImplementation(async (sql, params = []) => {
+      if (sql.includes('DISTINCT product_id')) {
+        return { rows: ids.map((id) => ({ product_id: id })) };
       }
-      return (...args) => fn(...args);
+      if (sql.includes('INSERT OR REPLACE') && params[2] === 501) {
+        throw new Error('Disk full');
+      }
+      return { rows: [], rowCount: 1 };
     });
 
     const result = await aggregateProductViews('2026-05-27');

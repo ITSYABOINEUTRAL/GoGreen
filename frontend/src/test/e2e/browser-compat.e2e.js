@@ -12,28 +12,9 @@
  */
 
 import { test, expect } from '@playwright/test';
+import { fitsWithinViewport } from './browserCompatHelpers.js';
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
-
-/**
- * Default tolerance (in CSS pixels) allowed when comparing a layout edge
- * against the viewport width. Sub-pixel rounding and scrollbar gutters can
- * push a correctly laid-out element a hair past the viewport, so a small
- * slack is intentional.
- */
-export const VIEWPORT_OVERFLOW_TOLERANCE = 2;
-
-/**
- * Returns true when `edge` (e.g. a bounding box's right edge, or the
- * document's scrollWidth) fits within `viewportWidth`, allowing up to
- * `tolerance` pixels of overflow.
- *
- * Kept free of any Playwright imports so it can be unit-tested without a
- * browser.
- */
-export function fitsWithinViewport(edge, viewportWidth, tolerance = VIEWPORT_OVERFLOW_TOLERANCE) {
-  return edge <= viewportWidth + tolerance;
-}
 
 /** Navigate to a page and wait for the network to settle. */
 async function goto(page, path) {

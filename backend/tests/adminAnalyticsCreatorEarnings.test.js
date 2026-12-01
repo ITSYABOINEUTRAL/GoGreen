@@ -38,7 +38,6 @@ describe('GET /api/admin/analytics/creator-earnings', () => {
 
   test('200 — admin request returns the expected aggregate shape', async () => {
     mockQuery
-      .mockResolvedValueOnce(ACTIVE_USER_ROW) // auth active-check
       .mockResolvedValueOnce({
         rows: [{ total_credited: 100, total_claimed: 60, total_platform_fee: 5 }],
         rowCount: 1,

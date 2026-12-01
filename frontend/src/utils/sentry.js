@@ -1,3 +1,5 @@
+import { loadSentry } from './sentryLoader';
+
 let Sentry = null;
 
 export async function initSentry() {
@@ -5,7 +7,7 @@ export async function initSentry() {
   if (!dsn) return;
 
   try {
-    Sentry = await import('@sentry/react');
+    Sentry = await loadSentry();
     Sentry.init({
       dsn,
       environment: import.meta.env.MODE,

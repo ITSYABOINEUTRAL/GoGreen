@@ -163,7 +163,7 @@ describe('AddressBook — address limit indicator and error handling', () => {
       target: { value: 'Lagos' },
     });
     fireEvent.change(screen.getByLabelText(/country/i), {
-      target: { value: 'Nigeria' },
+      target: { value: 'NG' },
     });
 
     // Use exact name to distinguish from the "+ Add Address" header button
@@ -201,7 +201,7 @@ describe('AddressBook — address limit indicator and error handling', () => {
       target: { value: 'Lagos' },
     });
     fireEvent.change(screen.getByLabelText(/country/i), {
-      target: { value: 'Nigeria' },
+      target: { value: 'NG' },
     });
 
     // Use exact name to distinguish from the "+ Add Address" header button

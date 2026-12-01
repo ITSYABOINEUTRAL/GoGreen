@@ -157,9 +157,14 @@ export default function AdminUsersPanel({
                       Unban
                     </button>
                   ) : (
-                    <button style={s.deactivate} onClick={() => onBan?.(u.id, u.name)}>
-                      Ban
-                    </button>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      <button style={s.deactivate} onClick={() => onDeactivate?.(u.id, u.name)}>
+                        Deactivate
+                      </button>
+                      <button style={s.deactivate} onClick={() => onBan?.(u.id, u.name)}>
+                        Ban
+                      </button>
+                    </div>
                   )
                 )}
               </td>

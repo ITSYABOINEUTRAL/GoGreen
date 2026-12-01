@@ -1,5 +1,6 @@
 import { act } from '@testing-library/react';
 import { configureAxe } from 'jest-axe';
+import { expect } from 'vitest';
 
 /**
  * Shared axe instance for page-level accessibility tests (#1397).
@@ -8,11 +9,11 @@ import { configureAxe } from 'jest-axe';
  * `color-contrast` is disabled because jsdom cannot compute rendered colours;
  * contrast is covered by the Playwright + @axe-core/playwright e2e suite.
  */
-export const axe = configureAxe({
-  rules: {
-    'color-contrast': { enabled: false },
-  },
+export const A11Y_RULES = Object.freeze({
+  'color-contrast': { enabled: false },
 });
+
+export const axe = configureAxe({ rules: A11Y_RULES });
 
 /** Let pending effects / mocked API promises settle before scanning. */
 export async function flushAsync() {

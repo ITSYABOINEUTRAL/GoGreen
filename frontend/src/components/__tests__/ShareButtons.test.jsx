@@ -3,7 +3,7 @@ import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import ShareButtons from '../ShareButtons';
 
-const api = { trackShareEvent: vi.fn() };
+const { api } = vi.hoisted(() => ({ api: { trackShareEvent: vi.fn() } }));
 vi.mock('../../api/client', () => ({ api }));
 
 const defaultProps = {
@@ -17,7 +17,6 @@ function setup(props = {}) {
 }
 
 beforeEach(() => {
-  vi.useFakeTimers();
   api.trackShareEvent.mockResolvedValue({});
   Object.defineProperty(navigator, 'share', { value: undefined, configurable: true, writable: true });
   Object.defineProperty(navigator, 'clipboard', {
@@ -55,29 +54,46 @@ describe('ShareButtons – copy link', () => {
   });
 
   it('clears the toast after 2s via fake timers', async () => {
+    vi.useFakeTimers();
     setup();
-    fireEvent.click(screen.getByText('Copy link'));
-    await waitFor(() => expect(screen.getByText('Copied!')).toBeInTheDocument());
+    await act(async () => {
+      fireEvent.click(screen.getByText('Copy link'));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(screen.getByText('Copied!')).toBeInTheDocument();
     act(() => vi.advanceTimersByTime(2001));
-    await waitFor(() => expect(screen.queryByText('Copied!')).toBeNull());
+    expect(screen.queryByText('Copied!')).toBeNull();
   });
 
   it('cancels the previous timer when showToast is called twice quickly', async () => {
+    vi.useFakeTimers();
     setup();
-    fireEvent.click(screen.getByText('Copy link'));
-    await waitFor(() => expect(screen.getByText('Copied!')).toBeInTheDocument());
-    fireEvent.click(screen.getByText('Copy link'));
-    await waitFor(() => expect(screen.getByText('Copied!')).toBeInTheDocument());
+    await act(async () => {
+      fireEvent.click(screen.getByText('Copy link'));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByText('Copy link'));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
     act(() => vi.advanceTimersByTime(1500));
     expect(screen.getByText('Copied!')).toBeInTheDocument();
     act(() => vi.advanceTimersByTime(600));
-    await waitFor(() => expect(screen.queryByText('Copied!')).toBeNull());
+    expect(screen.queryByText('Copied!')).toBeNull();
   });
 
   it('clears the timer on unmount without throwing', async () => {
+    vi.useFakeTimers();
     const { unmount } = setup();
-    fireEvent.click(screen.getByText('Copy link'));
-    await waitFor(() => expect(screen.getByText('Copied!')).toBeInTheDocument());
+    await act(async () => {
+      fireEvent.click(screen.getByText('Copy link'));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(screen.getByText('Copied!')).toBeInTheDocument();
     unmount();
     act(() => vi.advanceTimersByTime(2001));
   });

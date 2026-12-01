@@ -1,4 +1,4 @@
-const router = require('express').Router();
+const router = require('express').Router({ mergeParams: true });
 const db = require('../db/schema');
 const auth = require('../middleware/auth');
 const { burnRewardTokens } = require('../utils/stellar');
@@ -11,7 +11,8 @@ router.post('/', auth, async (req, res, next) => {
     if (req.user.role !== 'buyer')
       return res.status(403).json({ error: 'Only buyers can request returns' });
 
-    const { order_id, reason } = req.body;
+    const order_id = req.params.orderId || req.body.order_id;
+    const { reason } = req.body;
     if (!order_id || !reason)
       return res.status(400).json({ error: 'order_id and reason required' });
 
@@ -20,7 +21,7 @@ router.post('/', auth, async (req, res, next) => {
       [order_id, req.user.id]
     );
     const order = orderRows[0];
-    if (!order) return res.status(404).json({ error: 'Order not found' });
+    if (!order) return res.status(404).json({ error: 'Order not found', code: 'not_found' });
     if (order.status !== 'paid')
       return res.status(400).json({ error: 'Only paid orders can be returned' });
 
@@ -66,6 +67,26 @@ router.get('/', auth, async (req, res, next) => {
 // PATCH /api/returns/:id/approve - admin approves a return (triggers burn of buyer's reward tokens)
 router.patch('/:id/approve', auth, async (req, res, next) => {
   try {
+    if (req.params.orderId) {
+      if (req.user.role !== 'farmer') return res.status(403).json({ error: 'Farmers only' });
+      const { rows: scopedRows } = await db.query(
+        `SELECT r.* FROM returns r
+         JOIN orders o ON o.id = r.order_id
+         JOIN products p ON p.id = o.product_id
+         WHERE r.id = $1 AND o.id = $2 AND p.farmer_id = $3`,
+        [req.params.id, req.params.orderId, req.user.id]
+      );
+      const scopedReturn = scopedRows[0];
+      if (!scopedReturn) return res.status(404).json({ error: 'Return not found or not yours' });
+      if (scopedReturn.status !== 'pending')
+        return res.status(409).json({ error: 'Return has already been processed' });
+      await db.query(
+        'UPDATE returns SET status = $1 WHERE id = $2 AND status = $3',
+        ['approved', scopedReturn.id, 'pending']
+      );
+      return res.json({ id: scopedReturn.id, status: 'approved' });
+    }
+
     if (req.user.role !== 'admin')
       return res.status(403).json({ error: 'Admins only' });
 
@@ -105,6 +126,30 @@ router.patch('/:id/approve', auth, async (req, res, next) => {
     }
 
     res.json({ id: ret.id, status: 'approved', message: 'Return approved' });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.patch('/:returnId/reject', auth, async (req, res, next) => {
+  try {
+    if (req.user.role !== 'farmer') return res.status(403).json({ error: 'Farmers only' });
+    const { rows } = await db.query(
+      `SELECT r.* FROM returns r
+       JOIN orders o ON o.id = r.order_id
+       JOIN products p ON p.id = o.product_id
+       WHERE r.id = $1 AND o.id = $2 AND p.farmer_id = $3`,
+      [req.params.returnId, req.params.orderId, req.user.id]
+    );
+    const ret = rows[0];
+    if (!ret) return res.status(404).json({ error: 'Return not found or not yours' });
+    if (ret.status !== 'pending')
+      return res.status(409).json({ error: 'Return has already been processed' });
+    await db.query(
+      'UPDATE returns SET status = $1, reject_reason = $2 WHERE id = $3 AND status = $4',
+      ['rejected', req.body.reason || null, ret.id, 'pending']
+    );
+    return res.json({ id: ret.id, status: 'rejected' });
   } catch (err) {
     next(err);
   }

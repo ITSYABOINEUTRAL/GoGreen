@@ -1,14 +1,14 @@
 import React from 'react';
 import { render, screen } from '@testing-library/react';
-import { vi, test, expect, beforeEach } from 'vitest';
+import { vi, test, beforeEach } from 'vitest';
 import CouponManager from '../CouponManager';
 import { expectNoA11yViolations } from '../../../test/a11y';
 
-vi.mock('../../api/client', () => ({
-  getMyCoupons: vi.fn(),
+vi.mock('../../../api/client', () => ({
+  api: { getMyCoupons: vi.fn() },
 }));
 
-import { getMyCoupons } from '../../api/client';
+import { api } from '../../../api/client';
 
 const sampleCoupons = [
   { id: 1, code: 'SAVE10', discount: '10%', status: 'active' },
@@ -20,16 +20,16 @@ beforeEach(() => {
 });
 
 test('has no accessibility violations for the empty coupon list state', async () => {
-  getMyCoupons.mockResolvedValue([]);
+  api.getMyCoupons.mockResolvedValue({ data: [] });
 
   const { container } = render(<CouponManager />);
 
-  await screen.findByText(/no coupons/i);
+  await screen.findByText(/no coupon codes yet/i);
   await expectNoA11yViolations(container);
 });
 
 test('has no accessibility violations for a populated coupon list state', async () => {
-  getMyCoupons.mockResolvedValue(sampleCoupons);
+  api.getMyCoupons.mockResolvedValue({ data: sampleCoupons });
 
   const { container } = render(<CouponManager />);
 

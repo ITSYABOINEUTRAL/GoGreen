@@ -18,12 +18,12 @@ router.post('/', auth, async (req, res) => {
   if (req.user.role !== 'buyer') return err(res, 403, 'Only buyers can subscribe', 'forbidden');
 
   const { product_id, frequency } = req.body;
-  const quantity = parseInt(req.body.quantity, 10);
+  const quantity = Number(req.body.quantity);
 
   if (!product_id) return err(res, 400, 'product_id is required', 'validation_error');
   if (!FREQUENCIES.includes(frequency))
     return err(res, 400, `frequency must be one of: ${FREQUENCIES.join(', ')}`, 'validation_error');
-  if (isNaN(quantity) || quantity < 1)
+  if (!Number.isInteger(quantity) || quantity < 1)
     return err(res, 400, 'quantity must be a positive integer', 'validation_error');
 
   const product = (await db.query('SELECT id FROM products WHERE id = $1', [product_id])).rows[0];

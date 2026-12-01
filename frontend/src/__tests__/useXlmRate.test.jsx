@@ -13,12 +13,9 @@ import { useXlmRate } from '../utils/useXlmRate';
 describe('useXlmRate', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.useFakeTimers();
   });
 
-  afterEach(() => {
-    vi.useRealTimers();
-  });
+  afterEach(() => vi.restoreAllMocks());
 
   it('returns the parsed numeric rate on a successful fetch', async () => {
     api.getMarketRate.mockResolvedValueOnce({ midPrice: 0.12 });

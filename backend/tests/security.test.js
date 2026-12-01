@@ -89,7 +89,7 @@ describe('Security - Sensitive field exposure', () => {
 
     it('GET /api/wallet/transactions should not expose stellar_secret_key', async () => {
       mockDb.query.mockResolvedValueOnce({ rows: [{ stellar_public_key: 'GPUB' }], rowCount: 1 });
-      stellar.getTransactions.mockResolvedValueOnce([]);
+      stellar.getTransactions.mockResolvedValueOnce({ records: [], next_cursor: null, prev_cursor: null });
       const res = await request(app)
         .get('/api/wallet/transactions')
         .set('Authorization', `Bearer ${buyerToken}`);

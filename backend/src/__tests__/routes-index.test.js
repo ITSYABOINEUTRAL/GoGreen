@@ -4,7 +4,7 @@
  * and that rate limiters are scoped to the correct endpoints.
  */
 
-process.env.JWT_SECRET = 'test-secret-for-jest';
+process.env.JWT_SECRET = 'test-secret-for-jest-32-bytes-long';
 process.env.RATE_LIMIT_GENERAL_MAX = '10000';
 process.env.RATE_LIMIT_AUTH_MAX = '10000';
 process.env.RATE_LIMIT_ORDER_MAX = '10000';
@@ -25,7 +25,18 @@ jest.mock('@stellar/stellar-sdk', () => {
 
 const request = require('supertest');
 const StellarSdk = require('@stellar/stellar-sdk');
+const db = require('../db/schema');
 const app = require('../app');
+
+beforeEach(() => {
+  StellarSdk.Horizon.Server.mockImplementation(() => ({
+    root: jest.fn().mockResolvedValue({}),
+  }));
+  db.query.mockImplementation(async (sql) => {
+    if (/COUNT\s*\(/i.test(sql)) return { rows: [{ count: '0', cnt: '0' }], rowCount: 1 };
+    return { rows: [], rowCount: 0 };
+  });
+});
 
 // ── route registration: legacy vs v1 paths ───────────────────────────────
 describe('routes/index.js — dual path registration via registerRoute', () => {
@@ -124,7 +135,7 @@ describe('routes/index.js — rate limiters scoped to correct paths', () => {
 
   it('wallet/fund limiter is NOT applied to /api/wallet (other sub-paths unblocked)', async () => {
     // /api/wallet/balance should not be rate-limited by the fund limiter
-    const res = await request(app).get('/api/wallet/balance');
+    const res = await request(app).get('/api/wallet');
     expect(res.status).not.toBe(404);
   });
 });

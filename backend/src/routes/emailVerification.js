@@ -8,17 +8,23 @@ const logger = require('../logger');
 
 const router = express.Router();
 
-const resendVerificationLimiter = rateLimit({
-  windowMs: 60 * 60 * 1000,
-  max: 3,
-  keyGenerator: (req) => {
-    const email = req.body?.email;
-    return typeof email === 'string' && email ? email.toLowerCase() : ipKeyGenerator(req.ip);
-  },
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { error: 'Too many resend attempts. Please try again later.', code: 'rate_limited' },
-});
+let resendVerificationRateLimiter;
+const resendVerificationLimiter = (req, res, next) => {
+  if (!resendVerificationRateLimiter) {
+    resendVerificationRateLimiter = rateLimit({
+      windowMs: 60 * 60 * 1000,
+      max: 3,
+      keyGenerator: (request) => {
+        const email = request.body?.email;
+        return typeof email === 'string' && email ? email.toLowerCase() : ipKeyGenerator(request.ip);
+      },
+      standardHeaders: true,
+      legacyHeaders: false,
+      message: { error: 'Too many resend attempts. Please try again later.', code: 'rate_limited' },
+    });
+  }
+  return resendVerificationRateLimiter(req, res, next);
+};
 
 router.get('/verify-email', async (req, res) => {
   try {

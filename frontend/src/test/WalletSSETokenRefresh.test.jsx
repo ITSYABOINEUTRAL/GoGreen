@@ -12,6 +12,7 @@ vi.mock('../api/client', () => {
       getWallet: vi.fn().mockResolvedValue({ balance: 5, publicKey: 'GABC123', balances: [] }),
       getTransactions: vi.fn().mockResolvedValue([]),
       getNetwork: vi.fn().mockResolvedValue({ network: 'testnet' }),
+      getMarketRate: vi.fn().mockResolvedValue({ midPrice: 0.1 }),
       getAlerts: vi.fn().mockResolvedValue({ data: [], unreadCount: 0 }),
       getBudget: vi.fn().mockResolvedValue(null),
       getClaimableBalances: vi.fn().mockResolvedValue({ data: [] }),

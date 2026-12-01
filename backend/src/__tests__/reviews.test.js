@@ -6,7 +6,7 @@
  * purchase-required 403, and rating bounds 400.
  */
 
-process.env.JWT_SECRET = 'test-secret-for-jest';
+process.env.JWT_SECRET = 'test-secret-for-jest-32-bytes-long';
 process.env.NODE_ENV = 'test';
 
 const request = require('supertest');

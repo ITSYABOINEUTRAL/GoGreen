@@ -13,7 +13,6 @@ const SCRIPTS = [
   'backend/demo-implementation.js',
   'backend/demo-restock-simple.js',
   'backend/demo-restock-integration.js',
-  'backend/test-new-endpoints.js',
 ];
 
 const PATH_RE = /(?:require\(['"](\.\/src\/[^'"]+)['"]\)|(backend\/src\/[A-Za-z0-9_./-]+|frontend\/src\/[A-Za-z0-9_./-]+))/g;

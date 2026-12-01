@@ -13,15 +13,26 @@
  */
 
 const jwt = require('jsonwebtoken');
+
+jest.mock('../src/utils/crypto', () => ({
+  ...jest.requireActual('../src/utils/crypto'),
+  decryptUserSecretKey: jest.fn((secret) => secret),
+}));
+
 const { request, app, mockDb } = require('./setup');
 const mailer = jest.requireMock('../src/utils/mailer');
 const stellar = jest.requireMock('../src/utils/stellar');
+const { decryptUserSecretKey } = require('../src/utils/crypto');
 
 const SECRET = process.env.JWT_SECRET || 'test-secret-for-jest';
 const buyerToken = jwt.sign({ id: 10, role: 'buyer' }, SECRET);
 const adminToken = jwt.sign({ id: 99, role: 'admin' }, SECRET);
 
 const ORDER_ID = 42;
+
+beforeEach(() => {
+  decryptUserSecretKey.mockImplementation((secret) => secret);
+});
 
 // ── shared fixtures ────────────────────────────────────────────────────────────
 
@@ -59,8 +70,8 @@ const farmer = {
 beforeEach(() => {
   jest.clearAllMocks();
   // invokeEscrowContract is used by disputes route — mock it as non-fatal success
-  stellar.invokeEscrowContract = jest.fn().mockResolvedValue({ txHash: 'ESCROW_DISPUTE_TX' });
-  stellar.burnRewardTokens = jest.fn().mockResolvedValue({});
+  stellar.invokeEscrowContract.mockReset().mockResolvedValue({ txHash: 'ESCROW_DISPUTE_TX' });
+  stellar.burnRewardTokens.mockReset().mockResolvedValue({});
 });
 
 // ── Step 1: Open a dispute ─────────────────────────────────────────────────────

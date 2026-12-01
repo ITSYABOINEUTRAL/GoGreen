@@ -2,9 +2,11 @@ import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 
-const mockProducts = [
-  { id: 1, name: 'Tomatoes', price: 5, quantity: 10, unit: 'kg', flash_sale_price: null, flash_sale_ends_at: null },
-];
+const { mockProducts } = vi.hoisted(() => ({
+  mockProducts: [
+    { id: 1, name: 'Tomatoes', price: 5, quantity: 10, unit: 'kg', flash_sale_price: null, flash_sale_ends_at: null },
+  ],
+}));
 
 vi.mock('../api/client', () => ({
   api: {
@@ -16,6 +18,7 @@ vi.mock('../api/client', () => ({
     getCooperatives: vi.fn().mockResolvedValue({ data: [] }),
     getHarvestBatches: vi.fn().mockResolvedValue({ data: [] }),
     getForecast: vi.fn().mockResolvedValue({ data: [] }),
+    getMarketRate: vi.fn().mockResolvedValue({ midPrice: null }),
     getWaitlistAnalytics: vi.fn().mockResolvedValue({ data: [] }),
     getBundleDiscounts: vi.fn().mockResolvedValue({ data: [] }),
     deleteProduct: vi.fn().mockResolvedValue({}),

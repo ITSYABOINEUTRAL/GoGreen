@@ -217,7 +217,9 @@ export default function CouponManager() {
               <th style={{ textAlign: 'left', padding: '6px 8px', color: '#555' }}>Discount</th>
               <th style={{ textAlign: 'left', padding: '6px 8px', color: '#555' }}>Uses</th>
               <th style={{ textAlign: 'left', padding: '6px 8px', color: '#555' }}>Expires</th>
-              <th style={{ padding: '6px 8px' }}></th>
+              <th style={{ padding: '6px 8px' }}>
+                <span style={{ position: 'absolute', width: 1, height: 1, padding: 0, margin: -1, overflow: 'hidden', clip: 'rect(0, 0, 0, 0)', whiteSpace: 'nowrap', border: 0 }}>Actions</span>
+              </th>
             </tr>
           </thead>
           <tbody>

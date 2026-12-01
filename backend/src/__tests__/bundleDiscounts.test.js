@@ -2,7 +2,7 @@
  * Unit tests for routes/bundleDiscounts.js — quantity-based bundle discount tiers
  */
 
-process.env.JWT_SECRET = 'test-secret-for-jest';
+process.env.JWT_SECRET = 'test-secret-for-jest-32-bytes-long';
 process.env.NODE_ENV = 'test';
 
 const request = require('supertest');
@@ -40,7 +40,7 @@ describe('GET /api/farmers/me/bundle-discounts', () => {
       .set('Authorization', `Bearer ${buyerToken}`);
 
     expect(res.status).toBe(403);
-    expect(res.body.error).toMatch(/Farmers only/i);
+    expect(res.body.message).toMatch(/Farmers only/i);
   });
 
   it('returns empty array when farmer has no discounts', async () => {
@@ -81,7 +81,7 @@ describe('POST /api/farmers/me/bundle-discounts', () => {
 
     expect(res.status).toBe(400);
     expect(res.body.code).toBe('validation_error');
-    expect(res.body.error).toMatch(/min_products must be an integer >= 2/i);
+    expect(res.body.message).toMatch(/min_products must be an integer >= 2/i);
   });
 
   it('returns 400 when min_products is not an integer', async () => {
@@ -102,7 +102,7 @@ describe('POST /api/farmers/me/bundle-discounts', () => {
 
     expect(res.status).toBe(400);
     expect(res.body.code).toBe('validation_error');
-    expect(res.body.error).toMatch(/discount_percent must be between 1 and 50/i);
+    expect(res.body.message).toMatch(/discount_percent must be between 1 and 50/i);
   });
 
   it('returns 400 when discount_percent is greater than 50', async () => {

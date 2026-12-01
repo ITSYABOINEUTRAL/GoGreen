@@ -65,7 +65,7 @@ describe('POST /api/subscriptions', () => {
   });
 
   it('returns 404 when product does not exist', async () => {
-    mockDb.prepare.mockReturnValue({ get: jest.fn().mockReturnValue(null) });
+    mockDb.query.mockResolvedValueOnce({ rows: [], rowCount: 0 });
     const res = await request(app)
       .post('/api/subscriptions')
       .set('Authorization', `Bearer ${buyerToken}`)
@@ -75,10 +75,9 @@ describe('POST /api/subscriptions', () => {
   });
 
   it('creates subscription successfully', async () => {
-    mockDb.prepare.mockReturnValue({
-      get: jest.fn().mockReturnValue({ id: 1 }),
-      run: jest.fn().mockReturnValue({ lastInsertRowid: 5 }),
-    });
+    mockDb.query
+      .mockResolvedValueOnce({ rows: [{ id: 1 }], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [{ id: 5 }], rowCount: 1 });
     const res = await request(app)
       .post('/api/subscriptions')
       .set('Authorization', `Bearer ${buyerToken}`)
@@ -90,10 +89,9 @@ describe('POST /api/subscriptions', () => {
 
   it('accepts all valid frequencies', async () => {
     for (const freq of ['weekly', 'biweekly', 'monthly']) {
-      mockDb.prepare.mockReturnValue({
-        get: jest.fn().mockReturnValue({ id: 1 }),
-        run: jest.fn().mockReturnValue({ lastInsertRowid: 1 }),
-      });
+      mockDb.query
+        .mockResolvedValueOnce({ rows: [{ id: 1 }], rowCount: 1 })
+        .mockResolvedValueOnce({ rows: [{ id: 1 }], rowCount: 1 });
       const res = await request(app)
         .post('/api/subscriptions')
         .set('Authorization', `Bearer ${buyerToken}`)
@@ -119,7 +117,7 @@ describe('GET /api/subscriptions', () => {
 
   it('returns buyer subscriptions', async () => {
     const subs = [{ id: 1, product_name: 'Apples', frequency: 'weekly', quantity: 2 }];
-    mockDb.prepare.mockReturnValue({ all: jest.fn().mockReturnValue(subs) });
+    mockDb.query.mockResolvedValueOnce({ rows: subs, rowCount: 1 });
     const res = await request(app)
       .get('/api/subscriptions')
       .set('Authorization', `Bearer ${buyerToken}`);
@@ -129,7 +127,7 @@ describe('GET /api/subscriptions', () => {
   });
 
   it('returns empty array when no subscriptions', async () => {
-    mockDb.prepare.mockReturnValue({ all: jest.fn().mockReturnValue([]) });
+    mockDb.query.mockResolvedValueOnce({ rows: [], rowCount: 0 });
     const res = await request(app)
       .get('/api/subscriptions')
       .set('Authorization', `Bearer ${buyerToken}`);
@@ -141,7 +139,7 @@ describe('GET /api/subscriptions', () => {
 // ── PATCH /api/subscriptions/:id/pause ───────────────────────────────────────
 describe('PATCH /api/subscriptions/:id/pause', () => {
   it('returns 404 when subscription not found', async () => {
-    mockDb.prepare.mockReturnValue({ get: jest.fn().mockReturnValue(null) });
+    mockDb.query.mockResolvedValueOnce({ rows: [], rowCount: 0 });
     const res = await request(app)
       .patch('/api/subscriptions/99/pause')
       .set('Authorization', `Bearer ${buyerToken}`);
@@ -149,9 +147,7 @@ describe('PATCH /api/subscriptions/:id/pause', () => {
   });
 
   it('returns 400 when subscription is already cancelled', async () => {
-    mockDb.prepare.mockReturnValue({
-      get: jest.fn().mockReturnValue({ id: 1, buyer_id: 1, status: 'cancelled' }),
-    });
+    mockDb.query.mockResolvedValueOnce({ rows: [{ id: 1, buyer_id: 1, status: 'cancelled' }], rowCount: 1 });
     const res = await request(app)
       .patch('/api/subscriptions/1/pause')
       .set('Authorization', `Bearer ${buyerToken}`);
@@ -160,10 +156,7 @@ describe('PATCH /api/subscriptions/:id/pause', () => {
   });
 
   it('pauses an active subscription', async () => {
-    mockDb.prepare.mockReturnValue({
-      get: jest.fn().mockReturnValue({ id: 1, buyer_id: 1, status: 'active' }),
-      run: jest.fn(),
-    });
+    mockDb.query.mockResolvedValueOnce({ rows: [{ id: 1, buyer_id: 1, status: 'active' }], rowCount: 1 });
     const res = await request(app)
       .patch('/api/subscriptions/1/pause')
       .set('Authorization', `Bearer ${buyerToken}`);
@@ -175,7 +168,7 @@ describe('PATCH /api/subscriptions/:id/pause', () => {
 // ── PATCH /api/subscriptions/:id/resume ──────────────────────────────────────
 describe('PATCH /api/subscriptions/:id/resume', () => {
   it('returns 404 when subscription not found', async () => {
-    mockDb.prepare.mockReturnValue({ get: jest.fn().mockReturnValue(null) });
+    mockDb.query.mockResolvedValueOnce({ rows: [], rowCount: 0 });
     const res = await request(app)
       .patch('/api/subscriptions/99/resume')
       .set('Authorization', `Bearer ${buyerToken}`);
@@ -183,11 +176,7 @@ describe('PATCH /api/subscriptions/:id/resume', () => {
   });
 
   it('returns 400 when subscription is cancelled', async () => {
-    mockDb.prepare.mockReturnValue({
-      get: jest
-        .fn()
-        .mockReturnValue({ id: 1, buyer_id: 1, status: 'cancelled', frequency: 'weekly' }),
-    });
+    mockDb.query.mockResolvedValueOnce({ rows: [{ id: 1, buyer_id: 1, status: 'cancelled', frequency: 'weekly' }], rowCount: 1 });
     const res = await request(app)
       .patch('/api/subscriptions/1/resume')
       .set('Authorization', `Bearer ${buyerToken}`);
@@ -196,12 +185,7 @@ describe('PATCH /api/subscriptions/:id/resume', () => {
   });
 
   it('resumes a paused subscription', async () => {
-    mockDb.prepare.mockReturnValue({
-      get: jest
-        .fn()
-        .mockReturnValue({ id: 1, buyer_id: 1, status: 'paused', frequency: 'monthly' }),
-      run: jest.fn(),
-    });
+    mockDb.query.mockResolvedValueOnce({ rows: [{ id: 1, buyer_id: 1, status: 'paused', frequency: 'monthly' }], rowCount: 1 });
     const res = await request(app)
       .patch('/api/subscriptions/1/resume')
       .set('Authorization', `Bearer ${buyerToken}`);
@@ -213,7 +197,7 @@ describe('PATCH /api/subscriptions/:id/resume', () => {
 // ── DELETE /api/subscriptions/:id ────────────────────────────────────────────
 describe('DELETE /api/subscriptions/:id', () => {
   it('returns 404 when subscription not found or not owned', async () => {
-    mockDb.prepare.mockReturnValue({ get: jest.fn().mockReturnValue(null) });
+    mockDb.query.mockResolvedValueOnce({ rows: [], rowCount: 0 });
     const res = await request(app)
       .delete('/api/subscriptions/99')
       .set('Authorization', `Bearer ${buyerToken}`);
@@ -221,10 +205,7 @@ describe('DELETE /api/subscriptions/:id', () => {
   });
 
   it('cancels subscription successfully', async () => {
-    mockDb.prepare.mockReturnValue({
-      get: jest.fn().mockReturnValue({ id: 1, buyer_id: 1, status: 'active' }),
-      run: jest.fn(),
-    });
+    mockDb.query.mockResolvedValueOnce({ rows: [{ id: 1, buyer_id: 1, status: 'active' }], rowCount: 1 });
     const res = await request(app)
       .delete('/api/subscriptions/1')
       .set('Authorization', `Bearer ${buyerToken}`);
@@ -233,10 +214,7 @@ describe('DELETE /api/subscriptions/:id', () => {
   });
 
   it('can cancel an already-paused subscription', async () => {
-    mockDb.prepare.mockReturnValue({
-      get: jest.fn().mockReturnValue({ id: 1, buyer_id: 1, status: 'paused' }),
-      run: jest.fn(),
-    });
+    mockDb.query.mockResolvedValueOnce({ rows: [{ id: 1, buyer_id: 1, status: 'paused' }], rowCount: 1 });
     const res = await request(app)
       .delete('/api/subscriptions/1')
       .set('Authorization', `Bearer ${buyerToken}`);

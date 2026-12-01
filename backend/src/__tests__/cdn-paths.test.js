@@ -1,4 +1,4 @@
-const { rewriteImageUrl } = require('../utils/cdn');
+const { rewriteImageUrl } = jest.requireActual('../utils/cdn');
 
 afterEach(() => { delete process.env.CDN_URL; });
 

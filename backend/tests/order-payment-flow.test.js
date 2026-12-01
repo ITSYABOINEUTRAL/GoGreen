@@ -36,7 +36,7 @@ const buyerFixture = {
   name: 'Buyer Bob',
   email: 'bob@buyer.test',
   stellar_public_key: 'GPUB_BUYER',
-  stellar_secret_key: 'SSECRET_BUYER',
+  stellar_secret_key: `S${'A'.repeat(55)}`,
   referred_by: null,
   referral_bonus_sent: 0,
 };
@@ -56,13 +56,9 @@ const productFixture = {
   farm_lat: null,
   farm_lng: null,
 };
+const ORDER_IDEMPOTENCY_KEY = '5b2f9bce-44f0-4c8a-9840-a8f90147b09a';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
-
-/** Enqueue the auth-middleware active-user check (first call for any protected route). */
-function mockActiveUser(active = 1) {
-  q().mockResolvedValueOnce({ rows: [{ active }], rowCount: 1 });
-}
 
 async function registerUser(name, email, role) {
   q()
@@ -73,6 +69,29 @@ async function registerUser(name, email, role) {
     email,
     password: 'Secure1pass',
     role,
+  });
+}
+
+function configureOrderDatabase({ orderId = 99, reservedQuantity = 47, restoredQuantity = 50 } = {}) {
+  q().mockImplementation(async (sql) => {
+    const statement = String(sql).replace(/\s+/g, ' ').trim();
+    if (statement.startsWith('SELECT p.*, u.stellar_public_key as farmer_wallet'))
+      return { rows: [productFixture], rowCount: 1 };
+    if (statement === 'SELECT * FROM users WHERE id = $1')
+      return { rows: [buyerFixture], rowCount: 1 };
+    if (statement.startsWith('SELECT COUNT(DISTINCT product_id)'))
+      return { rows: [{ cnt: '0' }], rowCount: 1 };
+    if (statement.startsWith('UPDATE products') && statement.includes('RETURNING quantity'))
+      return { rows: [{ quantity: reservedQuantity }], rowCount: 1 };
+    if (statement.startsWith('INSERT INTO orders'))
+      return { rows: [{ id: orderId }], rowCount: 1 };
+    if (statement.startsWith('SELECT id, name, email, stellar_public_key FROM users'))
+      return { rows: [farmerFixture], rowCount: 1 };
+    if (statement.startsWith('SELECT quantity, low_stock_threshold, low_stock_alerted FROM products'))
+      return { rows: [{ quantity: reservedQuantity, low_stock_threshold: 5, low_stock_alerted: 0 }], rowCount: 1 };
+    if (statement.startsWith('UPDATE products SET quantity = quantity +'))
+      return { rows: [{ quantity: restoredQuantity }], rowCount: 1 };
+    return { rows: [], rowCount: 1 };
   });
 }
 
@@ -94,7 +113,6 @@ describe('Full order payment flow (Issue #625)', () => {
 
     // 3. Farmer lists a product
     const { token: csrf1, cookieStr: cookie1 } = await getCsrf();
-    mockActiveUser();
     q().mockResolvedValueOnce({ rows: [{ id: 10 }], rowCount: 1 });
     const productRes = await request(app)
       .post('/api/products')
@@ -116,30 +134,20 @@ describe('Full order payment flow (Issue #625)', () => {
 
     // 5. Buyer places order with mocked Stellar payment
     const { token: csrf2, cookieStr: cookie2 } = await getCsrf();
-    mockActiveUser();
     stellar.getBalance.mockResolvedValueOnce(500);
     stellar.sendPayment.mockResolvedValueOnce('TXHASH_FLOW');
-    q()
-      .mockResolvedValueOnce({ rows: [productFixture], rowCount: 1 })
-      .mockResolvedValueOnce({ rows: [buyerFixture], rowCount: 1 })
-      .mockResolvedValueOnce({ rowCount: 1 })
-      .mockResolvedValueOnce({ rows: [{ id: 99 }], rowCount: 1 })
-      .mockResolvedValueOnce({ rows: [], rowCount: 1 })
-      .mockResolvedValueOnce({ rows: [farmerFixture], rowCount: 1 })
-      .mockResolvedValueOnce({
-        rows: [{ quantity: 47, low_stock_threshold: 5, low_stock_alerted: 0 }],
-        rowCount: 1,
-      });
+    configureOrderDatabase({ orderId: 99, reservedQuantity: 47 });
 
     const orderRes = await request(app)
       .post('/api/orders')
       .set('Authorization', `Bearer ${buyerToken}`)
       .set('Cookie', cookie2)
       .set('X-CSRF-Token', csrf2)
+      .set('X-Idempotency-Key', ORDER_IDEMPOTENCY_KEY)
       .send({ product_id: 10, quantity: 3 });
 
     // 6. Verify order status and wallet balance verification
-    expect(orderRes.status).toBe(200);
+    expect(orderRes.status).toBe(201);
     expect(orderRes.body.status).toBe('paid');
     expect(orderRes.body.txHash).toBe('TXHASH_FLOW');
     expect(orderRes.body.orderId).toBe(99);
@@ -155,17 +163,15 @@ describe('Full order payment flow (Issue #625)', () => {
   it('rejects order when buyer wallet balance is insufficient', async () => {
     const buyerToken = jwt.sign({ id: 2, role: 'buyer' }, SECRET);
     const { token: csrf, cookieStr } = await getCsrf();
-    mockActiveUser();
     stellar.getBalance.mockResolvedValueOnce(0);
-    q()
-      .mockResolvedValueOnce({ rows: [productFixture], rowCount: 1 })
-      .mockResolvedValueOnce({ rows: [buyerFixture], rowCount: 1 });
+    configureOrderDatabase();
 
     const res = await request(app)
       .post('/api/orders')
       .set('Authorization', `Bearer ${buyerToken}`)
       .set('Cookie', cookieStr)
       .set('X-CSRF-Token', csrf)
+      .set('X-Idempotency-Key', ORDER_IDEMPOTENCY_KEY)
       .send({ product_id: 10, quantity: 1 });
 
     expect(res.status).toBe(402);
@@ -175,22 +181,16 @@ describe('Full order payment flow (Issue #625)', () => {
   it('marks order failed when Stellar payment throws', async () => {
     const buyerToken = jwt.sign({ id: 2, role: 'buyer' }, SECRET);
     const { token: csrf, cookieStr } = await getCsrf();
-    mockActiveUser();
     stellar.getBalance.mockResolvedValueOnce(9999);
     stellar.sendPayment.mockRejectedValueOnce(new Error('network timeout'));
-    q()
-      .mockResolvedValueOnce({ rows: [productFixture], rowCount: 1 })
-      .mockResolvedValueOnce({ rows: [buyerFixture], rowCount: 1 })
-      .mockResolvedValueOnce({ rowCount: 1 })
-      .mockResolvedValueOnce({ rows: [{ id: 55 }], rowCount: 1 })
-      .mockResolvedValueOnce({ rows: [], rowCount: 1 })
-      .mockResolvedValueOnce({ rows: [], rowCount: 1 });
+    configureOrderDatabase({ orderId: 55, reservedQuantity: 48, restoredQuantity: 50 });
 
     const res = await request(app)
       .post('/api/orders')
       .set('Authorization', `Bearer ${buyerToken}`)
       .set('Cookie', cookieStr)
       .set('X-CSRF-Token', csrf)
+      .set('X-Idempotency-Key', ORDER_IDEMPOTENCY_KEY)
       .send({ product_id: 10, quantity: 2 });
 
     expect(res.status).toBe(402);
@@ -199,16 +199,12 @@ describe('Full order payment flow (Issue #625)', () => {
 
   it('creates a pending SEP-0007 order without triggering a Stellar transfer', async () => {
     const buyerToken = jwt.sign({ id: 2, role: 'buyer' }, SECRET);
-    mockActiveUser();
-    q()
-      .mockResolvedValueOnce({ rows: [productFixture], rowCount: 1 })
-      .mockResolvedValueOnce({ rows: [buyerFixture], rowCount: 1 })
-      .mockResolvedValueOnce({ rowCount: 1 })
-      .mockResolvedValueOnce({ rows: [{ id: 77 }], rowCount: 1 });
+    configureOrderDatabase({ orderId: 77, reservedQuantity: 49 });
 
     const res = await request(app)
       .post('/api/orders')
       .set('Authorization', `Bearer ${buyerToken}`)
+      .set('X-Idempotency-Key', ORDER_IDEMPOTENCY_KEY)
       .send({ product_id: 10, quantity: 1, payment_method: 'sep7' });
 
     expect(res.status).toBe(200);
@@ -261,7 +257,6 @@ describe('GET /api/products listing with cache (Issue #626)', () => {
 describe('Account deactivation (Issue #624)', () => {
   it('deactivates account, revokes session, and returns 30-day GDPR notice', async () => {
     const userToken = jwt.sign({ id: 5, role: 'buyer' }, SECRET);
-    mockActiveUser();
     q()
       .mockResolvedValueOnce({ rows: [{ id: 5 }], rowCount: 1 })
       .mockResolvedValueOnce({ rows: [], rowCount: 1 })
@@ -278,7 +273,6 @@ describe('Account deactivation (Issue #624)', () => {
 
   it('returns 404 when user is not found', async () => {
     const userToken = jwt.sign({ id: 999, role: 'buyer' }, SECRET);
-    mockActiveUser();
     q().mockResolvedValueOnce({ rows: [], rowCount: 0 });
 
     const res = await request(app)

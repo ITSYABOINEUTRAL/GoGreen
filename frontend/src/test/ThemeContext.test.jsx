@@ -4,13 +4,13 @@ import React from 'react';
 import { ThemeProvider, useTheme } from '../context/ThemeContext';
 
 function Consumer() {
-  const { theme, toggleTheme, useSystemTheme, isUsingSystemTheme } = useTheme();
+  const { theme, toggleTheme, setSystemTheme, isUsingSystemTheme } = useTheme();
   return (
     <div>
       <span data-testid="theme">{theme}</span>
       <span data-testid="system">{String(isUsingSystemTheme)}</span>
       <button onClick={toggleTheme}>toggle</button>
-      <button onClick={useSystemTheme}>system</button>
+      <button onClick={() => setSystemTheme(true)}>system</button>
     </div>
   );
 }

@@ -117,8 +117,9 @@ function AddressFormModal({ initial, onSave, onCancel, loading }) {
             maxLength={100}
           />
 
-          <label style={s.label}>Country</label>
+          <label style={s.label} htmlFor="addr-country">Country</label>
           <select
+            id="addr-country"
             style={s.input}
             value={form.country}
             onChange={e => setForm({ ...form, country: e.target.value })}

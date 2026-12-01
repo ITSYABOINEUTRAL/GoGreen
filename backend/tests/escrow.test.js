@@ -42,11 +42,12 @@ describe('POST /api/orders/:id/escrow', () => {
   });
 
   test('403 if order belongs to a different buyer', async () => {
-    mockQuery.mockResolvedValueOnce({ rows: [{ ...baseOrder, buyer_id: 1 }], rowCount: 1 });
+    // The query is scoped by buyer_id so a different buyer sees no matching order.
+    mockQuery.mockResolvedValueOnce({ rows: [], rowCount: 0 });
     const res = await request(app)
       .post('/api/orders/10/escrow')
       .set('Authorization', `Bearer ${otherBuyer}`);
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(404);
   });
 
   test('404 if order not found', async () => {
@@ -61,21 +62,21 @@ describe('POST /api/orders/:id/escrow', () => {
     mockQuery
       .mockResolvedValueOnce({ rows: [{ ...baseOrder, escrow_status: 'funded' }], rowCount: 1 })
       .mockResolvedValueOnce({
-        rows: [{ stellar_public_key: 'GBUYER', stellar_secret_key: 'SBUYER' }],
+        rows: [{ stellar_public_key: 'GBUYER', stellar_secret_key: `S${'A'.repeat(55)}` }],
         rowCount: 1,
       });
     const res = await request(app)
       .post('/api/orders/10/escrow')
       .set('Authorization', `Bearer ${buyerToken}`);
-    expect(res.status).toBe(400);
-    expect(res.body.code).toBe('invalid_state');
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe('already_funded');
   });
 
   test('402 if buyer has insufficient balance', async () => {
     mockQuery
       .mockResolvedValueOnce({ rows: [baseOrder], rowCount: 1 })
       .mockResolvedValueOnce({
-        rows: [{ stellar_public_key: 'GBUYER', stellar_secret_key: 'SBUYER' }],
+        rows: [{ stellar_public_key: 'GBUYER', stellar_secret_key: `S${'A'.repeat(55)}` }],
         rowCount: 1,
       });
     stellar.getBalance.mockResolvedValue(0.5);
@@ -90,7 +91,7 @@ describe('POST /api/orders/:id/escrow', () => {
     mockQuery
       .mockResolvedValueOnce({ rows: [baseOrder], rowCount: 1 })
       .mockResolvedValueOnce({
-        rows: [{ stellar_public_key: 'GBUYER', stellar_secret_key: 'SBUYER' }],
+        rows: [{ stellar_public_key: 'GBUYER', stellar_secret_key: `S${'A'.repeat(55)}` }],
         rowCount: 1,
       })
       .mockResolvedValueOnce({ rows: [], rowCount: 1 }); // UPDATE order
@@ -100,9 +101,9 @@ describe('POST /api/orders/:id/escrow', () => {
       .set('Authorization', `Bearer ${buyerToken}`);
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
-    expect(res.body.balanceId).toBe('BALANCE_ID_001');
-    expect(stellar.createClaimableBalance).toHaveBeenCalledWith(
-      expect.objectContaining({ amount: 20 })
+    expect(res.body.txHash).toBe('ESCROW_TX');
+    expect(stellar.invokeEscrowContract).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'deposit', amount: 20, orderId: 10 })
     );
   });
 
@@ -110,10 +111,10 @@ describe('POST /api/orders/:id/escrow', () => {
     mockQuery
       .mockResolvedValueOnce({ rows: [baseOrder], rowCount: 1 })
       .mockResolvedValueOnce({
-        rows: [{ stellar_public_key: 'GBUYER', stellar_secret_key: 'SBUYER' }],
+        rows: [{ stellar_public_key: 'GBUYER', stellar_secret_key: `S${'A'.repeat(55)}` }],
         rowCount: 1,
       });
-    stellar.createClaimableBalance.mockRejectedValue(new Error('op_underfunded'));
+    stellar.invokeEscrowContract.mockRejectedValue(new Error('op_underfunded'));
     const res = await request(app)
       .post('/api/orders/10/escrow')
       .set('Authorization', `Bearer ${buyerToken}`);

@@ -33,7 +33,7 @@ describe('Settings password change form strength (#429)', () => {
   });
 
   it('enables submit for a strong password that meets all requirements', () => {
-    expect(canSubmit('old', 'Password1', 'Password1')).toBe(true);
+    expect(canSubmit('old', 'Password2', 'Password2')).toBe(true);
   });
 
   it('enables submit for another valid strong password', () => {

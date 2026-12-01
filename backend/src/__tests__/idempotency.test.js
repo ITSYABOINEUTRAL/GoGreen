@@ -1,19 +1,59 @@
-const db = require('../db/schema');
+const db = jest.requireMock('../db/schema');
 const {
   getCachedResponse,
   claimIdempotencyKey,
   releaseIdempotencyKey,
   cacheResponse,
-} = require('../utils/idempotency');
+} = jest.requireActual('../utils/idempotency');
 
 const USER_ID = 1;
 const OTHER_USER_ID = 2;
+const idempotencyRows = new Map();
+
+function mockIdempotencyDatabase() {
+  db.query.mockImplementation(async (sql, params = []) => {
+    if (/^DELETE FROM idempotency_keys$/.test(sql.trim())) {
+      const size = idempotencyRows.size;
+      idempotencyRows.clear();
+      return { rows: [], rowCount: size };
+    }
+    if (/^DELETE FROM idempotency_keys WHERE key = \$1 AND response = \$2/.test(sql.trim())) {
+      const [key, response] = params;
+      const row = idempotencyRows.get(key);
+      if (row?.response === response) idempotencyRows.delete(key);
+      return { rows: [], rowCount: row?.response === response ? 1 : 0 };
+    }
+    if (/^DELETE FROM idempotency_keys WHERE key = \$1/.test(sql.trim())) {
+      const existed = idempotencyRows.delete(params[0]);
+      return { rows: [], rowCount: existed ? 1 : 0 };
+    }
+    if (/^SELECT response, expires_at FROM idempotency_keys WHERE key = \$1/.test(sql.trim())) {
+      const row = idempotencyRows.get(params[0]);
+      return { rows: row ? [{ response: row.response, expires_at: row.expires_at }] : [], rowCount: row ? 1 : 0 };
+    }
+    if (/^INSERT INTO idempotency_keys/.test(sql.trim())) {
+      const [key, response, expiresAt, now] = params;
+      const existing = idempotencyRows.get(key);
+      if (params.length === 4) {
+        if (existing && new Date(existing.expires_at) > new Date(now)) {
+          return { rows: [], rowCount: 0 };
+        }
+        idempotencyRows.set(key, { response, expires_at: expiresAt });
+        return { rows: [{ key }], rowCount: 1 };
+      }
+      idempotencyRows.set(key, { response, expires_at: expiresAt });
+      return { rows: [], rowCount: 1 };
+    }
+    return { rows: [], rowCount: 0 };
+  });
+}
 
 async function clearKeys() {
   await db.query('DELETE FROM idempotency_keys');
 }
 
 beforeEach(async () => {
+  mockIdempotencyDatabase();
   await clearKeys();
 });
 

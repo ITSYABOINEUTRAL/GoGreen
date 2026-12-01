@@ -11,14 +11,12 @@ const orderRateLimit = createPerUserRateLimiter(
   parseInt(process.env.RATE_LIMIT_ORDER_USER_MAX || '10', 10),
   60 * 1000,
 );
-const QRCode = require('qrcode');
 const {
   sendPayment,
   pathPayment,
   getPathPaymentEstimate,
   getBalance,
   getPlatformFeeInfo,
-  createClaimableBalance,
   claimBalance,
   createPreorderClaimableBalance,
   mintRewardTokens,
@@ -50,18 +48,6 @@ const { couponNowExpression } = require('../utils/couponTime');
 const { decryptUserSecretKey } = require('../utils/crypto');
 
 // XLM per kg per km
-const SHIPPING_RATE = 0.001;
-
-function haversineKm(lat1, lng1, lat2, lng2) {
-  const R = 6371;
-  const toRad = (deg) => (deg * Math.PI) / 180;
-  const dLat = toRad(lat2 - lat1);
-  const dLng = toRad(lng2 - lng1);
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
 
 function parsePreorderUnlockUnix(preorderDeliveryDate) {
   const ms = Date.parse(`${preorderDeliveryDate}T00:00:00Z`);
@@ -1063,6 +1049,18 @@ router.post('/:id/escrow', auth, async (req, res) => {
     [req.user.id]
   );
   const buyer = buyerRows[0];
+
+  const balance = await getBalance(buyer.stellar_public_key);
+  const requiredBalance = Number(order.total_price) + 0.00001;
+  if (balance < requiredBalance) {
+    return res.status(402).json({
+      success: false,
+      message: 'Insufficient XLM balance',
+      code: 'insufficient_balance',
+      required: requiredBalance.toFixed(7),
+      available: Number(balance).toFixed(7),
+    });
+  }
 
   try {
     const timeoutDays = parseInt(process.env.SOROBAN_ESCROW_TIMEOUT_DAYS || '14', 10);

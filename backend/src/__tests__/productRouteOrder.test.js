@@ -9,7 +9,7 @@ app.use(routes);
 
 beforeEach(() => {
   jest.clearAllMocks();
-  db.query = jest.fn().mockResolvedValue({ rows: [], rowCount: 0 });
+  db.query.mockReset().mockResolvedValue({ rows: [], rowCount: 0 });
 });
 
 describe('product route ordering', () => {
@@ -21,10 +21,9 @@ describe('product route ordering', () => {
   });
 
   it('serves product categories before the product-id lookup', async () => {
-    db.query.mockResolvedValueOnce({
-      rows: [{ id: 1, name: 'Vegetables', slug: 'vegetables', product_count: 4 }],
-      rowCount: 1,
-    });
+    db.statementMocks.all.mockReturnValueOnce([
+      { id: 1, name: 'Vegetables', slug: 'vegetables', product_count: 4 },
+    ]);
 
     const response = await request(app).get('/api/v1/products/categories');
 
@@ -32,17 +31,15 @@ describe('product route ordering', () => {
     expect(response.body.data[0].slug).toBe('vegetables');
   });
 
-  it('routes product search through the shared product-list handler', async () => {
-    db.query
-      .mockResolvedValueOnce({ rows: [{ count: '0' }], rowCount: 1 })
-      .mockResolvedValueOnce({ rows: [], rowCount: 0 });
+  it('routes product search through its quick-search handler', async () => {
+    db.query.mockResolvedValueOnce({ rows: [], rowCount: 0 });
 
     const response = await request(app).get('/api/v1/products/search?q=tomato');
 
     expect(response.status).toBe(200);
     expect(response.body.data).toEqual([]);
-    expect(db.query.mock.calls[0][0]).toContain('COUNT(*)');
-    expect(db.query.mock.calls[0][1]).toContain('%tomato%');
+    expect(db.query.mock.calls[0][0]).toContain('FROM products');
+    expect(db.query.mock.calls[0][1]).toEqual(['%tomato%', '%tomato%', 20]);
   });
 
   it('routes the products market alias before the product-id lookup', async () => {

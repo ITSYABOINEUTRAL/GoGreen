@@ -26,9 +26,13 @@ jest.mock('../middleware/auth', () => {
   };
 });
 
+jest.mock('../middleware/requireEmailVerified', () => (_req, _res, next) => next());
+jest.mock('../utils/crypto', () => ({
+  decryptUserSecretKey: jest.fn((secret) => secret),
+}));
+
 const mockDb = jest.requireMock('../db/schema');
 const stellar = jest.requireMock('../utils/stellar');
-stellar.recordCarbonOffset = jest.fn().mockResolvedValue({});
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -48,14 +52,8 @@ beforeEach(() => {
 });
 
 const SECRET = process.env.JWT_SECRET;
-const buyerToken = jwt.sign({ id: 2, role: 'buyer' }, SECRET);
-const verifiedBuyerToken = jwt.sign({
-  id: 2,
-  role: 'buyer',
-  email_verified_at: new Date().toISOString(),
-}, SECRET);
-const farmerToken = jwt.sign({ id: 1, role: 'farmer' }, SECRET);
 const buyerToken = jwt.sign({ id: 2, role: 'buyer', email_verified_at: new Date().toISOString() }, SECRET);
+const verifiedBuyerToken = buyerToken;
 const farmerToken = jwt.sign({ id: 1, role: 'farmer', email_verified_at: new Date().toISOString() }, SECRET);
 const VALID_UUID = '550e8400-e29b-41d4-a716-446655440000';
 
@@ -136,10 +134,8 @@ describe('POST /api/orders', () => {
     mockDb.query
       .mockResolvedValueOnce({ rows: [{ ...product, active: true, quantity: 3 }], rowCount: 1 })
       .mockResolvedValueOnce({ rows: [buyer], rowCount: 1 })
-      .mockResolvedValueOnce({ rows: [], rowCount: 0 }) // no volume tiers
-      .mockResolvedValueOnce({ rows: [{ price: 5 }], rowCount: 1 })
-      .mockResolvedValueOnce({ rows: [{ cnt: '0' }], rowCount: 1 })
-      .mockResolvedValueOnce({ rows: [{ quantity: 2 }], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [{ cnt: '0' }], rowCount: 1 }) // no paid sibling products
+      .mockResolvedValueOnce({ rows: [{ quantity: 2 }], rowCount: 1 }) // stock reservation
       .mockResolvedValueOnce({ rows: [{ id: 43 }], rowCount: 1 })
       .mockResolvedValueOnce({ rows: [], rowCount: 1 })
       .mockResolvedValueOnce({ rows: [farmer], rowCount: 1 })
@@ -171,8 +167,6 @@ describe('POST /api/orders', () => {
     mockDb.query
       .mockResolvedValueOnce({ rows: [{ ...product, active: true, quantity: 3 }], rowCount: 1 })
       .mockResolvedValueOnce({ rows: [buyer], rowCount: 1 })
-      .mockResolvedValueOnce({ rows: [], rowCount: 0 })
-      .mockResolvedValueOnce({ rows: [{ price: 5 }], rowCount: 1 })
       .mockResolvedValueOnce({ rows: [{ cnt: '0' }], rowCount: 1 })
       .mockResolvedValueOnce({ rows: [{ quantity: 2 }], rowCount: 1 })
       .mockResolvedValueOnce({ rows: [{ id: 77 }], rowCount: 1 })
@@ -187,7 +181,7 @@ describe('POST /api/orders', () => {
     expect(res.status).toBe(200);
     expect(res.body.status).toBe('pending');
     expect(res.body.paymentLink).toContain('web+stellar:pay');
-    expect(mockDb.query.mock.calls[7]).toEqual([
+    expect(mockDb.query.mock.calls.find(([sql]) => sql === 'UPDATE orders SET stellar_memo = $1 WHERE id = $2')).toEqual([
       'UPDATE orders SET stellar_memo = $1 WHERE id = $2',
       ['order:77', 77],
     ]);
@@ -201,7 +195,8 @@ describe('POST /api/orders', () => {
     mockDb.query
       .mockResolvedValueOnce({ rows: [product], rowCount: 1 }) // product lookup
       .mockResolvedValueOnce({ rows: [buyer], rowCount: 1 }) // buyer lookup
-      .mockResolvedValueOnce({ rows: [], rowCount: 1 }) // stock decrement
+      .mockResolvedValueOnce({ rows: [{ cnt: '0' }], rowCount: 1 }) // no paid sibling products
+      .mockResolvedValueOnce({ rows: [{ quantity: 8 }], rowCount: 1 }) // stock decrement
       .mockResolvedValueOnce({ rows: [{ id: 42 }], rowCount: 1 }) // INSERT order
       .mockResolvedValueOnce({ rows: [], rowCount: 1 }) // UPDATE paid
       .mockResolvedValueOnce({ rows: [farmer], rowCount: 1 }) // farmer lookup
@@ -216,8 +211,7 @@ describe('POST /api/orders', () => {
       .set('Authorization', `Bearer ${buyerToken}`)
       .send({ product_id: 10, quantity: 2 });
 
-    console.log('RES BODY', res.status, res.body);
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(201);
     expect(res.body.status).toBe('paid');
     expect(res.body.txHash).toBe('FAKE_TX_HASH_ABC');
     expect(res.body.orderId).toBeDefined();
@@ -229,8 +223,6 @@ describe('POST /api/orders', () => {
     mockDb.query
       .mockResolvedValueOnce({ rows: [product], rowCount: 1 })
       .mockResolvedValueOnce({ rows: [buyer], rowCount: 1 })
-      .mockResolvedValueOnce({ rows: [], rowCount: 0 }) // no volume tiers
-      .mockResolvedValueOnce({ rows: [{ price: 5 }], rowCount: 1 })
       .mockResolvedValueOnce({ rows: [{ cnt: '1' }], rowCount: 1 })
       .mockResolvedValueOnce({
         rows: [{ min_products: 2, discount_percent: 10 }],
@@ -245,7 +237,7 @@ describe('POST /api/orders', () => {
         rowCount: 1,
       });
 
-    const res = await request(app)
+    await request(app)
       .post('/api/orders')
       .set('Authorization', `Bearer ${jwt.sign({ id: 2, role: 'buyer', email_verified_at: new Date().toISOString() }, SECRET)}`)
       .set('X-Idempotency-Key', '550e8400-e29b-41d4-a716-446655440099')
@@ -259,6 +251,8 @@ describe('POST /api/orders', () => {
     expect(eligibilityQuery[1]).toEqual([2, 1, 10]);
     const insertQuery = mockDb.query.mock.calls.find(([sql]) => sql.includes('INSERT INTO orders'));
     expect(insertQuery[1][3]).toBe(4.5);
+  });
+
   describe('PATCH /api/orders/:id/status', () => {
     const order = {
       id: 42,
@@ -343,7 +337,8 @@ describe('POST /api/orders', () => {
     mockDb.query
       .mockResolvedValueOnce({ rows: [{ ...product, quantity: 10000 }], rowCount: 1 })
       .mockResolvedValueOnce({ rows: [buyer], rowCount: 1 })
-      .mockResolvedValueOnce({ rows: [], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [{ cnt: '0' }], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [{ quantity: 0 }], rowCount: 1 })
       .mockResolvedValueOnce({ rows: [{ id: 99 }], rowCount: 1 })
       .mockResolvedValueOnce({ rows: [], rowCount: 1 })
       .mockResolvedValueOnce({ rows: [farmer], rowCount: 1 })
@@ -355,7 +350,7 @@ describe('POST /api/orders', () => {
       .set('Authorization', `Bearer ${buyerToken}`)
       .send({ product_id: 10, quantity: 10000 });
 
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(201);
   });
 
   it('returns 400 when quantity exceeds MAX_ORDER_QUANTITY (10000)', async () => {
@@ -393,7 +388,8 @@ describe('POST /api/orders', () => {
     mockDb.query
       .mockResolvedValueOnce({ rows: [product], rowCount: 1 })
       .mockResolvedValueOnce({ rows: [buyer], rowCount: 1 })
-      .mockResolvedValueOnce({ rows: [], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [{ cnt: '0' }], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [{ quantity: 9 }], rowCount: 1 })
       .mockResolvedValueOnce({ rows: [{ id: 55 }], rowCount: 1 })
       .mockResolvedValueOnce({ rows: [], rowCount: 1 }) // UPDATE failed
       .mockResolvedValueOnce({ rows: [], rowCount: 1 }); // restore stock
@@ -438,7 +434,8 @@ describe('POST /api/orders', () => {
     mockDb.query
       .mockResolvedValueOnce({ rows: [product], rowCount: 1 })
       .mockResolvedValueOnce({ rows: [buyer], rowCount: 1 })
-      .mockResolvedValueOnce({ rows: [], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [{ cnt: '0' }], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [{ quantity: 8 }], rowCount: 1 })
       .mockResolvedValueOnce({ rows: [{ id: 77 }], rowCount: 1 })
       .mockResolvedValueOnce({ rows: [], rowCount: 1 })
       .mockResolvedValueOnce({ rows: [farmer], rowCount: 1 })
@@ -553,7 +550,8 @@ describe('Pre-order flows', () => {
     mockDb.query
       .mockResolvedValueOnce({ rows: [preorderProduct], rowCount: 1 }) // product lookup
       .mockResolvedValueOnce({ rows: [buyer], rowCount: 1 })            // buyer lookup
-      .mockResolvedValueOnce({ rows: [], rowCount: 1 })                 // stock decrement
+      .mockResolvedValueOnce({ rows: [{ cnt: '0' }], rowCount: 1 })      // no paid sibling products
+      .mockResolvedValueOnce({ rows: [{ quantity: 8 }], rowCount: 1 })   // stock decrement
       .mockResolvedValueOnce({ rows: [{ id: 91 }], rowCount: 1 })      // INSERT order
       .mockResolvedValueOnce({ rows: [], rowCount: 1 })                 // UPDATE paid
       .mockResolvedValueOnce({ rows: [farmer], rowCount: 1 })           // farmer lookup
@@ -565,7 +563,7 @@ describe('Pre-order flows', () => {
       .set('Authorization', `Bearer ${buyerToken}`)
       .send({ product_id: 10, quantity: 2 });
 
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(201);
     expect(res.body.status).toBe('paid');
     expect(res.body.preorder).toBe(true);
     expect(res.body.claimableBalanceId).toBe('PREORDER_BALANCE_001');
@@ -611,7 +609,8 @@ describe('PWYW min_price validation', () => {
     mockDb.query
       .mockResolvedValueOnce({ rows: [prod], rowCount: 1 })       // product lookup
       .mockResolvedValueOnce({ rows: [buyer], rowCount: 1 })       // buyer lookup
-      .mockResolvedValueOnce({ rows: [], rowCount: 1 })            // stock decrement
+      .mockResolvedValueOnce({ rows: [{ cnt: '0' }], rowCount: 1 }) // no paid sibling products
+      .mockResolvedValueOnce({ rows: [{ quantity: 9 }], rowCount: 1 }) // stock decrement
       .mockResolvedValueOnce({ rows: [{ id: 88 }], rowCount: 1 }) // INSERT order
       .mockResolvedValueOnce({ rows: [], rowCount: 1 })            // UPDATE paid
       .mockResolvedValueOnce({ rows: [farmer], rowCount: 1 })      // farmer lookup
@@ -658,7 +657,7 @@ describe('PWYW min_price validation', () => {
       .set('Authorization', `Bearer ${buyerToken}`)
       .send({ product_id: 10, quantity: 1, custom_price: 3.0 });
 
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(201);
     expect(res.body.status).toBe('paid');
   });
 
@@ -671,7 +670,7 @@ describe('PWYW min_price validation', () => {
       .set('Authorization', `Bearer ${buyerToken}`)
       .send({ product_id: 10, quantity: 1, custom_price: 10.0 });
 
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(201);
     expect(res.body.status).toBe('paid');
   });
 
@@ -682,7 +681,8 @@ describe('PWYW min_price validation', () => {
     mockDb.query
       .mockResolvedValueOnce({ rows: [product], rowCount: 1 })
       .mockResolvedValueOnce({ rows: [buyer], rowCount: 1 })
-      .mockResolvedValueOnce({ rows: [], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [{ cnt: '0' }], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [{ quantity: 9 }], rowCount: 1 })
       .mockResolvedValueOnce({ rows: [{ id: 89 }], rowCount: 1 })
       .mockResolvedValueOnce({ rows: [], rowCount: 1 })
       .mockResolvedValueOnce({ rows: [farmer], rowCount: 1 })
@@ -694,7 +694,7 @@ describe('PWYW min_price validation', () => {
       .set('Authorization', `Bearer ${buyerToken}`)
       .send({ product_id: 10, quantity: 1 });
 
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(201);
     expect(res.body.status).toBe('paid');
   });
 });
@@ -722,7 +722,8 @@ describe('Flash sale time-window enforcement', () => {
     mockDb.query
       .mockResolvedValueOnce({ rows: [prod], rowCount: 1 })   // product lookup
       .mockResolvedValueOnce({ rows: [buyer], rowCount: 1 })  // buyer lookup
-      .mockResolvedValueOnce({ rows: [], rowCount: 1 })       // stock decrement
+      .mockResolvedValueOnce({ rows: [{ cnt: '0' }], rowCount: 1 }) // no paid sibling products
+      .mockResolvedValueOnce({ rows: [{ quantity: 8 }], rowCount: 1 }) // stock decrement
       .mockResolvedValueOnce({ rows: [{ id: 200 }], rowCount: 1 }) // INSERT order
       .mockResolvedValueOnce({ rows: [], rowCount: 1 })       // UPDATE paid
       .mockResolvedValueOnce({ rows: [farmer], rowCount: 1 }) // farmer lookup
@@ -738,7 +739,7 @@ describe('Flash sale time-window enforcement', () => {
       .set('Authorization', `Bearer ${buyerToken}`)
       .send({ product_id: 10, quantity: 1 });
 
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(201);
     expect(res.body.status).toBe('paid');
   });
 
@@ -815,7 +816,7 @@ describe('Flash sale time-window enforcement', () => {
       .set('Authorization', `Bearer ${buyerToken}`)
       .send({ product_id: 10, quantity: 1 });
 
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(201);
     expect(res.body.status).toBe('paid');
   });
 
@@ -834,7 +835,7 @@ describe('Flash sale time-window enforcement', () => {
       .set('Authorization', `Bearer ${buyerToken}`)
       .send({ product_id: 10, quantity: 1 });
 
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(201);
     expect(res.body.status).toBe('paid');
   });
 
@@ -854,7 +855,7 @@ describe('Flash sale time-window enforcement', () => {
       .set('Authorization', `Bearer ${buyerToken}`)
       .send({ product_id: 10, quantity: 1 });
 
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(201);
     expect(res.body.status).toBe('paid');
   });
 });
@@ -885,8 +886,8 @@ describe('POST /api/orders — idempotency (#802)', () => {
   });
 
   it('replays a cached 201 response with correct status', async () => {
-    const idempotency = require('../utils/idempotency');
-    jest.spyOn(idempotency, 'claimIdempotencyKey').mockResolvedValueOnce({
+    const idempotency = jest.requireMock('../utils/idempotency');
+    idempotency.claimIdempotencyKey.mockResolvedValueOnce({
       status: 'cached',
       response: {
         success: true,
@@ -907,8 +908,8 @@ describe('POST /api/orders — idempotency (#802)', () => {
   });
 
   it('returns 503 when claiming an idempotency key throws', async () => {
-    const idempotency = require('../utils/idempotency');
-    jest.spyOn(idempotency, 'claimIdempotencyKey').mockRejectedValueOnce(new Error('Database unavailable'));
+    const idempotency = jest.requireMock('../utils/idempotency');
+    idempotency.claimIdempotencyKey.mockRejectedValueOnce(new Error('Database unavailable'));
 
     const res = await request(app)
       .post('/api/orders')
@@ -943,6 +944,7 @@ describe('Carbon offsets', () => {
         rows: [{
           id: 42,
           buyer_id: 2,
+          status: 'shipped',
           product_name: 'Apples',
           unit: 'kg',
           category: 'vegetables',

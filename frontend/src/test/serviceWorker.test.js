@@ -34,7 +34,7 @@ function createCachesStub() {
         return store.delete(key);
       },
       async keys() {
-        return Array.from(store.keys());
+        return Array.from(store.keys(), (url) => ({ url }));
       },
     };
   }
@@ -147,7 +147,7 @@ function requestUrl(request) {
   return new URL(request.url);
 }
 
-async function invokeFetchHandler(sw, request, options = {}) {
+async function invokeFetchHandler(sw, request, _options = {}) {
   const handler = sw.listeners.fetch;
   expect(handler).toBeTypeOf('function');
   let responsePromise;
@@ -266,7 +266,7 @@ describe('clearUserCache', () => {
 
     await sw.sandbox.clearUserCache();
 
-    const remaining = await cache.keys();
+    const remaining = (await cache.keys()).map((request) => request.url);
     expect(remaining).not.toContain('https://example.com/api/v1/products');
     expect(remaining).not.toContain('https://example.com/api/wallet');
     expect(remaining).toContain('https://example.com/offline.html');

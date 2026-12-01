@@ -51,7 +51,10 @@ describe('analytics routes (#282)', () => {
     });
 
     it('uses dialect-specific SQL for the monthly bucket', async () => {
-      mockDb.query.mockResolvedValue({ rows: [] });
+      mockDb.query
+        .mockResolvedValueOnce({ rows: [{ order_count: 0, total_revenue: 0 }] })
+        .mockResolvedValueOnce({ rows: [] })
+        .mockResolvedValueOnce({ rows: [] });
       await request(app)
         .get('/api/analytics/farmer')
         .set('Authorization', `Bearer ${farmerToken}`);

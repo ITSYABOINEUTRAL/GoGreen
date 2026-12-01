@@ -22,13 +22,15 @@ describe('serviceWorkerVersion plugin', () => {
 
   it('throws when dist/sw.js is missing', () => {
     const plugin = serviceWorkerVersion();
-    expect(() => plugin.closeBundle()).toThrow(/missing dist\/sw\.js/);
+    plugin.configResolved({ root: dir, build: { outDir: 'dist' } });
+    expect(() => plugin.closeBundle.handler()).toThrow(/ENOENT/);
   });
 
   it('throws when version placeholder is absent', () => {
     writeFileSync(join(dir, 'dist/sw.js'), 'const APP_VERSION = "nope";');
     const plugin = serviceWorkerVersion();
-    expect(() => plugin.closeBundle()).toThrow(/placeholder not found/);
+    plugin.configResolved({ root: dir, build: { outDir: 'dist' } });
+    expect(() => plugin.closeBundle.handler()).toThrow(/placeholder not found/);
   });
 
   it('stamps the version placeholder', () => {
@@ -37,7 +39,8 @@ describe('serviceWorkerVersion plugin', () => {
       "const APP_VERSION = self.__APP_VERSION__ || '1.0.0';\n",
     );
     const plugin = serviceWorkerVersion();
-    plugin.closeBundle();
+    plugin.configResolved({ root: dir, build: { outDir: 'dist' } });
+    plugin.closeBundle.handler();
     const out = readFileSync(join(dir, 'dist/sw.js'), 'utf8');
     expect(out).not.toMatch(/self\.__APP_VERSION__/);
     expect(out.length).toBeGreaterThan(0);

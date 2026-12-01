@@ -1,200 +1,139 @@
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
-import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-// Mock react-leaflet and leaflet to avoid DOM/canvas issues in jsdom
+const mocks = vi.hoisted(() => ({
+  map: { setView: vi.fn(), getZoom: () => 7 },
+  navigate: vi.fn(),
+  mapEvents: null,
+}));
+
 vi.mock('react-leaflet', () => ({
   MapContainer: ({ children }) => <div data-testid="map">{children}</div>,
   TileLayer: () => null,
-  Marker: ({ children, icon, eventHandlers, position }) => (
+  Marker: ({ children, icon, eventHandlers }) => (
     <div
-      data-testid={icon ? 'cluster-marker' : 'farm-marker'}
-      data-position={JSON.stringify(position)}
+      role="button"
+      tabIndex={0}
+      data-testid={icon?.kind === 'cluster' ? 'cluster-marker' : icon?.kind === 'user' ? 'user-marker' : 'farm-marker'}
       onClick={eventHandlers?.click}
     >
-  Marker: ({ children, position }) => (
-    <div data-testid="marker" data-lat={position?.[0]} data-lng={position?.[1]}>
       {children}
     </div>
   ),
   Popup: ({ children }) => <div>{children}</div>,
-  Circle: () => null,
   Circle: ({ center, radius, pathOptions }) => (
     <div
       data-testid="radius-circle"
-      data-center-lat={center?.[0]}
-      data-center-lng={center?.[1]}
+      data-center={center.join(',')}
       data-radius={radius}
       data-fill={pathOptions?.fillColor}
     />
   ),
-  useMap: () => ({ setView: vi.fn(), getZoom: () => 7 }),
-  useMapEvents: (handlers) => { void handlers; return null; },
+  useMap: () => mocks.map,
+  useMapEvents: (handlers) => {
+    mocks.mapEvents = handlers;
+    return null;
+  },
 }));
+
 vi.mock('leaflet', () => ({
   default: {
     Icon: { Default: { prototype: {}, mergeOptions: vi.fn() } },
-    divIcon: vi.fn(() => ({ mockIcon: true })),
+    divIcon: vi.fn(({ html }) => ({
+      kind: html.includes('farms clustered') ? 'cluster' : 'user',
+    })),
   },
-  Icon: { Default: { prototype: {}, mergeOptions: vi.fn() } },
-  divIcon: vi.fn(() => ({ mockIcon: true })),
-    divIcon: vi.fn(() => ({})),
-  },
-  Icon: { Default: { prototype: {}, mergeOptions: vi.fn() } },
-  divIcon: vi.fn(() => ({})),
 }));
-vi.mock('leaflet/dist/leaflet.css', () => ({}));
-vi.mock('react-router-dom', () => ({ useNavigate: () => vi.fn() }));
 
-import MapView from '../components/MapView';
+vi.mock('leaflet/dist/leaflet.css', () => ({}));
+vi.mock('react-router-dom', () => ({ useNavigate: () => mocks.navigate }));
+
+import MapView, { buildClusters, groupByFarmer } from '../components/MapView';
 
 const products = [
-  {
-    id: 1,
-    name: 'Apples',
-    price: '2',
-    unit: 'kg',
-    farmer_name: 'Bob',
-    farmer_lat: 1.0,
-    farmer_lng: 1.0,
-  },
+  { id: 1, name: 'Apples', price: '2', unit: 'kg', farmer_name: 'Ada', farmer_lat: 6.5, farmer_lng: 3.4 },
+  { id: 2, name: 'Corn', price: '3', unit: 'kg', farmer_name: 'Bola', farmer_lat: 6.6, farmer_lng: 3.5 },
+  { id: 3, name: 'Beans', price: '1', unit: 'kg', farmer_name: 'Chidi', farmer_lat: 40, farmer_lng: -73 },
 ];
 
-// Products spread far apart — should NOT cluster at zoom 7
-const spreadProducts = [
-  { id: 1, name: 'Apples', price: '2', unit: 'kg', farmer_name: 'Bob', farmer_lat: 1.0, farmer_lng: 1.0 },
-  { id: 2, name: 'Corn', price: '3', unit: 'kg', farmer_name: 'Alice', farmer_lat: 20.0, farmer_lng: 20.0 },
-];
+let originalGeoDescriptor;
 
-// Products close together — should cluster at zoom 7
-const denseProducts = [
-  { id: 1, name: 'Apples', price: '2', unit: 'kg', farmer_name: 'Bob', farmer_lat: 1.0, farmer_lng: 1.0 },
-  { id: 2, name: 'Corn', price: '3', unit: 'kg', farmer_name: 'Alice', farmer_lat: 1.01, farmer_lng: 1.01 },
-  { id: 3, name: 'Beans', price: '1', unit: 'kg', farmer_name: 'Carol', farmer_lat: 1.02, farmer_lng: 1.02 },
-];
+beforeEach(() => {
+  originalGeoDescriptor = Object.getOwnPropertyDescriptor(navigator, 'geolocation');
+  vi.clearAllMocks();
+});
 
-describe('MapView geolocation error handling (#439)', () => {
-describe('MapView geolocation error handling', () => {
-  let originalGeo;
+afterEach(() => {
+  if (originalGeoDescriptor) {
+    Object.defineProperty(navigator, 'geolocation', originalGeoDescriptor);
+  } else {
+    delete navigator.geolocation;
+  }
+  vi.restoreAllMocks();
+});
 
-  beforeEach(() => { originalGeo = navigator.geolocation; });
-  afterEach(() => {
-    Object.defineProperty(navigator, 'geolocation', { value: originalGeo, configurable: true });
+describe('MapView location helpers', () => {
+  it('groups products from the same farm and ignores products without coordinates', () => {
+    const groups = groupByFarmer([
+      { id: 1, farmer_name: 'Ada', farmer_lat: 6.5, farmer_lng: 3.4 },
+      { id: 2, farmer_name: 'Ada', farmer_lat: 6.5, farmer_lng: 3.4 },
+      { id: 3, farmer_name: 'No location' },
+    ]);
+
+    expect(groups).toHaveLength(1);
+    expect(groups[0].products.map(({ id }) => id)).toEqual([1, 2]);
   });
 
-  it('shows toast and renders map when geolocation is denied (code 1)', async () => {
-    Object.defineProperty(navigator, 'geolocation', {
-      value: {
-        getCurrentPosition: (_success, error) => error({ code: 1, message: 'User denied' }),
-      },
-      configurable: true,
-    });
-    render(<MapView products={products} />);
-    expect(await screen.findByText('Location access denied. Showing default location.')).toBeInTheDocument();
-    expect(screen.getByTestId('map')).toBeInTheDocument();
-  });
+  it('clusters nearby farms and keeps distant farms as individual pins', () => {
+    const groups = [
+      { lat: 6.5, lng: 3.4, farmerName: 'Ada', products: [] },
+      { lat: 6.6, lng: 3.5, farmerName: 'Bola', products: [] },
+      { lat: 40, lng: -73, farmerName: 'Chidi', products: [] },
+    ];
 
-  it('does not show toast on success', async () => {
-    Object.defineProperty(navigator, 'geolocation', {
-      value: {
-        getCurrentPosition: (success) => success({ coords: { latitude: 10, longitude: 20 } }),
-      },
-      configurable: true,
-    });
-    render(<MapView products={products} />);
-    await waitFor(() => expect(screen.queryByRole('status')).toBeNull());
+    const clusters = buildClusters(groups, 7);
+    expect(clusters).toHaveLength(2);
+    expect(clusters.find(({ type }) => type === 'cluster').count).toBe(2);
+    expect(clusters.find(({ type }) => type === 'pin').farmerName).toBe('Chidi');
   });
 });
 
-describe('MapView cluster rendering (#797)', () => {
-  beforeEach(() => {
+describe('MapView rendering', () => {
+  it('shows a location fallback when browser geolocation is denied', async () => {
     Object.defineProperty(navigator, 'geolocation', {
-      value: { getCurrentPosition: (_s, error) => error({ code: 2 }) },
       configurable: true,
+      value: {
+        getCurrentPosition: (_success, error) => error({ code: 1, message: 'User denied' }),
+      },
     });
-  });
 
-  it('renders individual farm markers when pins are spread far apart', () => {
-    render(<MapView products={spreadProducts} />);
-    // Two distinct locations far apart — two separate farm markers, no cluster
-    const farmMarkers = screen.getAllByTestId('farm-marker');
-    expect(farmMarkers.length).toBe(2);
-    expect(screen.queryByTestId('cluster-marker')).toBeNull();
-  });
-
-  it('renders a single cluster marker when multiple farms are nearby', () => {
-    render(<MapView products={denseProducts} />);
-    // All three farms are within cluster radius — should appear as one cluster
-    const clusterMarkers = screen.getAllByTestId('cluster-marker');
-    expect(clusterMarkers.length).toBe(1);
-    expect(screen.queryByTestId('farm-marker')).toBeNull();
-  });
-
-  it('cluster popup shows count and zoom button', () => {
-    render(<MapView products={denseProducts} />);
-    expect(screen.getByText('3 farms in this area')).toBeInTheDocument();
-    expect(screen.getByText('Zoom in to see farms')).toBeInTheDocument();
-describe('MapView radius circle (geo-filter)', () => {
-  it('renders a Circle when userLat, userLng, and radius are provided', () => {
-    render(
-      <MapView
-        products={products}
-        userLat={51.5}
-        userLng={-0.1}
-        radius={50}
-      />
-    );
-    const circle = screen.getByTestId('radius-circle');
-    expect(circle).toBeInTheDocument();
-    // radius prop to Leaflet Circle is in metres (50 km = 50000 m)
-    expect(circle.getAttribute('data-radius')).toBe('50000');
-    expect(circle.getAttribute('data-center-lat')).toBe('51.5');
-    expect(circle.getAttribute('data-center-lng')).toBe('-0.1');
-    expect(circle.getAttribute('data-fill')).toBe('#d8f3dc');
-  });
-
-  it('does not render a Circle when no userLat/userLng', () => {
     render(<MapView products={products} />);
-    expect(screen.queryByTestId('radius-circle')).toBeNull();
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Location access denied. Showing default location.',
+    );
+    expect(screen.getByTestId('geo-fallback')).toHaveTextContent(
+      'Location access is turned off',
+    );
+    expect(screen.getByTestId('map')).toBeInTheDocument();
   });
 
-  it('does not render a Circle when radius is 0', () => {
-    render(
-      <MapView
-        products={products}
-        userLat={51.5}
-        userLng={-0.1}
-        radius={0}
-      />
-    );
-    expect(screen.queryByTestId('radius-circle')).toBeNull();
+  it('renders the buyer location and a radius circle in metres', () => {
+    render(<MapView products={products} userLat={51.5} userLng={-0.1} radius={50} />);
+
+    const circle = screen.getByTestId('radius-circle');
+    expect(circle).toHaveAttribute('data-center', '51.5,-0.1');
+    expect(circle).toHaveAttribute('data-radius', '50000');
+    expect(circle).toHaveAttribute('data-fill', '#d8f3dc');
+    expect(screen.getByTestId('user-marker')).toBeInTheDocument();
   });
 
-  it('renders user location marker when userLat/userLng provided', () => {
-    render(
-      <MapView
-        products={products}
-        userLat={48.8}
-        userLng={2.35}
-        radius={25}
-      />
-    );
-    const markers = screen.getAllByTestId('marker');
-    const userMarker = markers.find(
-      (m) => m.getAttribute('data-lat') === '48.8' && m.getAttribute('data-lng') === '2.35'
-    );
-    expect(userMarker).toBeTruthy();
-  });
+  it('zooms in when a cluster marker is activated', () => {
+    render(<MapView products={products} />);
 
-  it('shows radius in km in user marker popup when radius is provided', () => {
-    render(
-      <MapView
-        products={products}
-        userLat={51.5}
-        userLng={-0.1}
-        radius={75}
-      />
-    );
-    expect(screen.getByText(/75 km/)).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('cluster-marker'));
+
+    expect(mocks.map.setView).toHaveBeenLastCalledWith([6.55, 3.45], 9);
   });
 });

@@ -11,13 +11,13 @@ on:
 jobs:
   backend-test:
     name: Backend Tests
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: backend
     env:
       NODE_ENV: test
-      JWT_SECRET: ci-test-secret
+      JWT_SECRET: ci-test-secret-0123456789abcdef
       STELLAR_NETWORK: testnet
       SMTP_HOST: ""
       SKIP_CONTRACT_TESTS: 'true'
@@ -38,7 +38,7 @@ jobs:
             ${{ runner.os }}-backend-
 
       - name: Install dependencies
-        run: npm install
+        run: npm ci
 
       - name: Check demo/script source references
         working-directory: .
@@ -55,7 +55,7 @@ jobs:
 
   frontend-lint:
     name: Frontend Lint
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: frontend
@@ -83,7 +83,7 @@ jobs:
 
   frontend-bundle-size:
     name: Frontend Bundle Size Budget
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: frontend
@@ -128,7 +128,7 @@ jobs:
 
   frontend-static-checks:
     name: Frontend Static Checks (i18n sync, bundle size)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     # Only meaningful on PRs, and only when frontend code actually changed —
     # a backend-only PR shouldn't have to wait on this job (#97).
     if: github.event_name == 'pull_request'
@@ -184,7 +184,7 @@ jobs:
     name: Escrow Testnet Smoke Test
     # Only on merges to main — this touches live Stellar Testnet, not on every PR.
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: contracts/escrow
@@ -194,12 +194,27 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Check testnet smoke credentials
+        id: smoke_credentials
+        run: |
+          if [ -n "$STELLAR_SECRET_KEY" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Skip smoke test when credentials are unavailable
+        if: steps.smoke_credentials.outputs.configured != 'true'
+        run: echo "::notice::Escrow testnet smoke test skipped because STELLAR_SECRET_KEY is not configured."
+
       - name: Install Rust
+        if: steps.smoke_credentials.outputs.configured == 'true'
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
 
       - name: Cache cargo + target
+        if: steps.smoke_credentials.outputs.configured == 'true'
         uses: actions/cache@v4
         with:
           path: |
@@ -209,14 +224,16 @@ jobs:
           key: ${{ runner.os }}-escrow-smoke-${{ hashFiles('contracts/escrow/Cargo.lock') }}
 
       - name: Install Stellar CLI
+        if: steps.smoke_credentials.outputs.configured == 'true'
         run: command -v stellar >/dev/null || cargo install --locked stellar-cli
 
       - name: Run smoke test (deposit -> release -> verify Horizon event)
+        if: steps.smoke_credentials.outputs.configured == 'true'
         run: ./cli.sh smoke-test
 
   soroban-contracts:
     name: Soroban Contract Tests
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: contracts
@@ -261,7 +278,7 @@ jobs:
   contracts:
     name: Contracts (fmt, clippy, test, wasm)
     # Runs on every PR and push to main so non-compiling contract code can't land (#1286).
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
@@ -278,3 +295,46 @@ jobs:
             wasm: escrow
           - name: contract-reward-token
             dir: contract/reward-token
+            sdk: sdk21
+            wasm: reward_token
+          - name: contract-carbon-offset
+            dir: contract/carbon-offset
+            sdk: sdk21
+            wasm: carbon_offset
+    defaults:
+      run:
+        working-directory: ${{ matrix.dir }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: rustfmt, clippy
+
+      - name: Cache Cargo registry and targets
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            contracts/target
+            contract/target
+            contract/reward-token/target
+            contract/carbon-offset/target
+          key: ${{ runner.os }}-cargo-${{ matrix.name }}-${{ hashFiles('contracts/Cargo.lock', 'contract/**/Cargo.toml', 'contract/Cargo.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-${{ matrix.name }}-
+
+      - name: Check Rust formatting
+        run: cargo fmt --all -- --check
+
+      - name: Run Clippy
+        run: cargo clippy --all-targets --all-features -- -D warnings
+
+      - name: Run Rust tests
+        run: cargo test --all-features
+
+      - name: Build release WASM
+        run: cargo build --target wasm32-unknown-unknown --release

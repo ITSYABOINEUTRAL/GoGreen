@@ -10,6 +10,8 @@
  */
 
 const request = require('supertest');
+const bcrypt = require('bcryptjs');
+const { mockQuery } = require('./setup');
 
 // The app is mounted with both `/api/auth` and `/api/v1/auth` routers.
 // Adjust the require path if the app entrypoint differs in this repo.
@@ -27,6 +29,39 @@ describe('refresh-token cookie scoping (#1363)', () => {
   const agent = request.agent(app);
 
   let refreshCookie;
+
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    const passwordHash = await bcrypt.hash(TEST_USER.password, 4);
+    mockQuery.mockImplementation(async (sql) => {
+      if (/SELECT id, name, email, password, role, stellar_public_key FROM users WHERE email/i.test(sql)) {
+        return {
+          rows: [{
+            id: 1,
+            name: 'Refresh Test',
+            email: TEST_USER.email,
+            password: passwordHash,
+            role: 'buyer',
+            stellar_public_key: 'GTEST',
+          }],
+          rowCount: 1,
+        };
+      }
+      if (/SELECT enabled, totp_secret, backup_codes FROM user_2fa_settings/i.test(sql)) {
+        return { rows: [], rowCount: 0 };
+      }
+      if (/SELECT \* FROM refresh_tokens WHERE token_hash/i.test(sql)) {
+        return {
+          rows: [{ id: 1, user_id: 1, family_id: 'test-family', used: 0, expires_at: new Date(Date.now() + 60_000).toISOString() }],
+          rowCount: 1,
+        };
+      }
+      if (/SELECT id, role FROM users WHERE id/i.test(sql)) {
+        return { rows: [{ id: 1, role: 'buyer' }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 1 };
+    });
+  });
 
   it('logs in via /api/v1/auth/login and sets a refresh cookie scoped to /api', async () => {
     const res = await agent
@@ -52,7 +87,7 @@ describe('refresh-token cookie scoping (#1363)', () => {
       .send({});
 
     expect(res.status).toBe(200);
-    expect(res.body).toHaveProperty('accessToken');
+    expect(res.body).toHaveProperty('token');
   });
 
   it('logs out via /api/v1/auth/logout and clears the refresh cookie', async () => {

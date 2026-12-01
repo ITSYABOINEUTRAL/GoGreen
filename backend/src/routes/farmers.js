@@ -142,6 +142,8 @@ router.post('/webhook-secret/rotate', auth, async (req, res) => {
 
   const secret = crypto.randomBytes(32).toString('hex');
   await db.query('UPDATE users SET webhook_secret = $1 WHERE id = $2', [secret, req.user.id]);
+  // This endpoint reveals the newly rotated secret once so the farmer can store it.
+  res.locals.exposeSensitiveFields = ['webhook_secret'];
   res.json({ success: true, webhook_secret: secret });
 });
 

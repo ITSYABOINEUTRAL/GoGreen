@@ -32,7 +32,7 @@ export function requestSkipWaiting(sw, reload = () => window.location.reload()) 
   reload();
 }
 
-export default function UpdatePrompt() {
+export default function UpdatePrompt({ reload = () => window.location.reload() } = {}) {
   const [show, setShow] = useState(false);
   const registrationRef = useRef(null);
   const installingRef = useRef(null);
@@ -46,7 +46,7 @@ export default function UpdatePrompt() {
 
     navigator.serviceWorker?.addEventListener('message', handleMessage);
     return () => {
-      navigator.serviceWorker?.removeEventListener('message', handleMessage);
+      navigator.serviceWorker?.removeEventListener?.('message', handleMessage);
     };
   }, []);
 
@@ -97,7 +97,7 @@ export default function UpdatePrompt() {
 
     return () => {
       cancelled = true;
-      navigator.serviceWorker.removeEventListener('controllerchange', handleControllerChange);
+      navigator.serviceWorker?.removeEventListener?.('controllerchange', handleControllerChange);
 
       if (registrationRef.current) {
         registrationRef.current.removeEventListener('updatefound', handleUpdateFound);
@@ -110,9 +110,9 @@ export default function UpdatePrompt() {
 
   function handleRefresh() {
     if (navigator.serviceWorker?.controller) {
-      requestSkipWaiting(navigator.serviceWorker.controller);
+      requestSkipWaiting(navigator.serviceWorker.controller, reload);
     } else {
-      window.location.reload();
+      reload();
     }
   }
 

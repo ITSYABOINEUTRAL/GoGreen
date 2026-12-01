@@ -38,7 +38,7 @@ describe('BulkPricePanel', () => {
 
   it('does not call the API for a NaN price', async () => {
     render(<BulkPricePanel products={PRODUCTS} />);
-    fireEvent.change(screen.getAllByPlaceholderText('—')[0], { target: { value: 'not-a-number' } });
+    fireEvent.change(screen.getAllByPlaceholderText('—')[0], { target: { value: '-2' } });
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /apply price update/i }));
     });

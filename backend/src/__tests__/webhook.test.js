@@ -150,7 +150,7 @@ describe('webhookVerify', () => {
     it('returns 401 when signature is wrong (forged)', async () => {
       const body = '{"order_id":2}';
       const badSig = makeSignature('wrong-secret', body);
-      const req = makeReq({ body, signature: badSig, rawBody: body });
+      const req = makeReq({ body, signature: badSig, rawBody: body, timestamp: Date.now() });
       const res = makeRes();
       const next = jest.fn();
       const getSecret = jest.fn().mockResolvedValue(SECRET);
@@ -213,7 +213,7 @@ describe('webhookVerify', () => {
     it('returns 401 when getSecret() returns null (no configured secret)', async () => {
       const body = '{}';
       const sig = makeSignature(SECRET, body);
-      const req = makeReq({ body, signature: sig, rawBody: body });
+      const req = makeReq({ body, signature: sig, rawBody: body, timestamp: Date.now() });
       const res = makeRes();
       const next = jest.fn();
       const getSecret = jest.fn().mockResolvedValue(null);
@@ -228,7 +228,7 @@ describe('webhookVerify', () => {
     it('returns 500 when getSecret() throws', async () => {
       const body = '{}';
       const sig = makeSignature(SECRET, body);
-      const req = makeReq({ body, signature: sig, rawBody: body });
+      const req = makeReq({ body, signature: sig, rawBody: body, timestamp: Date.now() });
       const res = makeRes();
       const next = jest.fn();
       const getSecret = jest.fn().mockRejectedValue(new Error('DB error'));
@@ -420,7 +420,7 @@ describe('webhookService', () => {
 
     it('stops retrying after first success', async () => {
       jest.useFakeTimers();
-      const { db, insertFn } = makeDb();
+      const { db } = makeDb();
       global.fetch = jest
         .fn()
         .mockResolvedValueOnce({ ok: false, status: 500, text: jest.fn().mockResolvedValue('err') })

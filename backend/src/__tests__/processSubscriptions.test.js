@@ -62,79 +62,77 @@ function makeSub(overrides = {}) {
     price: 5,
     product_name: 'Apples',
     buyer_wallet: 'GBUYER',
-    buyer_secret: 'SBUYER',
+    buyer_secret: `S${'A'.repeat(55)}`,
     farmer_wallet: 'GFARMER',
     ...overrides,
   };
 }
 
-function setupDbMocks({ sub, currentStatus = 'active', currentRetryCount = 0, stockOk = true, idempotencyRows = [] } = {}) {
+function setupDbMocks({
+  sub,
+  currentStatus = 'active',
+  currentRetryCount = 0,
+  stockOk = true,
+  idempotencyRows = [],
+  fallbackRows = [],
+  idempotencyError = false,
+} = {}) {
   const theSub = sub || makeSub();
-
-  // db.query for idempotency check
-  db.query.mockResolvedValue({ rows: idempotencyRows, rowCount: idempotencyRows.length });
-
-  // db.prepare chains
-  const prepareMap = {};
-
-  // SELECT due subscriptions
-  prepareMap.due = { all: jest.fn().mockReturnValue([theSub]) };
-
-  // SELECT current status
-  prepareMap.current = {
-    get: jest.fn().mockReturnValue({ status: currentStatus, retry_count: currentRetryCount }),
+  const maps = {
+    updateOrder: { run: jest.fn() },
+    updateSubSuccess: { run: jest.fn() },
+    updateOrderFailed: { run: jest.fn() },
+    stockRestore: { run: jest.fn() },
+    updateSubFailed: { run: jest.fn() },
+    updateSubRetry: { run: jest.fn() },
+    orderCheck: { get: jest.fn().mockReturnValue(fallbackRows[0] || null) },
   };
 
-  // Stock update
-  prepareMap.stockDecrement = {
-    run: jest.fn().mockReturnValue({ changes: stockOk ? 1 : 0 }),
-  };
-
-  // INSERT order
-  prepareMap.insertOrder = {
-    run: jest.fn().mockReturnValue({ lastInsertRowid: 99 }),
-  };
-
-  // UPDATE order status
-  prepareMap.updateOrder = { run: jest.fn() };
-
-  // UPDATE subscriptions next_order_at
-  prepareMap.updateSubSuccess = { run: jest.fn() };
-
-  // UPDATE order failed
-  prepareMap.updateOrderFailed = { run: jest.fn() };
-
-  // Stock restore
-  prepareMap.stockRestore = { run: jest.fn() };
-
-  // UPDATE subscriptions failed/retry
-  prepareMap.updateSubFailed = { run: jest.fn() };
-  prepareMap.updateSubRetry = { run: jest.fn() };
-
-  // SELECT idempotency fallback (orders table)
-  prepareMap.orderCheck = { get: jest.fn().mockReturnValue(null) };
-
-  db.prepare.mockImplementation((sql) => {
-    const s = sql.replace(/\s+/g, ' ').trim();
-    if (s.includes('WHERE s.status') && s.includes('next_order_at')) return prepareMap.due;
-    if (s.startsWith('SELECT status, retry_count')) return prepareMap.current;
-    if (s.startsWith('UPDATE products SET quantity = quantity -')) return prepareMap.stockDecrement;
-    if (s.startsWith('INSERT INTO orders')) return prepareMap.insertOrder;
-    if (s.startsWith('UPDATE orders SET status = ?, stellar_tx_hash')) return prepareMap.updateOrder;
-    if (s.startsWith('UPDATE subscriptions SET next_order_at')) return prepareMap.updateSubSuccess;
-    if (s.startsWith('UPDATE orders SET status = ?') && !s.includes('stellar_tx_hash')) return prepareMap.updateOrderFailed;
-    if (s.startsWith('UPDATE products SET quantity = quantity +')) return prepareMap.stockRestore;
-    if (s.includes("status = 'payment_failed'")) return prepareMap.updateSubFailed;
-    if (s.startsWith('UPDATE subscriptions SET retry_count')) return prepareMap.updateSubRetry;
-    if (s.startsWith('SELECT id FROM orders')) return prepareMap.orderCheck;
-    if (s.startsWith('SELECT email, name FROM users')) return { get: jest.fn().mockReturnValue({ email: 'buyer@test.com', name: 'Buyer' }) };
-    return { run: jest.fn(), get: jest.fn(), all: jest.fn().mockReturnValue([]) };
+  db.query.mockImplementation(async (sql, params = []) => {
+    const s = String(sql).replace(/\s+/g, ' ').trim();
+    if (s.includes('FROM subscriptions s') && s.includes('next_order_at'))
+      return { rows: [theSub], rowCount: 1 };
+    if (s.startsWith('SELECT status, retry_count'))
+      return { rows: [{ status: currentStatus, retry_count: currentRetryCount }], rowCount: 1 };
+    if (s.startsWith('SELECT id FROM idempotency_keys')) {
+      if (idempotencyError) throw new Error('no such table');
+      return { rows: idempotencyRows, rowCount: idempotencyRows.length };
+    }
+    if (s.startsWith('SELECT id FROM orders'))
+      return { rows: fallbackRows, rowCount: fallbackRows.length };
+    if (s.startsWith('UPDATE products SET quantity = quantity -'))
+      return { rows: stockOk ? [{ id: theSub.product_id }] : [], rowCount: stockOk ? 1 : 0 };
+    if (s.startsWith('INSERT INTO orders')) return { rows: [{ id: 99 }], rowCount: 1 };
+    if (s.startsWith('UPDATE orders SET status = $1, stellar_tx_hash')) {
+      maps.updateOrder.run(...params);
+      return { rows: [], rowCount: 1 };
+    }
+    if (s.startsWith('UPDATE subscriptions SET next_order_at')) {
+      maps.updateSubSuccess.run(...params);
+      return { rows: [], rowCount: 1 };
+    }
+    if (s.startsWith('UPDATE orders SET status = $1')) {
+      maps.updateOrderFailed.run(...params);
+      return { rows: [], rowCount: 1 };
+    }
+    if (s.startsWith('UPDATE products SET quantity = quantity +')) {
+      maps.stockRestore.run(...params);
+      return { rows: [], rowCount: 1 };
+    }
+    if (s.includes("SET status = 'failed'")) {
+      maps.updateSubFailed.run(...params);
+      return { rows: [], rowCount: 1 };
+    }
+    if (s.startsWith('UPDATE subscriptions SET retry_count')) {
+      maps.updateSubRetry.run(...params);
+      return { rows: [], rowCount: 1 };
+    }
+    if (s.startsWith('SELECT email, name FROM users'))
+      return { rows: [{ email: 'buyer@test.com', name: 'Buyer' }], rowCount: 1 };
+    return { rows: [], rowCount: 1 };
   });
 
-  // transaction executes the callback immediately
-  db.transaction.mockImplementation((fn) => (...args) => fn(...args));
-
-  return prepareMap;
+  return maps;
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
@@ -143,11 +141,12 @@ beforeEach(() => {
   jest.clearAllMocks();
   // Restore nextOrderDate after jest.setup.js resetAllMocks
   nextOrderDate.mockReturnValue('2099-01-01T00:00:00.000Z');
+  sendPayment.mockResolvedValue('TXHASH_OK');
 });
 
 describe('processSubscriptions', () => {
   it('does nothing when no subscriptions are due', async () => {
-    db.prepare.mockReturnValue({ all: jest.fn().mockReturnValue([]) });
+    db.query.mockResolvedValueOnce({ rows: [], rowCount: 0 });
     await processSubscriptions();
     expect(sendPayment).not.toHaveBeenCalled();
   });
@@ -160,7 +159,7 @@ describe('processSubscriptions', () => {
 
     expect(sendPayment).toHaveBeenCalledWith(
       expect.objectContaining({
-        senderSecret: 'SBUYER',
+        senderSecret: `S${'A'.repeat(55)}`,
         receiverPublicKey: 'GFARMER',
         amount: 10, // 5 * 2
         memo: 'Sub#1',
@@ -189,10 +188,7 @@ describe('processSubscriptions', () => {
   });
 
   it('skips when paid order already exists (fallback idempotency)', async () => {
-    // db.query throws (no idempotency_keys table), fallback to orders check
-    const maps = setupDbMocks();
-    db.query.mockRejectedValue(new Error('no such table'));
-    maps.orderCheck.get.mockReturnValue({ id: 55 }); // paid order found
+    setupDbMocks({ idempotencyError: true, fallbackRows: [{ id: 55 }] });
     await processSubscriptions();
     expect(sendPayment).not.toHaveBeenCalled();
   });
@@ -251,7 +247,7 @@ describe('processSubscriptions', () => {
 
   it('does not double-charge on duplicate execution (second run skips via idempotency)', async () => {
     // First run succeeds
-    const maps = setupDbMocks();
+    setupDbMocks();
     sendPayment.mockResolvedValue('TXHASH_OK');
     await processSubscriptions();
     expect(sendPayment).toHaveBeenCalledTimes(1);
@@ -288,6 +284,6 @@ describe('processSubscriptions', () => {
     ].flat();
 
     const logStr = JSON.stringify(allLogCalls);
-    expect(logStr).not.toContain('SBUYER');
+    expect(logStr).not.toContain(`S${'A'.repeat(55)}`);
   });
 });

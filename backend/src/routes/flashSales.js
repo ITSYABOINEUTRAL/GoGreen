@@ -2,7 +2,7 @@ const router = require('express').Router();
 const db = require('../db/schema');
 const auth = require('../middleware/auth');
 const { err } = require('../middleware/error');
-const { invalidateProductCache } = require('../cache');
+const { invalidateProducts } = require('../cache');
 
 router.patch('/:id/flash-sale', auth, async (req, res) => {
   if (req.user.role !== 'farmer')
@@ -62,7 +62,7 @@ router.patch('/:id/flash-sale', auth, async (req, res) => {
     [flashSalePrice, flashSaleEndsAt ? flashSaleEndsAt.toISOString() : null, flashSaleStartsAt ? flashSaleStartsAt.toISOString() : null, id]
   );
 
-  await invalidateProductCache(id);
+  await invalidateProducts();
 
   const { rows: updatedRows } = await db.query(
     'SELECT id, price, flash_sale_price, flash_sale_starts_at, flash_sale_ends_at FROM products WHERE id = $1',
@@ -88,7 +88,7 @@ router.delete('/:id/flash-sale', auth, async (req, res) => {
     [id]
   );
 
-  await invalidateProductCache(id);
+  await invalidateProducts();
 
   res.json({ success: true });
 });

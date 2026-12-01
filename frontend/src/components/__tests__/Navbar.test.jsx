@@ -4,7 +4,9 @@ import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, expect, it, vi } from 'vitest';
 import Navbar from '../Navbar';
 
-const api = { getUnreadMessageCount: vi.fn(), getMessagesStreamUrl: vi.fn(() => '/stream') };
+const { api } = vi.hoisted(() => ({
+  api: { getUnreadMessageCount: vi.fn(), getMessagesStreamUrl: vi.fn(() => '/stream') },
+}));
 vi.mock('../../api/client', () => ({ api }));
 vi.mock('../../context/AuthContext', () => ({ useAuth: () => ({ user: { name: 'A', role: 'buyer' }, logout: vi.fn() }) }));
 vi.mock('../../context/ThemeContext', () => ({ useTheme: () => ({ theme: 'light', toggleTheme: vi.fn(), useSystemTheme: vi.fn(), isUsingSystemTheme: false }) }));
@@ -19,7 +21,7 @@ beforeEach(() => { global.EventSource = FakeEventSource; api.getUnreadMessageCou
 it('handles unread updates and drawer dismissal', async () => {
   const { unmount } = render(<MemoryRouter><Navbar /></MemoryRouter>);
   await screen.findByLabelText('2 unread messages');
-  fireEvent(stream.listeners.new_message, new Event('new_message'));
+  stream.listeners.new_message(new Event('new_message'));
   await screen.findByLabelText('3 unread messages');
   api.getUnreadMessageCount.mockResolvedValueOnce({ count: 0 }); fireEvent(window, new Event('messages:read'));
   await waitFor(() => expect(screen.queryByLabelText(/unread message/)).toBeNull());

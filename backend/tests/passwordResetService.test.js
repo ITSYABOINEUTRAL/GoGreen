@@ -14,7 +14,7 @@ describe('passwordResetService', () => {
       .mockResolvedValueOnce({ rows: [], rowCount: 1 })
       .mockResolvedValueOnce({ rows: [], rowCount: 1 });
 
-    const result = await createResetToken('USER@example.com');
+    const result = await createResetToken(db, 'USER@example.com');
 
     expect(result.user).toEqual({ id: 7, email: 'user@example.com' });
     expect(result.token).toMatch(/^[a-f0-9]{64}$/);
@@ -27,7 +27,7 @@ describe('passwordResetService', () => {
   it('rejects an invalid or expired token without updating a user', async () => {
     db.query.mockResolvedValueOnce({ rows: [], rowCount: 0 });
 
-    await expect(consumeResetToken('invalid-token', 'NewPassword123!')).resolves.toEqual({
+    await expect(consumeResetToken(db, 'invalid-token', 'NewPassword123!')).resolves.toEqual({
       ok: false,
       error: 'Token is invalid or expired.',
     });
@@ -39,9 +39,9 @@ describe('passwordResetService', () => {
       .mockResolvedValueOnce({ rows: [{ id: 12, user_id: 7 }], rowCount: 1 })
       .mockResolvedValueOnce({ rows: [], rowCount: 1 });
 
-    await expect(consumeResetToken('valid-token', 'NewPassword123!')).resolves.toEqual({ ok: true });
+    await expect(consumeResetToken(db, 'valid-token', 'NewPassword123!')).resolves.toEqual({ ok: true });
     expect(db.query).toHaveBeenCalledTimes(2);
     expect(db.query.mock.calls[0][0]).toMatch(/UPDATE password_reset_tokens/);
-    expect(db.query.mock.calls[1][0]).toMatch(/UPDATE users SET password_hash/);
+    expect(db.query.mock.calls[1][0]).toMatch(/UPDATE users SET password/);
   });
 });

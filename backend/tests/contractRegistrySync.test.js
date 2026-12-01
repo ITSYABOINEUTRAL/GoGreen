@@ -75,12 +75,12 @@ describe('fetchDeployments — retry and backoff', () => {
     makeFailingHorizonBuilder(rpcError);
 
     const promise = fetchDeployments(0);
+    const result = promise.catch((error) => error);
     // Advance timers through all backoff delays (5s, 10s, 20s)
-    for (let i = 0; i < 3; i++) {
-      await Promise.resolve(); // flush microtask
-      jest.runAllTimers();
+    for (const delay of [5000, 10000, 20000]) {
+      await jest.advanceTimersByTimeAsync(delay);
     }
-    await expect(promise).rejects.toThrow('ECONNREFUSED');
+    expect(await result).toBe(rpcError);
     expect(stellarConfig.server.operations).toHaveBeenCalledTimes(4); // 1 + 3 retries
   }, 10000);
 
@@ -89,11 +89,11 @@ describe('fetchDeployments — retry and backoff', () => {
     makeFailingHorizonBuilder(rpcError);
 
     const promise = fetchDeployments(0);
-    for (let i = 0; i < 3; i++) {
-      await Promise.resolve();
-      jest.runAllTimers();
+    const result = promise.catch(() => undefined);
+    for (const delay of [5000, 10000, 20000]) {
+      await jest.advanceTimersByTimeAsync(delay);
     }
-    await promise.catch(() => {});
+    await result;
     expect(logger.warn).toHaveBeenCalledTimes(3);
     expect(logger.warn).toHaveBeenCalledWith(
       '[contractRegistrySync] Horizon API error, retrying',
@@ -115,8 +115,7 @@ describe('fetchDeployments — retry and backoff', () => {
     stellarConfig.server.operations.mockReturnValue(builder);
 
     const promise = fetchDeployments(0);
-    await Promise.resolve();
-    jest.runAllTimers();
+    await jest.advanceTimersByTimeAsync(5000);
     const result = await promise;
     expect(result).toEqual([]);
     expect(builder.call).toHaveBeenCalledTimes(2);
@@ -131,11 +130,7 @@ describe('runSync — graceful failure on unreachable Horizon', () => {
     makeFailingHorizonBuilder(rpcError);
 
     const promise = runSync();
-    // Advance through retries
-    for (let i = 0; i < 5; i++) {
-      await Promise.resolve();
-      jest.runAllTimers();
-    }
+    await jest.advanceTimersByTimeAsync(35000);
 
     const result = await promise;
     expect(result).toMatchObject({ inserted: 0, skipped: 0 });
@@ -149,10 +144,7 @@ describe('runSync — graceful failure on unreachable Horizon', () => {
     makeFailingHorizonBuilder(new Error('socket hang up'));
 
     const promise = runSync();
-    for (let i = 0; i < 5; i++) {
-      await Promise.resolve();
-      jest.runAllTimers();
-    }
+    await jest.advanceTimersByTimeAsync(35000);
 
     await expect(promise).resolves.not.toThrow();
   }, 10000);
@@ -164,18 +156,9 @@ describe('startRegistrySync — startup failure is non-fatal', () => {
   it('does not propagate a startup sync failure to the caller', async () => {
     makeFailingHorizonBuilder(new Error('RPC down at startup'));
 
-    let interval;
-    expect(() => {
-      interval = startRegistrySync();
-    }).not.toThrow();
-
-    // Advance through all retries
-    for (let i = 0; i < 5; i++) {
-      await Promise.resolve();
-      jest.runAllTimers();
-    }
-
+    const interval = startRegistrySync();
     clearInterval(interval);
+    await jest.advanceTimersByTimeAsync(35000);
     // startRegistrySync itself should not have thrown
     expect(logger.info).toHaveBeenCalledWith(
       expect.stringContaining('[contractRegistrySync] Starting'),

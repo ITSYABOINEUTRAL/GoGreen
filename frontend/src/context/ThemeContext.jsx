@@ -31,8 +31,12 @@ export function ThemeProvider({ children }) {
     if (!useSystemTheme || typeof window === 'undefined' || !window.matchMedia) return;
     const media = window.matchMedia('(prefers-color-scheme: dark)');
     const handleChange = (event) => setTheme(event.matches ? 'dark' : 'light');
-    media.addEventListener('change', handleChange);
-    return () => media.removeEventListener('change', handleChange);
+    if (media.addEventListener) {
+      media.addEventListener('change', handleChange);
+      return () => media.removeEventListener('change', handleChange);
+    }
+    media.addListener?.(handleChange);
+    return () => media.removeListener?.(handleChange);
   }, [useSystemTheme]);
 
   const toggleTheme = useCallback(() => {

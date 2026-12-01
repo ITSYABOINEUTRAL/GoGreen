@@ -5,8 +5,8 @@
  * not covered by any Playwright project testMatch pattern.
  */
 
-import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
-import { matchesGlob } from '../../../../scripts/check-e2e-matrix-utils.js';
+import { describe, expect, it, beforeEach, afterEach } from 'vitest';
+import { matchesGlob } from '../../../scripts/check-e2e-matrix-utils.js';
 
 // ---------------------------------------------------------------------------
 // Unit tests for the glob-matching helper
@@ -35,7 +35,7 @@ describe('matchesGlob', () => {
 import { promises as fsp } from 'fs';
 import os from 'os';
 import path from 'path';
-import { getUnmatchedSpecs } from '../../../../scripts/check-e2e-matrix-utils.js';
+import { getUnmatchedSpecs } from '../../../scripts/check-e2e-matrix-utils.js';
 
 async function mkTmpDir() {
   return fsp.mkdtemp(path.join(os.tmpdir(), 'e2e-matrix-test-'));

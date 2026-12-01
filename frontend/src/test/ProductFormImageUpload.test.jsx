@@ -2,14 +2,14 @@ import React from 'react';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 
-vi.mock('../../api/client', () => ({
+vi.mock('../api/client', () => ({
   api: {
-    uploadImage: vi.fn(),
+    uploadProductImage: vi.fn(),
     createProduct: vi.fn(),
   },
 }));
 
-vi.mock('../../utils/useXlmRate', () => ({
+vi.mock('../utils/useXlmRate', () => ({
   useXlmRate: () => ({ usd: () => null }),
 }));
 
@@ -29,16 +29,26 @@ vi.mock('../components/ImageCropModal', () => ({
 }));
 
 import ProductForm from '../components/dashboard/ProductForm';
-import { api } from '../../api/client';
+import { api } from '../api/client';
 
 describe('ProductForm image upload handling (#1068)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    Object.defineProperty(URL, 'createObjectURL', {
+      value: vi.fn(() => 'blob:test-image'),
+      configurable: true,
+      writable: true,
+    });
+    Object.defineProperty(URL, 'revokeObjectURL', {
+      value: vi.fn(),
+      configurable: true,
+      writable: true,
+    });
   });
 
   it('disables submit button and shows loading state during slow image upload', async () => {
     const slowUpload = new Promise((resolve) => setTimeout(() => resolve({ imageUrl: 'http://test.com/image.jpg' }), 100));
-    api.uploadImage.mockReturnValue(slowUpload);
+    api.uploadProductImage.mockReturnValue(slowUpload);
     api.createProduct.mockResolvedValue({});
 
     const onProductAdded = vi.fn();
@@ -47,11 +57,11 @@ describe('ProductForm image upload handling (#1068)', () => {
     // Fill required fields
     fireEvent.change(screen.getByLabelText(/Product Name/i), { target: { value: 'Test Product' } });
     fireEvent.change(screen.getByLabelText(/Price \(XLM\)/i), { target: { value: '10' } });
-    fireEvent.change(screen.getByLabelText(/Quantity/i), { target: { value: '5' } });
+    fireEvent.change(screen.getByLabelText(/^Quantity$/i), { target: { value: '5' } });
 
     // Simulate image file selection
     const file = new File(['test'], 'test.jpg', { type: 'image/jpeg' });
-    const fileInput = screen.getByLabelText(/Product Image/i).closest('div').querySelector('input[type="file"]');
+    const fileInput = screen.getByRole('form', { name: 'Add product' }).querySelector('input[type="file"]');
     fireEvent.change(fileInput, { target: { files: [file] } });
 
     // Click confirm on crop modal
@@ -59,27 +69,20 @@ describe('ProductForm image upload handling (#1068)', () => {
       fireEvent.click(screen.getByText('Confirm'));
     });
 
-    // Submit button should be disabled during upload
-    const submitBtn = screen.getByRole('button', { name: /list product/i });
+    const submitBtn = screen.getByRole('button', { name: /dashboard\.listProduct/i });
+    fireEvent.click(submitBtn);
+
+    // Submit button stays disabled while the image upload is in flight.
     expect(submitBtn).toBeDisabled();
     expect(submitBtn).toHaveTextContent('dashboard.uploading');
 
-    // Wait for upload to complete
-    await waitFor(async () => {
-      expect(api.uploadImage).toHaveBeenCalled();
-    });
-
-    // Submit form
-    await act(async () => {
-      fireEvent.click(submitBtn);
-    });
-
-    expect(api.createProduct).toHaveBeenCalled();
+    await waitFor(() => expect(api.uploadProductImage).toHaveBeenCalled());
+    await waitFor(() => expect(api.createProduct).toHaveBeenCalled());
   });
 
   it('shows specific error message when image upload fails and preserves form state', async () => {
     const uploadError = new Error('Upload failed: network error');
-    api.uploadImage.mockRejectedValue(uploadError);
+    api.uploadProductImage.mockRejectedValue(uploadError);
     api.createProduct.mockResolvedValue({});
 
     const onProductAdded = vi.fn();
@@ -88,11 +91,11 @@ describe('ProductForm image upload handling (#1068)', () => {
     // Fill required fields
     fireEvent.change(screen.getByLabelText(/Product Name/i), { target: { value: 'Test Product' } });
     fireEvent.change(screen.getByLabelText(/Price \(XLM\)/i), { target: { value: '10' } });
-    fireEvent.change(screen.getByLabelText(/Quantity/i), { target: { value: '5' } });
+    fireEvent.change(screen.getByLabelText(/^Quantity$/i), { target: { value: '5' } });
 
     // Simulate image file selection
     const file = new File(['test'], 'test.jpg', { type: 'image/jpeg' });
-    const fileInput = screen.getByLabelText(/Product Image/i).closest('div').querySelector('input[type="file"]');
+    const fileInput = screen.getByRole('form', { name: 'Add product' }).querySelector('input[type="file"]');
     fireEvent.change(fileInput, { target: { files: [file] } });
 
     // Click confirm on crop modal
@@ -101,7 +104,7 @@ describe('ProductForm image upload handling (#1068)', () => {
     });
 
     // Submit form
-    const submitBtn = screen.getByRole('button', { name: /list product/i });
+    const submitBtn = screen.getByRole('button', { name: /dashboard\.listProduct/i });
     await act(async () => {
       fireEvent.click(submitBtn);
     });
@@ -114,7 +117,7 @@ describe('ProductForm image upload handling (#1068)', () => {
     // Form fields should be preserved
     expect(screen.getByLabelText(/Product Name/i)).toHaveValue('Test Product');
     expect(screen.getByLabelText(/Price \(XLM\)/i)).toHaveValue('10');
-    expect(screen.getByLabelText(/Quantity/i)).toHaveValue('5');
+    expect(screen.getByLabelText(/^Quantity$/i)).toHaveValue('5');
 
     // Product should not be created
     expect(api.createProduct).not.toHaveBeenCalled();
@@ -122,7 +125,7 @@ describe('ProductForm image upload handling (#1068)', () => {
   });
 
   it('allows product creation without image when image upload is skipped', async () => {
-    api.uploadImage.mockReturnValue({ imageUrl: 'http://test.com/image.jpg' });
+    api.uploadProductImage.mockReturnValue({ imageUrl: 'http://test.com/image.jpg' });
     api.createProduct.mockResolvedValue({});
 
     const onProductAdded = vi.fn();
@@ -131,10 +134,10 @@ describe('ProductForm image upload handling (#1068)', () => {
     // Fill required fields without image
     fireEvent.change(screen.getByLabelText(/Product Name/i), { target: { value: 'Test Product' } });
     fireEvent.change(screen.getByLabelText(/Price \(XLM\)/i), { target: { value: '10' } });
-    fireEvent.change(screen.getByLabelText(/Quantity/i), { target: { value: '5' } });
+    fireEvent.change(screen.getByLabelText(/^Quantity$/i), { target: { value: '5' } });
 
     // Submit form
-    const submitBtn = screen.getByRole('button', { name: /list product/i });
+    const submitBtn = screen.getByRole('button', { name: /dashboard\.listProduct/i });
     await act(async () => {
       fireEvent.click(submitBtn);
     });

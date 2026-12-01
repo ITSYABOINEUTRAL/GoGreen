@@ -175,57 +175,10 @@ const s = {
   address: { fontSize: 12, color: '#888', marginTop: 4 },
 };
 
-const EMPTY_FORM = {
-  name: '',
-  description: '',
-  price: '',
-  quantity: '',
-  unit: 'kg',
-  category: 'other',
-  min_order_quantity: '',
-  batch_id: '',
-  pricing_type: 'unit',
-  min_weight: '',
-  max_weight: '',
-  pricing_model: 'fixed',
-  min_price: '',
-  is_preorder: false,
-  preorder_delivery_date: '',
-  allergens: [],
-  allowed_regions: [],
-  nutrition: {
-    calories: '',
-    protein: '',
-    carbs: '',
-    fat: '',
-    fiber: '',
-    vitamins: {},
-  },
-};
-
 const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const MAX_SIZE_MB = 5;
 const MAX_SIZE_BYTES = MAX_SIZE_MB * 1024 * 1024;
-
-const STATUS_COLOR = {
-  pending: '#e67e22',
-  paid: '#2d6a4f',
-  processing: '#1a6b8a',
-  shipped: '#006d77',
-  delivered: '#2d6a4f',
-  cancelled: '#c0392b',
-  refunded: '#888',
-};
-const STATUS_ICON = {
-  pending: '⏳',
-  paid: '✅',
-  processing: '⚙️',
-  shipped: '📦',
-  delivered: '🎉',
-  cancelled: '❌',
-  refunded: '↩️',
-};
-const FARMER_STATUSES = ['processing', 'shipped', 'delivered', 'cancelled'];
+const MAX_IMAGES = 6;
 const LOW_STOCK_THRESHOLD = Number(import.meta.env.VITE_LOW_STOCK_THRESHOLD || 5);
 
 // Price tiers are an editable list (add/remove), so each row needs a stable
@@ -241,7 +194,6 @@ export default function Dashboard() {
   const { t } = useTranslation();
   const { rate } = useXlmRate();
   const [products, setProducts] = useState([]);
-  const [inlineEditing, setInlineEditing] = useState({}); // { [productId_field]: true }
   const [restockVals, setRestockVals] = useState({});
   const [harvestBatches, setHarvestBatches] = useState([]);
   const productsRef = useRef([]);
@@ -258,16 +210,6 @@ export default function Dashboard() {
   const [earnings, setEarnings] = useState(null);
   const [claiming, setClaiming] = useState(false);
   const [claimMsg, setClaimMsg] = useState(null);
-
-  // bundle state
-  const [bundles, setBundles] = useState([]);
-  const [bundleForm, setBundleForm] = useState({
-    name: '',
-    description: '',
-    price: '',
-    items: [{ product_id: '', quantity: 1 }],
-  });
-  const [bundleMsg, setBundleMsg] = useState(null);
 
   // bundle discount state
   const [bundleDiscounts, setBundleDiscounts] = useState([]);
@@ -291,7 +233,6 @@ export default function Dashboard() {
   const avatarInputRef = useRef(null);
 
   // CSV upload state
-  const [csvFile, setCsvFile] = useState(null);
   const [csvUploading, setCsvUploading] = useState(false);
   const [csvResult, setCsvResult] = useState(null);
   const csvInputRef = useRef(null);
@@ -367,7 +308,6 @@ export default function Dashboard() {
   const [calendarWeeks, setCalendarWeeks] = useState([]);
   const [calendarSaving, setCalendarSaving] = useState(false);
   // Cooperative / multisig state
-  const [cooperatives, setCooperatives] = useState([]);
   const [pendingTxs, setPendingTxs] = useState([]);
   const [signingTxId, setSigningTxId] = useState(null);
 
@@ -410,7 +350,7 @@ export default function Dashboard() {
     }
   }
 
-  async function load() {
+  const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
@@ -418,7 +358,6 @@ export default function Dashboard() {
         productsRes,
         salesRes,
         profileRes,
-        bundlesRes,
         coopsRes,
         batchesRes,
         forecastRes,
@@ -426,7 +365,6 @@ export default function Dashboard() {
         api.getMyProducts().catch(() => ({ data: [] })),
         api.getSales().catch(() => ({ data: [] })),
         user?.id ? api.getFarmer(user.id).catch(() => ({})) : Promise.resolve({}),
-        api.getBundles().catch(() => ({ data: [] })),
         api.getCooperatives().catch(() => ({ data: [] })),
         api.getHarvestBatches().catch(() => ({ data: [] })),
         api.getForecast().catch(() => ({ data: [] })),
@@ -434,10 +372,8 @@ export default function Dashboard() {
 
       setProducts(productsRes.data ?? productsRes);
       setSales(salesRes.data ?? salesRes);
-      setBundles((bundlesRes.data ?? []).filter((b) => b.farmer_id === user?.id));
       setHarvestBatches(batchesRes?.data ?? []);
       const coops = coopsRes.data ?? [];
-      setCooperatives(coopsRes.data ?? []);
 
       const forecastMap = {};
       (forecastRes.data ?? []).forEach((item) => {
@@ -481,7 +417,7 @@ export default function Dashboard() {
     } finally {
       setLoading(false);
     }
-  }
+  }, [user?.id]);
 
   useEffect(() => {
     productsRef.current = products;
@@ -489,20 +425,10 @@ export default function Dashboard() {
 
   useEffect(() => {
     load();
-    // Load current profile
-    if (user?.id) {
-      api.getFarmer(user.id)
-        .then(res => {
-          const d = res.data;
-          setProfile({ bio: d.bio || '', location: d.location || '', avatar_url: d.avatar_url || '', federation_name: d.federation_name || '', latitude: d.latitude ?? '', longitude: d.longitude ?? '', farm_address: d.farm_address || '' });
-          if (d.avatar_url) setAvatarPreview(d.avatar_url);
-        })
-        .catch(() => {});
-    }
     if (typeof api.getCreatorEarnings === 'function') {
       api.getCreatorEarnings().then(res => setEarnings(res.data ?? res)).catch(() => {});
     }
-  }, [user?.id]);
+  }, [load]);
 
   async function handleClaimEarnings() {
     setClaiming(true);
@@ -516,58 +442,6 @@ export default function Dashboard() {
     } finally {
       setClaiming(false);
     }
-  }
-
-  async function handleCreateBatch(e) {
-    e?.preventDefault?.();
-    setBatchMsg(null);
-    const code = batchForm.batch_code.trim();
-    const date = batchForm.harvest_date.trim();
-    if (!code || !date) {
-      setBatchMsg({ type: 'err', text: 'Batch code and harvest date are required.' });
-      return;
-    }
-    try {
-      await api.createHarvestBatch({
-        batch_code: code,
-        harvest_date: date,
-        notes: batchForm.notes.trim() || undefined,
-      });
-      setBatchForm({ batch_code: '', harvest_date: '', notes: '' });
-      setBatchMsg({ type: 'ok', text: 'Harvest batch created.' });
-      await load();
-    } catch (err) {
-      setBatchMsg({ type: 'err', text: getErrorMessage(err) });
-    }
-  }
-
-  function validateAndSetImage(file) {
-    setImageErr('');
-    if (!ALLOWED_TYPES.includes(file.type)) {
-      setImageErr('Only JPEG, PNG, or WebP images are allowed.');
-      return false;
-    }
-    if (file.size > MAX_SIZE_BYTES) {
-      setImageErr(`Image must be ${MAX_SIZE_MB} MB or smaller.`);
-      return false;
-    }
-    setImageFile(file);
-    setPreviewUrl(URL.createObjectURL(file));
-    setImageUrl(null); // reset confirmed URL until uploaded
-    return true;
-  }
-
-  function handleFileChange(e) {
-    const file = e.target.files?.[0];
-    if (file) validateAndSetImage(file);
-    e.target.value = ''; // allow re-selecting same file
-  }
-
-  function handleDrop(e) {
-    e.preventDefault();
-    setDragOver(false);
-    const file = e.dataTransfer.files?.[0];
-    if (file) validateAndSetImage(file);
   }
 
   useEffect(() => {
@@ -636,74 +510,6 @@ export default function Dashboard() {
       setProfileMsg({ type: 'ok', text: t('dashboard.profileUpdated') });
     } catch (err) {
       setProfileMsg({ type: 'err', text: getErrorMessage(err) });
-    }
-  }
-
-  async function handleAdd(e) {
-    e.preventDefault();
-    setMsg(null);
-    const newErrors = {};
-    if (form.is_preorder) {
-      if (!form.preorder_delivery_date) {
-        newErrors.preorder_delivery_date = 'Date must be in YYYY-MM-DD format';
-      } else if (!/^\d{4}-\d{2}-\d{2}$/.test(form.preorder_delivery_date)) {
-        newErrors.preorder_delivery_date = 'Date must be in YYYY-MM-DD format';
-      }
-    }
-    if (Object.keys(newErrors).length > 0) { setFormErrors(newErrors); return; }
-    setFormErrors({});
-    let finalImageUrl = imageUrl;
-
-    if (imageFile) {
-      setUploading(true);
-      try {
-        const res = await api.uploadProductImage(imageFile);
-        finalImageUrl = res.imageUrl;
-      } catch (err) {
-        setUploading(false);
-        setMsg({ type: 'err', text: `Image upload failed: ${err.message}` });
-        return;
-      }
-      setUploading(false);
-    }
-
-    try {
-      // Prepare nutrition data
-      const nutritionData = {};
-      if (form.nutrition.calories) nutritionData.calories = parseFloat(form.nutrition.calories);
-      if (form.nutrition.protein) nutritionData.protein = parseFloat(form.nutrition.protein);
-      if (form.nutrition.carbs) nutritionData.carbs = parseFloat(form.nutrition.carbs);
-      if (form.nutrition.fat) nutritionData.fat = parseFloat(form.nutrition.fat);
-      if (form.nutrition.fiber) nutritionData.fiber = parseFloat(form.nutrition.fiber);
-
-      const batchId = form.batch_id ? parseInt(form.batch_id, 10) : undefined;
-
-      await api.createProduct({
-        ...form,
-        price: parseFloat(form.price),
-        quantity: parseInt(form.quantity),
-        pricing_model: form.pricing_model,
-        min_price: form.pricing_model === 'pwyw' ? parseFloat(form.min_price) : undefined,
-        is_preorder: form.is_preorder ? 1 : 0,
-        preorder_delivery_date: form.is_preorder ? form.preorder_delivery_date : null,
-        image_url: finalImageUrl || undefined,
-        nutrition: Object.keys(nutritionData).length > 0 ? nutritionData : undefined,
-        pricing_type: form.pricing_type || 'unit',
-        min_weight: form.pricing_type === 'weight' ? parseFloat(form.min_weight) : undefined,
-        max_weight: form.pricing_type === 'weight' ? parseFloat(form.max_weight) : undefined,
-        min_order_quantity: form.min_order_quantity ? parseInt(form.min_order_quantity) : undefined,
-        allergens: form.allergens && form.allergens.length > 0 ? form.allergens : undefined,
-        allowed_regions: form.allowed_regions && form.allowed_regions.length > 0 ? form.allowed_regions : undefined,
-        available_from: form.available_from || undefined,
-        available_until: form.available_until || undefined,
-        batch_id: Number.isFinite(batchId) ? batchId : undefined,
-      });
-      setMsg({ type: 'ok', text: t('dashboard.productListedOk') });
-      setForm({ ...EMPTY_FORM });
-      removeImage();
-      load();
-    } catch (err) {
-      setMsg({ type: 'err', text: err.message });
     }
   }
 
@@ -816,10 +622,8 @@ export default function Dashboard() {
   }
 
   async function handleRejectReturn(orderId) {
-    const reason = window.prompt('Reason for rejection (optional):');
-    if (reason === null) return;
     try {
-      await api.rejectReturn(orderId, reason);
+      await api.rejectReturn(orderId, '');
       setSalesMsg((prev) => ({ ...prev, [orderId]: { type: 'ok', text: 'Return rejected' } }));
       load();
     } catch (e) {
@@ -1114,6 +918,8 @@ export default function Dashboard() {
           content="Manage your product listings, track sales, and grow your farm business on GoGreen."
         />
       </Helmet>
+      {loading && <div role="status" style={{ marginBottom: 12 }}>Loading dashboard…</div>}
+      {error && <div role="alert" style={{ ...s.msg, background: '#fee', color: '#c0392b' }}>{error}</div>}
       <div
         style={{
           display: 'flex',
@@ -1283,6 +1089,15 @@ export default function Dashboard() {
                     }}
                   >
                     📅 Calendar
+                  </button>
+                  <button
+                    style={{ ...s.btn, padding: '4px 10px', fontSize: 12, background: '#6c757d' }}
+                    onClick={() => {
+                      setQrProductId(p.id);
+                      setQrProductName(p.name);
+                    }}
+                  >
+                    {t('dashboard.productQr')}
                   </button>
                   <label
                     style={{

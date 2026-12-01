@@ -55,7 +55,7 @@ export default function AuctionCard({ auction: initialAuction, onBid }) {
         const fresh = res.data ?? res;
         lastServerAuction.current = fresh;
         setPollError(false);
-        setAuction(prev => {
+        setAuction(_prev => {
           // Keep optimistic bid if it's higher than server data
           if (optimisticBid.current && optimisticBid.current > (fresh.current_bid ?? fresh.start_price)) {
             return { ...fresh, current_bid: optimisticBid.current };

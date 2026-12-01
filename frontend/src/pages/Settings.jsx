@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+﻿import React, { useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
@@ -281,7 +281,7 @@ function SettingsAccountBody({ showToast }) {
       <div style={{ ...s.card, border: '1px solid #ffc107' }}>
         <div style={s.section}>Wallet Consolidation</div>
         <div style={s.desc}>
-          Merge this account's Stellar wallet into another address. All XLM will be transferred and the source account will be permanently closed on the ledger. This action is irreversible.
+          Merge this account&apos;s Stellar wallet into another address. All XLM will be transferred and the source account will be permanently closed on the ledger. This action is irreversible.
         </div>
         <button style={{ ...s.btnDanger, background: '#e67e22' }} onClick={openMergeModal}>
           Merge Wallet
@@ -293,7 +293,7 @@ function SettingsAccountBody({ showToast }) {
           <div style={s.modal} onClick={e => e.stopPropagation()}>
             <div style={s.modalTitle} id="merge-modal-title">Merge Wallet</div>
             <div style={s.warning}>
-              <strong>⚠️ This is irreversible.</strong> All XLM will be transferred to the destination and your current Stellar account will be permanently closed.
+              <strong>Warning: This is irreversible.</strong> All XLM will be transferred to the destination and your current Stellar account will be permanently closed.
             </div>
             {mergeSuccess ? (
               <>
@@ -469,7 +469,7 @@ function SeedPhraseBackup() {
       {!mnemonic ? (
         <form onSubmit={handleReveal} noValidate>
           <div style={s.warn}>
-            ⚠️ Your seed phrase gives full access to your wallet. Only view it in a private location.
+            Warning: Your seed phrase gives full access to your wallet. Only view it in a private location.
           </div>
           <label style={s.label} htmlFor="sp-password">Confirm your password to reveal</label>
           <input

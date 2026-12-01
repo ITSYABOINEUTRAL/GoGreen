@@ -16,7 +16,7 @@ jest.mock('../middleware/auth', () => (req, _res, next) => {
   req.user = { id: 1, role: 'admin' };
   next();
 });
-jest.mock('../middleware/adminAuth', () => (_req, _res, next) => next());
+jest.mock('../middleware/requireAdmin', () => (_req, _res, next) => next());
 
 const announcementsRouter = require('../routes/announcements');
 

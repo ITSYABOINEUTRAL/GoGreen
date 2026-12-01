@@ -5,6 +5,8 @@
  * These tests verify the AutomaticOrderProcessor works with the real system components.
  */
 
+jest.unmock('../services/AutomaticOrderProcessor');
+
 const AutomaticOrderProcessor = require('../services/AutomaticOrderProcessor');
 const WaitlistService = require('../services/WaitlistService');
 
@@ -230,7 +232,6 @@ module.exports = { TestDataGenerator };
 describe('#805 — AutomaticOrderProcessor waitlist processing', () => {
   const db = require('../db/schema');
   const mailer = require('../utils/mailer');
-  const stellar = require('../utils/stellar');
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -257,10 +258,10 @@ describe('#805 — AutomaticOrderProcessor waitlist processing', () => {
     expect(result.code).toBe('INSUFFICIENT_BALANCE');
 
     // Verify UPDATE payment_failed was called
-    const calls = db.query.mock.calls.map(([sql]) => sql);
-    expect(calls.some((s) => s.includes('payment_failed'))).toBe(true);
+    const calls = db.query.mock.calls;
+    expect(calls.some(([sql, params]) => sql.includes('UPDATE orders SET status') && params.includes('payment_failed'))).toBe(true);
     // Verify stock was restored
-    expect(calls.some((s) => s.includes('quantity = quantity +'))).toBe(true);
+    expect(calls.some(([sql]) => sql.includes('quantity = quantity +'))).toBe(true);
   });
 
   test('processWaitlistOnRestock marks entry status=payment_failed and sends mailer on failure', async () => {

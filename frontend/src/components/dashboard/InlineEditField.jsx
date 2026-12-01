@@ -62,6 +62,7 @@ export default function InlineEditField({ value, type = 'number', min, max, step
         role="button"
         tabIndex={0}
         title="Click to edit"
+        aria-label="Click to edit"
         onClick={startEdit}
         onKeyDown={(e) => e.key === 'Enter' && startEdit()}
         style={{ cursor: 'pointer', borderBottom: '1px dashed #aaa', ...(style || {}) }}

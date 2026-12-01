@@ -79,7 +79,7 @@ router.post('/', auth, validate.dispute, async (req, res, next) => {
     sendPushToUser(order.farmer_id, { title: 'Dispute Opened', body: `A dispute has been filed against order #${order_id}.` })
       .catch(() => {});
 
-    res.status(201).json({ id: disputeId, order_id, status: 'open', message: 'Dispute filed' });
+    res.status(201).json({ id: disputeId, disputeId, order_id, status: 'open', message: 'Dispute filed' });
   } catch (err) {
     next(err);
   }

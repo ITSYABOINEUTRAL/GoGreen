@@ -5,8 +5,8 @@ const auth = require('../middleware/auth');
 const validate = require('../middleware/validate');
 const cache = require('../cache');
 const createPerUserRateLimiter = require('../middleware/rateLimitPerUser');
+const stellar = require('../utils/stellar');
 const {
-  isTestnet,
   getBalance,
   getAllBalances,
   getTransactions,
@@ -17,7 +17,7 @@ const {
   mergeAccount,
   lookupFederationAddress,
   server,
-} = require('../utils/stellar');
+} = stellar;
 const { resolveFederationAddress, FederationError } = require('../utils/stellar-accounts');
 const { claimBalance } = require('../utils/stellar-payments');
 const { err } = require('../middleware/error');
@@ -175,7 +175,7 @@ router.get('/transactions', auth, async (req, res) => {
  *                 message: { type: string }
  *                 balance: { type: number }
  *       429:
- *         description: Rate limit exceeded (3 requests per hour)
+ *         description: Rate limit exceeded (5 requests per hour)
  *         content:
  *           application/json:
  *             schema:
@@ -186,10 +186,18 @@ router.get('/transactions', auth, async (req, res) => {
  *                 code: { type: string }
  *                 retryAfter: { type: number }
  */
-const fundLimiter = createPerUserRateLimiter(3, 60 * 60 * 1000); // 3 requests per hour
+const fundLimiter = createPerUserRateLimiter(5, 60 * 60 * 1000, {
+  message: 'Funding limit reached, try again in an hour',
+  code: 'rate_limited',
+});
+const sendLimiter = createPerUserRateLimiter(
+  () => parseInt(process.env.RATE_LIMIT_SEND_MAX || '5', 10),
+  60 * 1000,
+  { message: 'Too many send requests, slow down', code: 'rate_limited' },
+);
 
 router.post('/fund', auth, fundLimiter, async (req, res) => {
-  if (!isTestnet) return err(res, 400, 'Only available on testnet', 'testnet_only');
+  if (!stellar.isTestnet) return err(res, 400, 'Only available on testnet', 'testnet_only');
 
   const { rows } = await db.query('SELECT stellar_public_key FROM users WHERE id = $1', [
     req.user.id,
@@ -217,7 +225,7 @@ router.post('/fund', auth, fundLimiter, async (req, res) => {
  *     summary: Send XLM to another address
  *     tags: [Wallet]
  */
-router.post('/send', auth, validate.sendXLM, async (req, res) => {
+router.post('/send', auth, sendLimiter, validate.sendXLM, async (req, res) => {
   const { destination, memo } = req.body;
   const amount = parseFloat(req.body.amount);
 

@@ -7,10 +7,11 @@ const request = require('supertest');
 const express = require('express');
 const walletBudgetRouter = require('../routes/walletBudget');
 const db = require('../db/schema');
+let mockRole = 'buyer';
 
 jest.mock('../db/schema');
 jest.mock('../middleware/auth', () => (req, res, next) => {
-  req.user = { id: 100, role: 'buyer' };
+  req.user = { id: 100, role: mockRole };
   next();
 });
 jest.mock('../middleware/validate', () => ({
@@ -20,6 +21,10 @@ jest.mock('../middleware/validate', () => ({
 const app = express();
 app.use(express.json());
 app.use('/api/wallet', walletBudgetRouter);
+
+beforeEach(() => {
+  mockRole = 'buyer';
+});
 
 describe('GET /api/wallet/budget', () => {
   beforeEach(() => {
@@ -67,16 +72,8 @@ describe('GET /api/wallet/budget', () => {
   });
 
   test('only buyers can access budget', async () => {
-    const farmerApp = express();
-    farmerApp.use(express.json());
-    jest.mock('../middleware/auth', () => (req, res, next) => {
-      req.user = { id: 300, role: 'farmer' };
-      next();
-    }, { virtual: true });
-    farmerApp.use('/api/wallet', walletBudgetRouter);
-
-    const res = await request(farmerApp).get('/api/wallet/budget');
-
+    mockRole = 'farmer';
+    const res = await request(app).get('/api/wallet/budget');
     expect(res.status).toBe(403);
   });
 });
@@ -151,14 +148,14 @@ describe('PUT /api/wallet/budget', () => {
     const res = await request(app).put('/api/wallet/budget').send({ limit_xlm: -50 });
 
     expect(res.status).toBe(400);
-    expect(res.body.error).toBe('limit_xlm must be a non-negative number or null');
+    expect(res.body.message).toBe('limit_xlm must be a non-negative number or null');
   });
 
   test('rejects non-numeric budget', async () => {
     const res = await request(app).put('/api/wallet/budget').send({ limit_xlm: 'invalid' });
 
     expect(res.status).toBe(400);
-    expect(res.body.error).toBe('limit_xlm must be a non-negative number or null');
+    expect(res.body.message).toBe('limit_xlm must be a non-negative number or null');
   });
 });
 

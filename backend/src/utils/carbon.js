@@ -19,6 +19,24 @@ function toNonNegativeNumber(value) {
   return Number.isFinite(number) && number >= 0 ? number : null;
 }
 
+function getCategoryDefault(category) {
+  return CATEGORY_DEFAULTS[category] ?? CATEGORY_DEFAULTS.other;
+}
+
+function calculateTransportEmissions(distanceKm, quantity) {
+  const distance = toNonNegativeNumber(distanceKm);
+  const units = toNonNegativeNumber(quantity);
+  if (!distance || !units) return 0;
+  return parseFloat(((distance * 0.1) / units).toFixed(2));
+}
+
+function calculateSavingsPercent(localCarbonKg, supermarketCarbonKg) {
+  const local = toNonNegativeNumber(localCarbonKg);
+  const supermarket = toNonNegativeNumber(supermarketCarbonKg);
+  if (local === null || supermarket === null || supermarket <= 0) return 0;
+  return Math.round(Math.min(100, Math.max(0, ((supermarket - local) / supermarket) * 100)));
+}
+
 /**
  * Estimate carbon footprint for a product
  * @param {Object} product - Product with category and optional carbon_kg_per_unit
@@ -35,17 +53,14 @@ function estimateCarbonFootprint(product, quantity, distanceKm = 0) {
 
   // Use farmer-provided value or category default
   const suppliedCarbon = toNonNegativeNumber(product.carbon_kg_per_unit);
-  const baseCarbon = suppliedCarbon ?? CATEGORY_DEFAULTS[product.category] ?? CATEGORY_DEFAULTS.other;
+  const baseCarbon = suppliedCarbon ?? getCategoryDefault(product.category);
   const distance = toNonNegativeNumber(distanceKm) ?? 0;
 
-  // Add transport emissions (0.1 kg CO2 per km per unit, simplified)
-  const transportCarbon = distance > 0 ? (distance * 0.1) / quantity : 0;
+  const transportCarbon = calculateTransportEmissions(distance, quantity);
 
   const carbonKg = (baseCarbon + transportCarbon) * quantity;
   const supermarketCarbonKg = carbonKg * SUPERMARKET_MULTIPLIER;
-  const savingsPercent = supermarketCarbonKg === 0
-    ? 0
-    : Math.min(100, Math.max(0, Math.round(((supermarketCarbonKg - carbonKg) / supermarketCarbonKg) * 100)));
+  const savingsPercent = calculateSavingsPercent(carbonKg, supermarketCarbonKg);
 
   return {
     carbonKg: parseFloat(carbonKg.toFixed(2)),
@@ -83,4 +98,7 @@ module.exports = {
   estimateCarbonFootprint,
   calculateDistance,
   CATEGORY_DEFAULTS,
+  getCategoryDefault,
+  calculateTransportEmissions,
+  calculateSavingsPercent,
 };

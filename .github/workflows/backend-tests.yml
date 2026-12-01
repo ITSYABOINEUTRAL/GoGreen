@@ -12,7 +12,7 @@ jobs:
   # are caught in CI before they reach production.
   # ---------------------------------------------------------------------------
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     strategy:
       fail-fast: false
@@ -47,7 +47,7 @@ jobs:
     env:
       NODE_ENV: test
       PORT: 4000
-      JWT_SECRET: ci-test-secret
+      JWT_SECRET: ci-test-secret-0123456789abcdef
       STELLAR_NETWORK: testnet
       SMTP_HOST: ""
       SKIP_CONTRACT_TESTS: 'true'

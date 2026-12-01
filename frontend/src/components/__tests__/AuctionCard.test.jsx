@@ -1,9 +1,9 @@
 import React from 'react';
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { render, screen, fireEvent, act } from '@testing-library/react';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import AuctionCard from '../AuctionCard';
 
-const api = { getAuction: vi.fn(), placeBid: vi.fn() };
+const api = vi.hoisted(() => ({ getAuction: vi.fn(), placeBid: vi.fn() }));
 vi.mock('../../api/client', () => ({ api }));
 
 const baseAuction = {
@@ -39,16 +39,19 @@ describe('AuctionCard – optimistic bid revert', () => {
     const polledAuction = { ...baseAuction, current_bid: 15 };
     api.getAuction.mockResolvedValueOnce(polledAuction);
     await act(async () => {
-      vi.advanceTimersByTime(5000);
-      await Promise.resolve();
+      await vi.advanceTimersByTimeAsync(5000);
     });
+    expect(screen.getByText('15 XLM')).toBeInTheDocument();
 
     api.placeBid.mockRejectedValueOnce(new Error('bid too low'));
     const input = screen.getByPlaceholderText(/Bid >/);
     fireEvent.change(input, { target: { value: '12' } });
-    fireEvent.click(screen.getByText('Place Bid'));
+    await act(async () => {
+      fireEvent.click(screen.getByText('Place Bid'));
+      await Promise.resolve();
+    });
 
-    await waitFor(() => expect(screen.getByText(/bid too low/i)).toBeInTheDocument());
+    expect(screen.getByText(/bid too low/i)).toBeInTheDocument();
     expect(screen.getByText('15 XLM')).toBeInTheDocument();
   });
 });
@@ -58,10 +61,9 @@ describe('AuctionCard – poll error state', () => {
     setup();
     api.getAuction.mockRejectedValueOnce(new Error('network'));
     await act(async () => {
-      vi.advanceTimersByTime(5000);
-      await Promise.resolve();
+      await vi.advanceTimersByTimeAsync(5000);
     });
-    await waitFor(() => expect(screen.getByText('Live updates paused')).toBeInTheDocument());
+    expect(screen.getByText('Live updates paused')).toBeInTheDocument();
   });
 
   it('a subsequent successful poll clears the poll-error indicator', async () => {
@@ -69,16 +71,14 @@ describe('AuctionCard – poll error state', () => {
 
     api.getAuction.mockRejectedValueOnce(new Error('network'));
     await act(async () => {
-      vi.advanceTimersByTime(5000);
-      await Promise.resolve();
+      await vi.advanceTimersByTimeAsync(5000);
     });
-    await waitFor(() => expect(screen.getByText('Live updates paused')).toBeInTheDocument());
+    expect(screen.getByText('Live updates paused')).toBeInTheDocument();
 
     api.getAuction.mockResolvedValueOnce({ ...baseAuction });
     await act(async () => {
-      vi.advanceTimersByTime(5000);
-      await Promise.resolve();
+      await vi.advanceTimersByTimeAsync(5000);
     });
-    await waitFor(() => expect(screen.queryByText('Live updates paused')).toBeNull());
+    expect(screen.queryByText('Live updates paused')).toBeNull();
   });
 });

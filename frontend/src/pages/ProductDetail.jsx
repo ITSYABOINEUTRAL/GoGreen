@@ -11,7 +11,6 @@ import { useXlmRate } from '../utils/useXlmRate';
 import { calculateHaversineDistance, formatDistanceLabel } from '../utils/distance';
 import { buildSrcSet } from '../utils/imageUtils';
 import StarRating from '../components/StarRating';
-import Spinner from '../components/Spinner';
 import FlashSaleCountdown from '../components/FlashSaleCountdown';
 import ShareButtons from '../components/ShareButtons';
 import PriceHistoryChart from '../components/PriceHistoryChart';
@@ -43,7 +42,7 @@ function LazyMapView(props) {
     </div>
   );
 }
-import QRCode from 'qrcode.react';
+import { QRCodeSVG as QRCode } from 'qrcode.react';
 import { useReviewForm } from '../hooks/useReviewForm';
 import { usePaymentLink } from '../hooks/usePaymentLink';
 import { addRecentlyViewed } from '../utils/recentlyViewed';
@@ -128,13 +127,12 @@ export default function ProductDetail() {
   const navigate = useNavigate();
   const [product, setProduct] = useState(null);
   const [productNotFound, setProductNotFound] = useState(false);
+  const [productLoading, setProductLoading] = useState(true);
   const [reviews, setReviews] = useState([]);
   const [qty, setQty] = useState(1);
   const [weight, setWeight] = useState('');
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState(null);
-  const [confirming, setConfirming] = useState(null); // { orderId, startedAt }
-   const [progress, setProgress] = useState(0);
    const [error, setError] = useState('');
    const { usd } = useXlmRate();
   const [addresses, setAddresses] = useState([]);
@@ -152,7 +150,7 @@ export default function ProductDetail() {
   const [waitlistPosition, setWaitlistPosition] = useState(null);
   const [waitlistLoading, setWaitlistLoading] = useState(false);
   const [waitlistError, setWaitlistError] = useState('');
-  const [buyerLocation, setBuyerLocation] = useState(null);
+  const [, setBuyerLocation] = useState(null);
   const [distanceLabel, setDistanceLabel] = useState('');
   const [distanceLoading, setDistanceLoading] = useState(false);
   const [distanceError, setDistanceError] = useState('');
@@ -297,11 +295,13 @@ export default function ProductDetail() {
    const review = useReviewForm(id, { onSuccess: handleReviewSuccess });
    const { setReviewOrderId } = review;
 
-   const { paymentLinkData, paymentLinkLoading, paymentLinkError, generatePaymentLink, setPaymentLinkError } = usePaymentLink();
+  const { paymentLinkData, paymentLinkLoading, paymentLinkError, generatePaymentLink, setPaymentLinkError, setPaymentLinkData } = usePaymentLink();
 
    useEffect(() => {
+    setProductLoading(true);
+    setProductNotFound(false);
     api.getProduct(id).then(res => {
-      const p = res.data ?? res;
+      const p = res && Object.prototype.hasOwnProperty.call(res, 'data') ? res.data : res;
       if (!p) {
         setProductNotFound(true);
         return;
@@ -310,7 +310,7 @@ export default function ProductDetail() {
       setQty(p.min_order_quantity || 1);
       if (p.pricing_model === 'pwyw') setCustomPrice(String(p.min_price));
       else if (p.pricing_model === 'donation') setCustomPrice('1.00');
-    }).catch(() => navigate('/marketplace'));
+    }).catch(() => navigate('/marketplace')).finally(() => setProductLoading(false));
     api.getProductShareMeta(id).then(res => setShareMeta(res.data ?? null)).catch(() => setShareMeta(null));
     loadReviews();
     api.getProductImages(id).then(res => {
@@ -357,7 +357,7 @@ export default function ProductDetail() {
     if (product) {
       addRecentlyViewed(product);
     }
-  }, [product?.id]);
+  }, [product]);
 
   useEffect(() => {
     if (user?.role !== 'buyer') return;
@@ -413,7 +413,7 @@ export default function ProductDetail() {
       addressId: selectedAddressId,
       couponCode: couponResult ? couponCode : undefined
     });
-  }, [user, navigate, addresses.length, selectedAddressId, generatePaymentLink, product, qty, couponResult, couponCode, t]);
+  }, [user, navigate, addresses.length, selectedAddressId, generatePaymentLink, product, qty, couponResult, couponCode, t, setPaymentLinkError]);
 
   // Compute total for fee preview (safe to call before product loads)
   const _previewTotal = product
@@ -436,7 +436,7 @@ export default function ProductDetail() {
     const n = parseFloat(_previewTotal);
     if (!n) return;
     api.getFeePreview(n).then(r => setFeeInfo(r)).catch(() => setFeeInfo(null));
-  }, [_previewTotal]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [_previewTotal]);
   // SSE: connect to stock-stream for real-time stock updates
   useEffect(() => {
     mountedRef.current = true;
@@ -495,7 +495,7 @@ export default function ProductDetail() {
     api.getAuction(product.id).then(res => {
       setAuctionData(res.data ?? res);
     }).catch(() => setAuctionData(null));
-  }, [product?.id, product?.type]);
+  }, [product]);
 
   // Countdown timer for auction
   useEffect(() => {
@@ -518,7 +518,7 @@ export default function ProductDetail() {
     tick();
     const timer = setInterval(tick, 1000);
     return () => clearInterval(timer);
-  }, [auctionData?.auction_end]);
+  }, [auctionData]);
 
   if (productNotFound) {
     return (
@@ -533,7 +533,9 @@ export default function ProductDetail() {
     );
   }
 
-  if (!product) return <Spinner />;
+  if (productLoading || !product) {
+    return <div role="status" aria-live="polite" style={s.page}>Loading product…</div>;
+  }
 
   // Clamp activeImg to valid range
   const safeActiveImg = images.length > 0 ? Math.min(activeImg, images.length - 1) : 0;
@@ -696,6 +698,7 @@ export default function ProductDetail() {
       quantity: qty,
       address_id: selectedAddressId || undefined,
       coupon_code: couponResult ? couponCode.trim() : undefined,
+      payment_method: 'sep7',
     };
     const idempotencyKey = walletAttempt.keyFor(orderBody);
     setWalletLoading(true);
@@ -708,17 +711,6 @@ export default function ProductDetail() {
         walletAttempt.settle(e);
         throw e;
       }
-      const idempotencyKey = globalThis.crypto?.randomUUID?.() || 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (character) => {
-        const value = Math.floor(Math.random() * 16);
-        return (character === 'x' ? value : (value & 0x3) | 0x8).toString(16);
-      });
-      const orderRes = await api.placeOrder({
-        product_id: product.id,
-        quantity: qty,
-        address_id: selectedAddressId || undefined,
-        coupon_code: couponResult ? couponCode.trim() : undefined,
-        payment_method: 'sep7',
-      }, idempotencyKey);
       const linkRes = await api.getOrderPaymentLink(orderRes.orderId);
       setWalletOrderId(orderRes.orderId);
       setPaymentLink(linkRes.paymentLink);
@@ -749,7 +741,9 @@ export default function ProductDetail() {
               walletPollingTimeoutRef.current = null;
             }
           }
-        } catch {}
+        } catch {
+          // Keep order status polling alive after transient network failures.
+        }
       }, 5000);
       walletPollingIntervalRef.current = interval;
       walletPollingTimeoutRef.current = setTimeout(() => {
@@ -845,21 +839,6 @@ export default function ProductDetail() {
           <button style={{ ...s.btn, marginTop: 20, background: '#555' }} onClick={() => navigate('/marketplace')}>
             {t('productDetail.backToMarketplace')}
           </button>
-        </div>
-      </div>
-    );
-  }
-
-  if (confirming) {
-    return (
-      <div style={s.page}>
-        <div style={s.card}>
-          <div style={{ fontSize: 40, marginBottom: 12 }}>⏳</div>
-          <div style={s.confirming}>
-            <strong>Confirming payment...</strong>
-            <p style={{ marginTop: 8, fontSize: 14 }}>Waiting for Stellar network confirmation. This usually takes a few seconds.</p>
-            <div style={s.bar}><div style={{ ...s.barFill, width: `${progress}%` }} /></div>
-          </div>
         </div>
       </div>
     );
@@ -1189,7 +1168,7 @@ export default function ProductDetail() {
         {/* Allergen badges */}
         {(() => {
           let allergens = [];
-          try { allergens = product.allergens ? JSON.parse(product.allergens) : []; } catch {}
+          try { allergens = product.allergens ? JSON.parse(product.allergens) : []; } catch { /* Ignore malformed optional allergen data. */ }
           return (
             <div style={{ marginBottom: 16 }}>
               <div style={{ fontSize: 13, fontWeight: 600, color: '#555', marginBottom: 6 }}>Allergens</div>
@@ -1199,7 +1178,7 @@ export default function ProductDetail() {
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                   {allergens.map(a => (
                     <span key={a} style={{ fontSize: 12, fontWeight: 600, background: '#fff3cd', color: '#856404', border: '1px solid #f0c040', borderRadius: 4, padding: '3px 8px' }}>
-                      ⚠️ {a.charAt(0).toUpperCase() + a.slice(1)}
+                      Warning: {a.charAt(0).toUpperCase() + a.slice(1)}
                     </span>
                   ))}
                 </div>
@@ -1241,7 +1220,7 @@ export default function ProductDetail() {
           {t('productDetail.inStock', { qty: currentStock, unit: product.unit })}
           {currentStock > 0 && currentStock <= 5 && (
             <span style={{ marginLeft: 8, color: '#c0392b', fontWeight: 700 }}>
-              ⚠️ Only {currentStock} left!
+              Warning: Only {currentStock} left!
             </span>
           )}
           {product.min_order_quantity > 1 && (
@@ -1250,12 +1229,22 @@ export default function ProductDetail() {
             </span>
           )}
         </div>
+        {user?.role === 'buyer' && currentStock === 0 && (
+          <button
+            type="button"
+            style={{ ...s.btn, background: alertSet ? '#888' : '#006d77', marginBottom: 16 }}
+            onClick={handleAlert}
+            disabled={alertLoading}
+          >
+            {alertLoading ? '...' : alertSet ? 'Remove stock alert' : 'Notify me when available'}
+          </button>
+        )}
         {product.harvest_date && (
           <div style={{ fontSize: 13, color: '#888', marginBottom: 4 }}>
             Harvested: {new Date(product.harvest_date).toLocaleDateString()}
           </div>
         )}
-        {product.best_before && (
+            {product.best_before && (
           <div style={{ fontSize: 13, color: '#888', marginBottom: 4 }}>
             Best before: {new Date(product.best_before).toLocaleDateString()}
           </div>
@@ -1290,9 +1279,10 @@ export default function ProductDetail() {
           </div>
         ) : (
           <div style={s.row}>
-            <label style={{ fontSize: 14 }}>{t('productDetail.quantity')}</label>
+            <label htmlFor="qty-input" style={{ fontSize: 14 }}>{t('productDetail.quantity')}</label>
             <input
               data-testid="qty-input"
+              id="qty-input"
               style={s.input}
               type="number"
               min={product.min_order_quantity || 1}
@@ -1333,7 +1323,7 @@ export default function ProductDetail() {
             </button>
             {isOutOfDeliveryZone && (
               <div style={{ background: '#fee', border: '1px solid #f5a5a5', borderRadius: 8, padding: 12, marginTop: 12, fontSize: 14, color: '#c0392b' }}>
-                ⚠️ This product does not deliver to your selected address location.
+                Warning: This product does not deliver to your selected address location.
               </div>
             )}
           </div>
@@ -1427,7 +1417,7 @@ export default function ProductDetail() {
         {/* Region restriction notice */}
         {(() => {
           let regions = [];
-          try { regions = product.allowed_regions ? JSON.parse(product.allowed_regions) : []; } catch {}
+          try { regions = product.allowed_regions ? JSON.parse(product.allowed_regions) : []; } catch { /* Ignore malformed optional region data. */ }
           if (!regions.length) return null;
           return (
             <div style={{ marginBottom: 12, padding: '8px 12px', background: '#fff8e1', border: '1px solid #f9a825', borderRadius: 8, fontSize: 13, color: '#5d4037' }}>
@@ -1545,7 +1535,7 @@ export default function ProductDetail() {
               <>
                 {isOnWaitlist ? (
                   <>
-                    {waitlistPosition && <div style={{ fontSize: 14, color: '#2d6a4f', marginBottom: 12 }}>You're #{waitlistPosition} on the waitlist</div>}
+                    {waitlistPosition && <div style={{ fontSize: 14, color: '#2d6a4f', marginBottom: 12 }}>You&apos;re #{waitlistPosition} on the waitlist</div>}
                     <button style={{ ...s.btn, background: '#888', marginBottom: 8 }} onClick={handleLeaveWaitlist} disabled={waitlistLoading}>
                       {waitlistLoading ? '...' : 'Leave Waitlist'}
                     </button>
@@ -1606,6 +1596,37 @@ export default function ProductDetail() {
           </>
         )}
       </div>
+
+      {walletPaymentOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="wallet-payment-title"
+          style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1100 }}
+        >
+          <div style={{ ...s.card, maxWidth: 380, width: '90%', textAlign: 'center' }}>
+            <h2 id="wallet-payment-title" style={{ color: '#2d6a4f', marginTop: 0 }}>Stellar wallet payment</h2>
+            <p>Order #{walletOrderId}</p>
+            <p role="status">
+              {walletStatus === 'paid' ? 'Payment received.' : walletStatus === 'failed' ? 'Payment failed.' : 'Waiting for payment.'}
+            </p>
+            {paymentLink && (
+              <>
+                <QRCode value={paymentLink} size={200} />
+                <p style={{ fontSize: 12, wordBreak: 'break-all' }}>{paymentLink}</p>
+                <CopyButton url={paymentLink} />
+              </>
+            )}
+            <button
+              type="button"
+              style={{ ...s.btnSm, marginTop: 12, background: '#555' }}
+              onClick={() => setWalletPaymentOpen(false)}
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      )}
 
       <div style={s.card}>
         <div style={s.sectionTitle}>{t('productDetail.reviews', { count: reviews.length })}</div>

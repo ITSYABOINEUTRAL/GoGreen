@@ -3,7 +3,6 @@
  * Covers: personalised path, cold-start fallback, and cache hit.
  */
 
-process.env.JWT_SECRET = 'test-secret-for-jest';
 process.env.NODE_ENV = 'test';
 
 const request = require('supertest');
@@ -26,8 +25,6 @@ const SECRET = process.env.JWT_SECRET;
 const buyerToken = jwt.sign({ id: 10, role: 'buyer' }, SECRET);
 const authHeader = `Bearer ${buyerToken}`;
 
-// active user row for auth middleware
-const ACTIVE_USER = { rows: [{ active: 1 }], rowCount: 1 };
 const EMPTY = { rows: [], rowCount: 0 };
 
 const PRODUCTS = [
@@ -47,8 +44,7 @@ describe('GET /api/recommendations', () => {
   });
 
   it('cold-start: returns top products by avg_rating for user with no orders', async () => {
-    mockDb.query = jest.fn()
-      .mockResolvedValueOnce(ACTIVE_USER)          // auth check
+    mockDb.query.mockReset()
       .mockResolvedValueOnce(EMPTY)                // no order categories
       .mockResolvedValueOnce({ rows: PRODUCTS });  // cold-start query
 
@@ -72,8 +68,7 @@ describe('GET /api/recommendations', () => {
       id: i + 2, name: `Product ${i + 2}`, category: 'vegetables', price: 1.5,
       avg_rating: 4.0, view_count: 80, created_at: '2024-01-02', farmer_name: 'Bob',
     }));
-    mockDb.query = jest.fn()
-      .mockResolvedValueOnce(ACTIVE_USER)                               // auth check
+    mockDb.query.mockReset()
       .mockResolvedValueOnce({ rows: [{ category: 'vegetables' }] })   // order categories
       .mockResolvedValueOnce({ rows: [{ product_id: 1 }] })            // purchased ids
       .mockResolvedValueOnce({ rows: catProducts });                    // category-filtered products
@@ -88,8 +83,7 @@ describe('GET /api/recommendations', () => {
   });
 
   it('personalised: fills remaining slots from cold-start when not enough category matches', async () => {
-    mockDb.query = jest.fn()
-      .mockResolvedValueOnce(ACTIVE_USER)                               // auth check
+    mockDb.query.mockReset()
       .mockResolvedValueOnce({ rows: [{ category: 'vegetables' }] })   // categories
       .mockResolvedValueOnce({ rows: [{ product_id: 99 }] })           // purchased ids
       .mockResolvedValueOnce({ rows: [PRODUCTS[0]] })                  // 1 category match
@@ -105,8 +99,7 @@ describe('GET /api/recommendations', () => {
 
   it('cache hit: returns cached data without querying DB', async () => {
     mockCache.get.mockResolvedValue(PRODUCTS);
-    mockDb.query = jest.fn()
-      .mockResolvedValueOnce(ACTIVE_USER); // auth check only
+    mockDb.query.mockReset();
 
     const res = await request(app)
       .get('/api/recommendations')
@@ -115,13 +108,11 @@ describe('GET /api/recommendations', () => {
     expect(res.status).toBe(200);
     expect(res.body.cached).toBe(true);
     expect(res.body.data).toEqual(PRODUCTS);
-    // Only auth query called, no recommendation queries
-    expect(mockDb.query).toHaveBeenCalledTimes(1);
+    expect(mockDb.query).not.toHaveBeenCalled();
   });
 
   it('respects ?limit=N capped at 20', async () => {
-    mockDb.query = jest.fn()
-      .mockResolvedValueOnce(ACTIVE_USER)   // auth check
+    mockDb.query.mockReset()
       .mockResolvedValueOnce(EMPTY)         // no order categories
       .mockResolvedValueOnce({ rows: [] }); // cold-start returns empty
 
@@ -129,8 +120,7 @@ describe('GET /api/recommendations', () => {
       .get('/api/recommendations?limit=50')
       .set('Authorization', authHeader);
 
-    // Second call is cold-start; its first param is the limit
-    const coldStartParams = mockDb.query.mock.calls[2][1];
+    const coldStartParams = mockDb.query.mock.calls[1][1];
     expect(coldStartParams[0]).toBe(20);
   });
 });

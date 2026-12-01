@@ -8,7 +8,6 @@ import { getStellarErrorMessage } from '../utils/stellarErrors';
 import { getErrorMessage } from '../utils/errorMessages';
 import { showToast } from '../utils/toast';
 import { useConfirm } from '../hooks/useConfirm';
-import { useTranslation } from 'react-i18next';
 import StreamAccrual from '../components/StreamAccrual';
 import { useXlmRate } from '../utils/useXlmRate';
 import { useNetwork } from '../context/NetworkContext';
@@ -78,7 +77,6 @@ function Toast({ toasts, usd }) {
 }
 
 export default function Wallet() {
-  const { t } = useTranslation();
   const { confirm, confirmDialog } = useConfirm();
   const { user } = useAuth();
   const { network, explorerUrl } = useNetwork();
@@ -118,6 +116,8 @@ export default function Wallet() {
   const [streams, setStreams] = useState([]);
   const [streamsMsg, setStreamsMsg] = useState(null);
   const [streamActionId, setStreamActionId] = useState(null);
+  const [rateEdit, setRateEdit] = useState(null);
+  const [rateEditValue, setRateEditValue] = useState('');
 
   const esRef = useRef(null);
   const reconnectTimer = useRef(null);
@@ -196,7 +196,9 @@ export default function Wallet() {
           api.getTransactions().then(t => setTxs(t.data ?? t)).catch(() => {});
           addToast({ amount: payload.amount, from: payload.from });
         }
-      } catch {}
+      } catch {
+        // Ignore malformed stream events and keep the current wallet state.
+      }
     };
     es.addEventListener('error', () => {
       es.close();
@@ -235,7 +237,7 @@ export default function Wallet() {
       clearTimeout(reconnectTimer.current);
       if (esRef.current) { esRef.current.close(); esRef.current = null; }
     };
-  }, [load, loadStreams, connectStream]);
+  }, [load, loadStreams, connectStream, user?.role]);
 
   async function handleFund() {
     setFunding(true);
@@ -352,10 +354,16 @@ export default function Wallet() {
     }
   }
 
-  async function handleDecreaseStreamRate(id, currentRate) {
-    const input = prompt('New rate per second (must be lower than current rate):', currentRate);
-    if (input == null) return;
-    const rate = parseFloat(input);
+  function handleDecreaseStreamRate(id, currentRate) {
+    setRateEdit({ id, currentRate });
+    setRateEditValue(String(currentRate));
+  }
+
+  async function submitDecreaseStreamRate(event) {
+    event.preventDefault();
+    if (!rateEdit) return;
+    const { id, currentRate } = rateEdit;
+    const rate = parseFloat(rateEditValue);
     if (!rate || rate <= 0 || rate >= currentRate) {
       setStreamsMsg({ type: 'err', text: 'New rate must be a positive number lower than the current rate.' });
       return;
@@ -370,6 +378,7 @@ export default function Wallet() {
       setStreamsMsg({ type: 'err', text: getStellarErrorMessage(e) || getErrorMessage(e) });
     } finally {
       setStreamActionId(null);
+      setRateEdit(null);
     }
   }
 
@@ -948,6 +957,19 @@ export default function Wallet() {
         })}
       </div>
         </>
+      )}
+      {rateEdit && (
+        <div role="dialog" aria-modal="true" aria-labelledby="stream-rate-title" style={{ position: 'fixed', inset: 0, zIndex: 1000, background: 'rgba(0,0,0,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+          <form onSubmit={submitDecreaseStreamRate} style={{ ...s.card, width: '100%', maxWidth: 420 }}>
+            <h3 id="stream-rate-title">Decrease payment stream rate</h3>
+            <label htmlFor="stream-rate-input" style={s.label}>New rate per second</label>
+            <input id="stream-rate-input" type="number" min="0" step="any" value={rateEditValue} onChange={(event) => setRateEditValue(event.target.value)} style={s.input} />
+            <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
+              <button type="button" style={s.btnOutline} onClick={() => setRateEdit(null)}>Cancel</button>
+              <button type="submit" style={s.btn} disabled={streamActionId === rateEdit.id}>Decrease rate</button>
+            </div>
+          </form>
+        </div>
       )}
       {confirmDialog}
     </div>

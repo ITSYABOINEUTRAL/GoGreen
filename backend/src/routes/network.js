@@ -79,6 +79,10 @@ async function signedFetch(url) {
 // ---------------------------------------------------------------------------
 // GET /api/network/identity
 // ---------------------------------------------------------------------------
+router.get('/', (_req, res) => {
+  res.json({ network: process.env.STELLAR_NETWORK || 'testnet' });
+});
+
 router.get('/identity', (req, res) => {
   res.json({
     name: APP_NAME,
@@ -134,9 +138,10 @@ async function validatePeerUrl(peerUrl) {
     return false;
   }
 
-  const addresses = net.isIP(peerUrl.hostname)
-    ? [{ address: peerUrl.hostname }]
-    : await dns.lookup(peerUrl.hostname, { all: true, verbatim: true });
+  const hostname = peerUrl.hostname.replace(/^\[|\]$/g, '');
+  const addresses = net.isIP(hostname)
+    ? [{ address: hostname }]
+    : await dns.lookup(hostname, { all: true, verbatim: true });
   return addresses.length > 0 && addresses.every(({ address }) => !isPrivateAddress(address));
 }
 

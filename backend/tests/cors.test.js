@@ -43,8 +43,12 @@ describe('CORS Configuration', () => {
   });
 
   it('should reject requests from unauthorized origins', async () => {
+    process.env.NODE_ENV = 'production';
     process.env.CORS_ORIGIN = 'http://localhost:3000';
-    const res = await request(app).get('/api/products').set('Origin', 'http://malicious-site.com');
+    const res = await request(app)
+      .get('/api/products')
+      .set('X-Forwarded-Proto', 'https')
+      .set('Origin', 'http://malicious-site.com');
     expect(res.status).toBe(500);
     expect(res.text).toContain('Not allowed by CORS');
   });

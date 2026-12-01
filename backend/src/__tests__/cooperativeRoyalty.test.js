@@ -26,7 +26,7 @@ jest.mock('../utils/mailer', () => ({
 
 const db = require('../db/schema');
 const { invokeEscrowContract } = require('../utils/stellar-contracts');
-const AutomaticOrderProcessor = require('../services/AutomaticOrderProcessor');
+const AutomaticOrderProcessor = jest.requireActual('../services/AutomaticOrderProcessor');
 
 // ── Royalty arithmetic (pure, no I/O) ────────────────────────────────────────
 
@@ -123,7 +123,7 @@ describe('AutomaticOrderProcessor.processEscrowDeposit cooperative royalty (#860
   const mockOrder = { id: 5001, total_price: 21.0 };
   const mockBuyer = {
     stellar_public_key: 'GBUYER1',
-    stellar_secret_key: 'SBUYER1_SECRET',
+    stellar_secret_key: `S${'A'.repeat(55)}`,
   };
   const mockFarmer = {
     id: 300,

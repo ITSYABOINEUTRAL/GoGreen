@@ -4,7 +4,12 @@
 
 process.env.NODE_ENV = 'test';
 
+jest.mock('stellar-hd-wallet', () => ({
+  fromMnemonic: jest.fn(() => ({ getSecret: () => 'SDETERMINISTIC_TEST_SECRET' })),
+}));
+
 const bip39 = require('bip39');
+const StellarHDWallet = require('stellar-hd-wallet');
 const {
   createWallet,
   createWalletFromMnemonic,
@@ -19,6 +24,21 @@ const {
   resolveFederationAddress,
   FederationError,
 } = require('../utils/stellar-accounts');
+const { StellarSdk } = require('../utils/stellar-config');
+
+const mockKeypair = {
+  publicKey: () => 'GPUBKEY123',
+  secret: () => 'SSECRET123',
+};
+
+beforeEach(() => {
+  StellarSdk.Keypair.random.mockReturnValue(mockKeypair);
+  StellarSdk.Keypair.fromSecret.mockReturnValue(mockKeypair);
+  StellarSdk.StrKey.isValidEd25519PublicKey.mockImplementation((key) => key.startsWith('G'));
+  StellarHDWallet.fromMnemonic.mockImplementation(() => ({
+    getSecret: () => 'SDETERMINISTIC_TEST_SECRET',
+  }));
+});
 
 // Mock stellar-config
 jest.mock('../utils/stellar-config', () => {
@@ -372,7 +392,7 @@ describe('stellar-accounts.js — lookupFederationAddress', () => {
       stellar_address: 'alice*gogreen.io',
     });
 
-    const result = await lookupFederationAddress('GPUBKEY123');
+    const result = await lookupFederationAddress('GNULLTEST');
     expect(result).toBe('alice*gogreen.io');
   });
 
@@ -393,8 +413,8 @@ describe('stellar-accounts.js — lookupFederationAddress', () => {
       stellar_address: 'alice*gogreen.io',
     });
 
-    await lookupFederationAddress('GPUBKEY123');
-    const cachedResult = await lookupFederationAddress('GPUBKEY123');
+    await lookupFederationAddress('GCACHETEST');
+    const cachedResult = await lookupFederationAddress('GCACHETEST');
 
     expect(cachedResult).toBe('alice*gogreen.io');
     expect(StellarSdk.FederationServer.resolve).toHaveBeenCalledTimes(1);
@@ -419,7 +439,7 @@ describe('stellar-accounts.js — resolveFederationAddress', () => {
     const getStub = jest.fn().mockReturnValue({ stellar_public_key: 'GPUBKEY123' });
     mockDb.prepare.mockReturnValue({ get: getStub });
 
-    const result = await resolveFederationAddress('alice*localhost', mockDb);
+    const result = await resolveFederationAddress('alice-local*localhost', mockDb);
     
     expect(result.publicKey).toBe('GPUBKEY123');
     expect(result.memo).toBeNull();
@@ -430,7 +450,7 @@ describe('stellar-accounts.js — resolveFederationAddress', () => {
     mockDb.prepare.mockReturnValue({ get: getStub });
 
     await expect(
-      resolveFederationAddress('unknown*localhost', mockDb)
+      resolveFederationAddress('unknown-local*localhost', mockDb)
     ).rejects.toThrow(FederationError);
   });
 
@@ -440,7 +460,7 @@ describe('stellar-accounts.js — resolveFederationAddress', () => {
       memo: 'test-memo',
     });
 
-    const result = await resolveFederationAddress('bob*remote.io', mockDb);
+    const result = await resolveFederationAddress('bob-user*remote.io', mockDb);
     
     expect(result.publicKey).toBe('GREMOTE123');
     expect(result.memo).toBe('test-memo');
@@ -450,7 +470,7 @@ describe('stellar-accounts.js — resolveFederationAddress', () => {
     StellarSdk.Federation.Server.resolve.mockRejectedValueOnce(new Error('Network error'));
 
     await expect(
-      resolveFederationAddress('bob*unreachable.io', mockDb)
+      resolveFederationAddress('bob-user*unreachable.io', mockDb)
     ).rejects.toThrow(FederationError);
   });
 
@@ -461,7 +481,7 @@ describe('stellar-accounts.js — resolveFederationAddress', () => {
     StellarSdk.StrKey.isValidEd25519PublicKey.mockReturnValueOnce(false);
 
     await expect(
-      resolveFederationAddress('alice*remote.io', mockDb)
+      resolveFederationAddress('alice-invalid*remote.io', mockDb)
     ).rejects.toThrow(FederationError);
   });
 
@@ -470,8 +490,8 @@ describe('stellar-accounts.js — resolveFederationAddress', () => {
       account_id: 'GREMOTE123',
     });
 
-    await resolveFederationAddress('bob*remote.io', mockDb);
-    const cachedResult = await resolveFederationAddress('bob*remote.io', mockDb);
+    await resolveFederationAddress('carol-user*remote.io', mockDb);
+    const cachedResult = await resolveFederationAddress('carol-user*remote.io', mockDb);
 
     expect(cachedResult.publicKey).toBe('GREMOTE123');
     expect(StellarSdk.Federation.Server.resolve).toHaveBeenCalledTimes(1);

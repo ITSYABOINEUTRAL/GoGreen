@@ -1,7 +1,12 @@
 jest.mock('../db/schema', () => ({ query: jest.fn() }));
 jest.mock('jsonwebtoken', () => ({ verify: jest.fn(() => ({ id: 1 })), TokenExpiredError: class extends Error {} }));
 const db = require('../db/schema');
-const auth = require('../middleware/auth');
+const auth = jest.requireActual('../middleware/auth');
+const jwt = require('jsonwebtoken');
+
+beforeEach(() => {
+  jwt.verify.mockReturnValue({ id: 1 });
+});
 
 function response() { return { status: jest.fn().mockReturnThis(), json: jest.fn(), set: jest.fn() }; }
 

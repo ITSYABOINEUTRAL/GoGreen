@@ -2,7 +2,7 @@
  * Unit tests for routes/orderBudgetGuard.js — monthly XLM budget enforcement
  */
 
-process.env.JWT_SECRET = 'test-secret-for-jest';
+process.env.JWT_SECRET = 'test-secret-for-jest-32-bytes-long';
 process.env.NODE_ENV = 'test';
 
 const request = require('supertest');
@@ -15,6 +15,23 @@ const mockDb = {
   getClient: jest.fn(),
 };
 jest.mock('../db/schema', () => mockDb);
+
+jest.mock('../middleware/auth', () => {
+  const jwt = require('jsonwebtoken');
+  return (req, res, next) => {
+    const token = req.headers.authorization?.split(' ')[1];
+    if (!token) return res.status(401).json({ error: 'unauthorized' });
+    try {
+      req.user = jwt.verify(token, process.env.JWT_SECRET);
+      next();
+    } catch {
+      res.status(401).json({ error: 'unauthorized' });
+    }
+  };
+});
+
+jest.mock('../middleware/requireEmailVerified', () => (_req, _res, next) => next());
+jest.unmock('../routes/orderBudgetGuard');
 
 const app = require('../app');
 
@@ -114,16 +131,15 @@ describe('orderBudgetGuard — non-Postgres (SQLite) path', () => {
   });
 
   it('skips budget check for farmers', async () => {
-    mockDb.query.mockResolvedValueOnce({ rows: [], rowCount: 0 }); // Product not found
-
     const res = await request(app)
       .post('/api/orders')
       .set('Authorization', `Bearer ${farmerToken}`)
       .set('X-Idempotency-Key', '550e8400-e29b-41d4-a716-446655440005')
       .send({ product_id: 10, quantity: 1, total_price: 1000 });
 
-    // Should not call budget queries for farmers
-    expect(mockDb.query).toHaveBeenCalledTimes(1); // Only product lookup
+    // Farmers bypass the buyer budget and are rejected before product lookup.
+    expect(res.status).toBe(403);
+    expect(mockDb.query).not.toHaveBeenCalled();
   });
 
   it('uses UTC month boundaries for spend calculation', async () => {

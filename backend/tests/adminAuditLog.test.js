@@ -220,9 +220,9 @@ describe('Dispute resolve — writes audit entry', () => {
 
     mockQuery
       .mockResolvedValueOnce({ rows: [disputeRow], rowCount: 1 })   // fetch dispute
-      .mockResolvedValueOnce({ rows: [{ id: 2, stellar_public_key: 'GPUB2', stellar_secret_key: 'SSEC2' }], rowCount: 1 }) // buyer
-      .mockResolvedValueOnce({ rows: [{ id: 3, stellar_public_key: 'GPUB3', stellar_secret_key: 'SSEC3' }], rowCount: 1 }) // farmer
-      .mockResolvedValueOnce({ rows: [{ stellar_secret_key: 'ADMINSEC' }], rowCount: 1 }) // admin key
+      .mockResolvedValueOnce({ rows: [{ id: 2, stellar_public_key: 'GPUB2', stellar_secret_key: `S${'A'.repeat(55)}` }], rowCount: 1 }) // buyer
+      .mockResolvedValueOnce({ rows: [{ id: 3, stellar_public_key: 'GPUB3', stellar_secret_key: `S${'B'.repeat(55)}` }], rowCount: 1 }) // farmer
+      .mockResolvedValueOnce({ rows: [{ stellar_secret_key: `S${'C'.repeat(55)}` }], rowCount: 1 }) // admin key
       .mockResolvedValueOnce({ rows: [], rowCount: 1 })             // UPDATE disputes
       .mockResolvedValueOnce({ rows: [{ id: 1, name: 'P' }], rowCount: 1 }); // product
 
@@ -250,7 +250,7 @@ describe('Dispute resolve — writes audit entry', () => {
 describe('Contract simulate — writes audit entry', () => {
   const stellar = jest.requireMock('../src/utils/stellar');
 
-  const VALID_CONTRACT_ID = 'CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM';
+  const VALID_CONTRACT_ID = 'CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM';
 
   it('calls writeAuditLog after simulating a contract call', async () => {
     mockQuery

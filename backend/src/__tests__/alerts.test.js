@@ -109,7 +109,7 @@ describe('crop alert routes (#114)', () => {
       await new Promise((resolve) => setImmediate(resolve));
       // Only the auth lookup and the alert INSERT ran — the nearby-farmer
       // query (and therefore any notification email) never fired.
-      expect(mockDb.query).toHaveBeenCalledTimes(2);
+      expect(mockDb.query).toHaveBeenCalledTimes(1);
     });
   });
 

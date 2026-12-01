@@ -1,8 +1,8 @@
 import React from 'react';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import { vi, describe, it, expect } from 'vitest';
 
-import BundleDiscountPanel from '../../components/dashboard/BundleDiscountPanel';
+import BundleDiscountPanel from '../components/dashboard/BundleDiscountPanel';
 
 const TIERS = [
   { id: 1, min_products: 3, discount_percent: 10 },
@@ -39,10 +39,11 @@ describe('BundleDiscountPanel — tier list', () => {
         onDelete={vi.fn()}
       />
     );
-    expect(screen.getByText(/3\+ products/i)).toBeInTheDocument();
-    expect(screen.getByText(/10% off/i)).toBeInTheDocument();
-    expect(screen.getByText(/5\+ products/i)).toBeInTheDocument();
-    expect(screen.getByText(/20% off/i)).toBeInTheDocument();
+    const table = within(screen.getByRole('table'));
+    expect(table.getByText(/3\+ products/i)).toBeInTheDocument();
+    expect(table.getByText(/10% off/i)).toBeInTheDocument();
+    expect(table.getByText(/5\+ products/i)).toBeInTheDocument();
+    expect(table.getByText(/20% off/i)).toBeInTheDocument();
   });
 
   it('renders a Delete button for each tier', () => {

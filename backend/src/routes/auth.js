@@ -92,7 +92,8 @@ const COOKIE_OPTIONS = {
   secure: process.env.NODE_ENV === 'production',
   sameSite: 'strict',
   maxAge: REFRESH_TOKEN_TTL,
-  path: '/api/auth',
+  // Both versioned and unversioned routes share this cookie path.
+  path: '/api',
 };
 
 function signAccessToken(payload) {
@@ -314,6 +315,16 @@ router.post('/login', loginRateLimit, validate.login, async (req, res) => {
   const valid = await bcrypt.compare(password, user.password);
   if (!valid) return err(res, 401, 'Invalid credentials', 'invalid_credentials');
 
+  const { rows: twoFactorRows } = await db.query(
+    'SELECT enabled, totp_secret, backup_codes FROM user_2fa_settings WHERE user_id = $1',
+    [user.id],
+  );
+  const twoFactor = twoFactorRows[0];
+  if (twoFactor?.enabled === 1 || twoFactor?.enabled === true || twoFactor?.enabled === '1') {
+    const mfaToken = jwt.sign({ id: user.id, scope: 'mfa' }, getJwtSecret(), { expiresIn: '5m' });
+    return res.json({ mfa_required: true, mfa_token: mfaToken });
+  }
+
   const accessToken = signAccessToken({ id: user.id, role: user.role });
   let rawRefresh = generateRefreshToken();
   try {
@@ -330,6 +341,57 @@ router.post('/login', loginRateLimit, validate.login, async (req, res) => {
   // #836: Rotate CSRF token on every login to prevent token-fixation attacks.
   generateCsrfToken(res);
   res.json({
+    token: accessToken,
+    user: {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      role: user.role,
+      publicKey: user.stellar_public_key,
+    },
+  });
+});
+
+router.post('/2fa/login', loginRateLimit, async (req, res) => {
+  const { mfa_token: mfaToken, code } = req.body || {};
+  if (typeof mfaToken !== 'string' || typeof code !== 'string' || !code.trim()) {
+    return err(res, 400, 'MFA token and code are required', 'validation_error');
+  }
+
+  let claims;
+  try {
+    claims = jwt.verify(mfaToken, getJwtSecret());
+  } catch {
+    return err(res, 401, 'Invalid MFA token', 'invalid_mfa_token');
+  }
+  if (claims.scope !== 'mfa' || !claims.id) {
+    return err(res, 401, 'Invalid MFA token', 'invalid_mfa_token');
+  }
+
+  const { rows: settingsRows } = await db.query(
+    'SELECT enabled, totp_secret, backup_codes FROM user_2fa_settings WHERE user_id = $1',
+    [claims.id],
+  );
+  const settings = settingsRows[0];
+  if (!settings || !(settings.enabled === 1 || settings.enabled === true || settings.enabled === '1')) {
+    return err(res, 401, 'Two-factor authentication is not enabled', 'mfa_not_enabled');
+  }
+  if (!(await verifyTwoFactorCode(settings, claims.id, code))) {
+    return err(res, 401, 'Invalid verification code', 'invalid_code');
+  }
+
+  const { rows: userRows } = await db.query(
+    'SELECT id, name, email, role, stellar_public_key FROM users WHERE id = $1',
+    [claims.id],
+  );
+  const user = userRows[0];
+  if (!user) return err(res, 401, 'Invalid credentials', 'invalid_credentials');
+
+  const accessToken = signAccessToken({ id: user.id, role: user.role });
+  const rawRefresh = await storeRefreshTokenWithRetry(user.id, generateRefreshToken());
+  res.cookie('refreshToken', rawRefresh, COOKIE_OPTIONS);
+  generateCsrfToken(res);
+  return res.json({
     token: accessToken,
     user: {
       id: user.id,
@@ -383,7 +445,7 @@ router.post('/refresh', async (req, res) => {
 
   if (new Date(stored.expires_at) < new Date()) {
     await db.query('DELETE FROM refresh_tokens WHERE id = $1', [stored.id]);
-    res.clearCookie('refreshToken', { path: '/api/auth' });
+    res.clearCookie('refreshToken', { path: COOKIE_OPTIONS.path });
     return res.status(401).json({ error: 'Refresh token expired' });
   }
 
@@ -396,7 +458,7 @@ router.post('/refresh', async (req, res) => {
       userId: result.userId,
       familyId: result.familyId,
     });
-    res.clearCookie('refreshToken', { path: '/api/auth' });
+    res.clearCookie('refreshToken', { path: COOKIE_OPTIONS.path });
     return res.status(401).json({ error: 'Token reuse detected', code: 'token_reuse_detected' });
   }
 
@@ -508,7 +570,7 @@ router.patch('/password', auth, validate.changePassword, async (req, res) => {
   await db.query('UPDATE users SET password = $1 WHERE id = $2', [hashed, req.user.id]);
   await db.query('DELETE FROM refresh_tokens WHERE user_id = $1', [req.user.id]);
 
-  res.clearCookie('refreshToken', { path: '/api/auth' });
+  res.clearCookie('refreshToken', { path: COOKIE_OPTIONS.path });
   res.json({ ok: true });
 });
 
@@ -518,7 +580,7 @@ router.post('/logout', async (req, res) => {
     const hash = hashToken(rawToken);
     await db.query('DELETE FROM refresh_tokens WHERE token_hash = $1', [hash]);
   }
-  res.clearCookie('refreshToken', { path: '/api/auth' });
+  res.clearCookie('refreshToken', { path: COOKIE_OPTIONS.path });
   res.json({ ok: true });
 });
 
@@ -533,7 +595,7 @@ router.post('/deactivate', auth, async (req, res) => {
 
   // Revoke all sessions
   await db.query('DELETE FROM refresh_tokens WHERE user_id = $1', [req.user.id]);
-  res.clearCookie('refreshToken', { path: '/api/auth' });
+  res.clearCookie('refreshToken', { path: COOKIE_OPTIONS.path });
   res.json({
     success: true,
     message: 'Account deactivated. Your data will be anonymized after 30 days.',
@@ -568,7 +630,7 @@ router.delete('/account', auth, async (req, res) => {
   await db.query('DELETE FROM users WHERE id = $1', [req.user.id]);
 
   // Clear the refresh token cookie
-  res.clearCookie('refreshToken', { path: '/api/auth' });
+  res.clearCookie('refreshToken', { path: COOKIE_OPTIONS.path });
   res.json({ success: true, message: 'Account deleted' });
 });
 
@@ -754,6 +816,19 @@ router.get('/2fa/status', auth, async (req, res) => {
  */
 router.post('/2fa/disable', auth, async (req, res) => {
   try {
+    const code = req.body?.code;
+    if (typeof code !== 'string' || !code.trim()) {
+      return err(res, 400, 'A verification code is required', 'invalid_code');
+    }
+    const { rows } = await db.query(
+      'SELECT enabled, totp_secret, backup_codes FROM user_2fa_settings WHERE user_id = $1',
+      [req.user.id],
+    );
+    const settings = rows[0];
+    if (!settings || !(await verifyTwoFactorCode(settings, req.user.id, code))) {
+      return err(res, 401, 'Invalid verification code', 'invalid_code');
+    }
+
     const nowExpression = currentTimestamp(db.isPostgres);
     await db.query(
       `UPDATE user_2fa_settings SET enabled = 0, updated_at = ${nowExpression} WHERE user_id = $1`,
@@ -766,6 +841,35 @@ router.post('/2fa/disable', auth, async (req, res) => {
     res.status(500).json({ error: 'Failed to disable 2FA' });
   }
 });
+
+async function verifyTwoFactorCode(settings, userId, code) {
+  const secret = settings.totp_secret || settings.secret;
+  if (secret && speakeasy.totp.verify({ secret, encoding: 'base32', token: code, window: 2 })) {
+    return true;
+  }
+
+  let backupCodes = settings.backup_codes || [];
+  if (typeof backupCodes === 'string') {
+    try {
+      backupCodes = JSON.parse(backupCodes);
+    } catch {
+      backupCodes = [];
+    }
+  }
+  if (!Array.isArray(backupCodes)) return false;
+
+  const codeHash = crypto.createHash('sha256').update(code).digest('hex');
+  const index = backupCodes.indexOf(codeHash);
+  if (index < 0) return false;
+
+  backupCodes.splice(index, 1);
+  const nowExpression = currentTimestamp(db.isPostgres);
+  await db.query(
+    `UPDATE user_2fa_settings SET backup_codes = $1, updated_at = ${nowExpression} WHERE user_id = $2`,
+    [JSON.stringify(backupCodes), userId],
+  );
+  return true;
+}
 
 /**
  * Helper: Generate backup codes

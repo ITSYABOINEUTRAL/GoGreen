@@ -1,6 +1,7 @@
 const router = require('express').Router();
 const db = require('../db/schema');
 const { err } = require('../middleware/error');
+const optionalAuth = require('../middleware/optionalAuth');
 const { rewriteImageUrl } = require('../utils/cdn');
 
 const FRONTEND_URL = (process.env.FRONTEND_URL || 'http://localhost:3000').replace(/\/$/, '');
@@ -40,7 +41,7 @@ router.get('/:id/share', async (req, res) => {
   });
 });
 
-router.post('/:id/share', async (req, res) => {
+router.post('/:id/share', optionalAuth, async (req, res) => {
   const id = parseInt(req.params.id, 10);
   if (Number.isNaN(id)) return err(res, 400, 'Invalid product id', 'validation_error');
 

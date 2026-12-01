@@ -181,14 +181,9 @@ describe('Failed Email Cleanup Job', () => {
 
     it('should handle job execution errors', async () => {
       const cron = require('node-cron');
-      const consoleErrorSpy = jest.spyOn(console, 'error');
-      
-      // Mock cleanupFailedEmails to throw an error
-      const originalCleanup = require('../src/jobs/cleanupFailedEmails').cleanupFailedEmails;
-      jest.doMock('../src/jobs/cleanupFailedEmails', () => ({
-        ...require.requireActual('../src/jobs/cleanupFailedEmails'),
-        cleanupFailedEmails: jest.fn().mockRejectedValue(new Error('Cleanup failed')),
-      }));
+      mockDb.prepare.mockImplementation(() => {
+        throw new Error('Cleanup failed');
+      });
 
       startFailedEmailCleanupJob();
 
@@ -196,12 +191,9 @@ describe('Failed Email Cleanup Job', () => {
       const scheduledFunction = cron.schedule.mock.calls[0][1];
       await scheduledFunction();
 
-      // Wait for async error handling
-      await new Promise(resolve => setImmediate(resolve));
-
-      expect(consoleErrorSpy).toHaveBeenCalledWith(
-        '[cleanup-failed-emails] Job error:',
-        'Cleanup failed'
+      expect(logger.error).toHaveBeenCalledWith(
+        '[cleanup-failed-emails] Job error',
+        { error: 'Cleanup failed' },
       );
     });
   });

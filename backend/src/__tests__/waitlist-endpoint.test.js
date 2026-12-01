@@ -5,7 +5,6 @@
 
 const request = require('supertest');
 const express = require('express');
-const jwt = require('jsonwebtoken');
 
 // Create a test app with the actual route
 const app = express();
@@ -24,12 +23,8 @@ jest.mock('../services/WaitlistService', () => {
 });
 
 const WaitlistService = require('../services/WaitlistService');
-const db = require('../db/schema');
 
 // Import the actual middleware and route
-const auth = require('../middleware/auth');
-const validate = require('../middleware/validate');
-const { err } = require('../middleware/error');
 
 // Mock JWT verification
 jest.mock('jsonwebtoken', () => ({

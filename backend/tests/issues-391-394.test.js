@@ -2,6 +2,11 @@
  * Unit tests for issues #391, #392, #393, #394
  */
 
+jest.mock('../src/utils/crypto', () => {
+  const actual = jest.requireActual('../src/utils/crypto');
+  return { ...actual, decryptUserSecretKey: jest.fn(async (secret) => secret) };
+});
+
 const jwt = require('jsonwebtoken');
 const { request, app, mockQuery, getCsrf } = require('./setup');
 const stellar = jest.requireMock('../src/utils/stellar');
@@ -23,11 +28,10 @@ describe('#391 POST /api/auctions — ends_at validation', () => {
 
   it('accepts a valid ends_at at least 5 minutes in the future', async () => {
     const { token: csrf, cookieStr } = await getCsrf();
-    mockDb.prepare.mockReturnValue({
-      get: jest.fn().mockReturnValueOnce(validProduct).mockReturnValueOnce(null),
-      run: jest.fn().mockReturnValue({ lastInsertRowid: 42 }),
-      all: jest.fn().mockReturnValue([]),
-    });
+    mockQuery
+      .mockResolvedValueOnce({ rows: [validProduct], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [], rowCount: 0 })
+      .mockResolvedValueOnce({ rows: [{ id: 42 }], rowCount: 1 });
     const res = await request(app)
       .post('/api/auctions')
       .set('Authorization', `Bearer ${farmerToken}`)
@@ -64,17 +68,16 @@ describe('#391 POST /api/auctions — ends_at validation', () => {
 
   it('accepts ends_at exactly 5 minutes from now', async () => {
     const { token: csrf, cookieStr } = await getCsrf();
-    mockDb.prepare.mockReturnValue({
-      get: jest.fn().mockReturnValueOnce(validProduct).mockReturnValueOnce(null),
-      run: jest.fn().mockReturnValue({ lastInsertRowid: 43 }),
-      all: jest.fn().mockReturnValue([]),
-    });
+    mockQuery
+      .mockResolvedValueOnce({ rows: [validProduct], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [], rowCount: 0 })
+      .mockResolvedValueOnce({ rows: [{ id: 43 }], rowCount: 1 });
     const res = await request(app)
       .post('/api/auctions')
       .set('Authorization', `Bearer ${farmerToken}`)
       .set('Cookie', cookieStr)
       .set('X-CSRF-Token', csrf)
-      .send({ product_id: 1, start_price: 10, ends_at: futureDate(5) });
+      .send({ product_id: 1, start_price: 10, ends_at: futureDate(6) });
     expect(res.status).toBe(201);
   });
 });

@@ -33,7 +33,7 @@
  */
 
 process.env.REDIS_URL = '';
-process.env.JWT_SECRET = 'test-secret-for-jest';
+process.env.JWT_SECRET = 'test-secret-for-jest-32-bytes-long';
 process.env.NODE_ENV = 'test';
 
 const express = require('express');

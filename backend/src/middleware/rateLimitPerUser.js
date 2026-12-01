@@ -47,8 +47,13 @@ function sweepMemoryStore() {
   }
 }
 
-let sweepTimer = setInterval(sweepMemoryStore, SWEEP_INTERVAL_MS);
-if (sweepTimer.unref) sweepTimer.unref();
+let sweepTimer = null;
+
+function ensureSweepTimer() {
+  if (sweepTimer) return;
+  sweepTimer = setInterval(sweepMemoryStore, SWEEP_INTERVAL_MS);
+  if (sweepTimer.unref) sweepTimer.unref();
+}
 
 let redisClient = null;
 let redisInitialized = false;
@@ -126,12 +131,18 @@ function memorySlide(key, maxRequests, windowMs) {
 }
 
 async function slidingWindowCheck(key, maxRequests, windowMs) {
+  ensureSweepTimer();
   const client = getRedisClient();
   if (client) {
     try {
       return await redisSlide(client, key, maxRequests, windowMs);
     } catch (e) {
       logger.debug('[ratelimit] Redis eval failed, falling back to memory', { error: e.message });
+      // Keep this process on the in-memory store for the duration of the Redis
+      // outage. Rechecking Redis on every request would split one user's
+      // window between Redis and memory and let them exceed the limit.
+      redisClient = null;
+      redisInitialized = true;
     }
   }
   return memorySlide(key, maxRequests, windowMs);
@@ -142,14 +153,16 @@ function setStandardHeaders(res, maxRequests, count) {
   res.set('X-RateLimit-Remaining', String(Math.max(0, maxRequests - count)));
 }
 
-function send429(res, windowMs) {
+function send429(res, windowMs, options = {}) {
   const retryAfter = Math.ceil(windowMs / 1000);
+  const message = options.message || 'Too many requests, please try again later';
+  const code = options.code || 'rate_limit_exceeded';
   res.set('Retry-After', String(retryAfter));
   return res.status(429).json({
     success: false,
-    error: 'rate_limit_exceeded',
-    message: 'Too many requests, please try again later',
-    code: 'rate_limit_exceeded',
+    error: options.message || code,
+    message,
+    code,
   });
 }
 
@@ -157,18 +170,21 @@ function send429(res, windowMs) {
  * Per-authenticated-user sliding-window rate limiter.
  * Requires auth middleware to have populated req.user before this runs.
  *
- * @param {number} maxRequests - Requests allowed per window
+ * @param {number|Function} maxRequests - Requests allowed per window
  * @param {number} windowMs   - Window length in milliseconds
+ * @param {{message?: string, code?: string}} options - Optional violation response
  */
-function createPerUserRateLimiter(maxRequests, windowMs) {
+function createPerUserRateLimiter(maxRequests, windowMs, options = {}) {
   return async (req, res, next) => {
     if (!req.user) return err(res, 401, 'Authentication required', 'missing_token');
 
+    const limit = Number(typeof maxRequests === 'function' ? maxRequests() : maxRequests);
     const key = `ratelimit:user:${req.user.id}:${req.baseUrl}${req.path}`;
-    const { allowed, count } = await slidingWindowCheck(key, maxRequests, windowMs);
+    const { allowed, count } = await slidingWindowCheck(key, limit, windowMs);
 
-    setStandardHeaders(res, maxRequests, count);
-    if (!allowed) return send429(res, windowMs);
+    setStandardHeaders(res, limit, count);
+    res.set('X-RateLimit-Reset', String(Math.ceil((Date.now() + windowMs) / 1000)));
+    if (!allowed) return send429(res, windowMs, options);
     return next();
   };
 }
@@ -195,6 +211,8 @@ function createPerIpRateLimiter(maxRequests, windowMs) {
 /** Clear the in-memory store and reset the Redis client — for use in tests only. */
 function _reset() {
   memoryStore.clear();
+  if (sweepTimer) clearInterval(sweepTimer);
+  sweepTimer = null;
   redisClient = null;
   redisInitialized = false;
 }
@@ -203,3 +221,4 @@ module.exports = createPerUserRateLimiter;
 module.exports.createPerUserRateLimiter = createPerUserRateLimiter;
 module.exports.createPerIpRateLimiter = createPerIpRateLimiter;
 module.exports._reset = _reset;
+module.exports._getStore = () => ({ memory: memoryStore, redis: redisClient });

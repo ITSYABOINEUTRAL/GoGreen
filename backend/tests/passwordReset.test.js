@@ -14,6 +14,7 @@ jest.mock('../src/services/emailService');
 const express = require('express');
 const supertest = require('supertest');
 const passwordResetRouter = require('../src/routes/authPasswordReset');
+const db = require('../src/db/schema');
 const { createResetToken, consumeResetToken } = require('../src/services/passwordResetService');
 const { sendPasswordResetEmail } = require('../src/services/emailService');
 
@@ -58,7 +59,7 @@ describe('POST /forgot-password', () => {
   it('calls createResetToken with the email', async () => {
     createResetToken.mockResolvedValue(null);
     await supertest(buildApp()).post('/forgot-password').send({ email: 'a@b.com' });
-    expect(createResetToken).toHaveBeenCalledWith('a@b.com');
+    expect(createResetToken).toHaveBeenCalledWith(db, 'a@b.com');
   });
 });
 
@@ -113,6 +114,6 @@ describe('POST /reset-password', () => {
   it('calls consumeResetToken with the token and new password', async () => {
     consumeResetToken.mockResolvedValue({ ok: true });
     await supertest(buildApp()).post('/reset-password').send({ token: 'tok123', password: 'SecurePass1!' });
-    expect(consumeResetToken).toHaveBeenCalledWith('tok123', 'SecurePass1!');
+    expect(consumeResetToken).toHaveBeenCalledWith(db, 'tok123', 'SecurePass1!');
   });
 });

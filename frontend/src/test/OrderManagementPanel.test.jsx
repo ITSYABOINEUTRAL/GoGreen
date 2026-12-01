@@ -13,8 +13,8 @@ describe('OrderManagementPanel', () => {
   it('renders mixed statuses with their status indicators', () => {
     render(<OrderManagementPanel sales={sales} />);
     expect(screen.getByText(/✅ paid/)).toBeInTheDocument();
-    expect(screen.getByText(/📦 shipped/)).toBeInTheDocument();
-    expect(screen.getByText(/❌ cancelled/)).toBeInTheDocument();
+    expect(screen.getAllByText(/📦 shipped/)).toHaveLength(2);
+    expect(screen.getAllByText(/❌ cancelled/)).toHaveLength(3);
   });
 
   it('fires status updates with the selected value', () => {

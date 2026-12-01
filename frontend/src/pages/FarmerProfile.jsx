@@ -10,7 +10,6 @@ const s = {
   avatar:     { width: 96, height: 96, borderRadius: '50%', objectFit: 'cover', flexShrink: 0, background: '#d8f3dc', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 40 },
   name:       { fontSize: 24, fontWeight: 700, color: '#2d6a4f', marginBottom: 4 },
   location:   { fontSize: 14, color: '#888', marginBottom: 8 },
-  verifiedBadge: { fontSize: 12, fontWeight: 600, color: '#2d6a4f', marginBottom: 4 },
   bio:        { fontSize: 14, color: '#555', lineHeight: 1.6, maxWidth: 560 },
   since:      { fontSize: 12, color: '#aaa', marginTop: 8 },
   sectionTitle: { fontSize: 18, fontWeight: 700, color: '#2d6a4f', marginBottom: 16 },
@@ -22,7 +21,7 @@ const s = {
   cardQty:    { fontSize: 12, color: '#888', marginTop: 3 },
   badge:      { display: 'inline-block', fontSize: 11, background: '#d8f3dc', color: '#2d6a4f', borderRadius: 4, padding: '2px 7px', marginBottom: 6 },
   verifiedBadge: { display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, fontWeight: 600, background: '#dbeafe', color: '#1e40af', borderRadius: 20, padding: '3px 10px', marginTop: 8 },
-  coopBadge:  { display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, fontWeight: 600, background: '#fef9c3', color: '#854d0e', border: '1px solid #fde047', borderRadius: 20, padding: '3px 10px', marginTop: 6, marginRight: 6, cursor: 'pointer', background: 'none' },
+  coopBadge:  { display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, fontWeight: 600, background: '#fef9c3', color: '#854d0e', border: '1px solid #fde047', borderRadius: 20, padding: '3px 10px', marginTop: 6, marginRight: 6, cursor: 'pointer' },
   coopBadgeInner: { display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, fontWeight: 600, background: '#fef9c3', color: '#854d0e', border: '1px solid #fde047', borderRadius: 20, padding: '3px 10px', marginTop: 6, marginRight: 6, cursor: 'pointer' },
   coopModal:  { position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 },
   coopModalBox: { background: '#fff', borderRadius: 14, padding: 28, maxWidth: 420, width: '90%', boxShadow: '0 4px 24px #0003' },
@@ -279,8 +278,13 @@ export default function FarmerProfile() {
   useEffect(() => {
     setLoading(true);
     setPage(1);
+    setNotFound(false);
     api.getFarmer(id)
-      .then(res => setFarmer(res.data))
+      .then(res => {
+        const profile = res.data ?? res;
+        if (!profile) setNotFound(true);
+        else setFarmer({ ...profile, listings: profile.listings ?? profile.products ?? [] });
+      })
       .catch(() => setNotFound(true))
       .finally(() => setLoading(false));
 
@@ -358,28 +362,23 @@ export default function FarmerProfile() {
 
       {showStreamModal && (
         <StreamModal farmerId={farmer.id} onClose={() => setShowStreamModal(false)} />
-          {farmer.verified && (
-            <div style={s.verifiedBadge}>✔ Verified Farmer</div>
-          )}
+      )}
 
-          {/* Cooperative membership badges */}
-          {cooperatives.length > 0 && (
-            <div style={{ marginTop: 8, display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-              {cooperatives.map(coop => (
-                <button
-                  key={coop.id}
-                  style={s.coopBadgeInner}
-                  onClick={() => setSelectedCoop(coop)}
-                  aria-label={`Member of cooperative: ${coop.name}. Click for details.`}
-                  title={`Cooperative: ${coop.name}${coop.description ? ' — ' + coop.description : ''}`}
-                >
-                  🤝 Member of: {coop.name}
-                </button>
-              ))}
-            </div>
-          )}
+      {cooperatives.length > 0 && (
+        <div style={{ marginTop: 8, display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+          {cooperatives.map((coop) => (
+            <button
+              key={coop.id}
+              style={s.coopBadgeInner}
+              onClick={() => setSelectedCoop(coop)}
+              aria-label={`Member of cooperative: ${coop.name}. Click for details.`}
+              title={`Cooperative: ${coop.name}${coop.description ? ` — ${coop.description}` : ''}`}
+            >
+              🤝 Member of: {coop.name}
+            </button>
+          ))}
         </div>
-      </div>
+      )}
 
       {/* Cooperative detail modal */}
       {selectedCoop && (

@@ -9,6 +9,8 @@ jest.mock('qrcode', () => ({
   toDataURL: jest.fn(),
 }));
 
+jest.mock('../middleware/auth', () => (_req, _res, next) => next());
+
 const db = require('../db/schema');
 const QRCode = require('qrcode');
 const batchesRouter = require('../routes/batches');
@@ -55,7 +57,7 @@ describe('GET /api/batches', () => {
     db.query.mockResolvedValueOnce({ rows: [{ id: 1, batch_code: 'B1' }] });
     const res = await request(makeApp(farmer)).get('/api/batches');
     expect(res.status).toBe(200);
-    expect(res.body).toEqual([{ id: 1, batch_code: 'B1' }]);
+    expect(res.body).toEqual({ success: true, data: [{ id: 1, batch_code: 'B1' }] });
   });
 });
 
@@ -63,7 +65,7 @@ describe('POST /api/batches', () => {
   test('returns 403 for non-farmer', async () => {
     const res = await request(makeApp(buyer))
       .post('/api/batches')
-      .send({ harvest_date: '2024-01-01' });
+      .send({ batch_code: 'B1', harvest_date: '2024-01-01' });
     expect(res.status).toBe(403);
     expect(db.query).not.toHaveBeenCalled();
   });
@@ -81,12 +83,12 @@ describe('POST /api/batches', () => {
   });
 
   test('creates a batch and returns a QR code', async () => {
-    db.query.mockResolvedValueOnce({ rows: [{ id: 1, batch_code: 'B1' }] });
+    db.query.mockResolvedValueOnce({ rows: [{ id: 1, batch_code: 'B1', qr_code_url: 'data:image/png;base64,abc' }] });
     const res = await request(makeApp(farmer))
       .post('/api/batches')
-      .send({ harvest_date: '2024-01-01' });
+      .send({ batch_code: 'B1', harvest_date: '2024-01-01' });
     expect(res.status).toBe(201);
-    expect(res.body.qr_code).toBe('data:image/png;base64,abc');
+    expect(res.body.data.qr_code_url).toBe('data:image/png;base64,abc');
     expect(QRCode.toDataURL).toHaveBeenCalled();
   });
 
@@ -96,7 +98,7 @@ describe('POST /api/batches', () => {
     db.query.mockRejectedValueOnce(err);
     const res = await request(makeApp(farmer))
       .post('/api/batches')
-      .send({ harvest_date: '2024-01-01' });
+      .send({ batch_code: 'B1', harvest_date: '2024-01-01' });
     expect(res.status).toBe(409);
   });
 
@@ -104,7 +106,7 @@ describe('POST /api/batches', () => {
     db.query.mockRejectedValueOnce(new Error('UNIQUE constraint failed: batches.batch_code'));
     const res = await request(makeApp(farmer))
       .post('/api/batches')
-      .send({ harvest_date: '2024-01-01' });
+      .send({ batch_code: 'B1', harvest_date: '2024-01-01' });
     expect(res.status).toBe(409);
   });
 });
@@ -135,10 +137,13 @@ describe('GET /api/batches/:batchId/verify', () => {
     const res = await request(makeApp(buyer)).get(`/api/batches/${VALID_UUID}/verify`);
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({
-      batch_code: 'B1',
-      harvest_date: '2024-01-01',
-      farmer_name: 'Jane',
-      certified: true,
+      success: true,
+      data: {
+        batch_code: 'B1',
+        harvest_date: '2024-01-01',
+        farmer_name: 'Jane',
+        certified: true,
+      },
     });
   });
 
@@ -155,6 +160,6 @@ describe('GET /api/batches/:batchId/verify', () => {
     });
     const res = await request(makeApp(buyer)).get(`/api/batches/${VALID_UUID}/verify`);
     expect(res.status).toBe(200);
-    expect(res.body.certified).toBe(false);
+    expect(res.body.data.certified).toBe(false);
   });
 });

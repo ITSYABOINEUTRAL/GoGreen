@@ -1,9 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { MemoryRouter, Routes, Route, useNavigate } from 'react-router-dom';
+import { MemoryRouter, useNavigate } from 'react-router-dom';
 import { HelmetProvider } from 'react-helmet-async';
 
-import AppContent from '../App.jsx';
+import { AppContent } from '../App.jsx';
 import { AuthProvider } from '../context/AuthContext.jsx';
 import { LoadingProvider } from '../context/LoadingContext.jsx';
 import { ThemeProvider } from '../context/ThemeContext.jsx';
@@ -12,12 +12,15 @@ import { CompareProvider } from '../context/CompareContext.jsx';
 import { NetworkProvider } from '../context/NetworkContext.jsx';
 
 vi.mock('../api/client.js', () => ({
-  default: {
-    get: vi.fn().mockResolvedValue({ data: {} }),
-    post: vi.fn().mockResolvedValue({ data: {} }),
-    put: vi.fn().mockResolvedValue({ data: {} }),
-    delete: vi.fn().mockResolvedValue({ data: {} }),
+  api: {
+    refresh: vi.fn().mockResolvedValue(null),
+    getNetwork: vi.fn().mockResolvedValue({ network: 'testnet' }),
+    getAnnouncements: vi.fn().mockResolvedValue({ data: [] }),
   },
+  setLoadingCallback: vi.fn(),
+  setLogoutCallback: vi.fn(),
+  setAccessToken: vi.fn(),
+  clearAccessToken: vi.fn(),
 }));
 
 function NavigateButton({ to }) {

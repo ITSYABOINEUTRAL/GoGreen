@@ -4,7 +4,9 @@
  */
 
 const WaitlistEntry = require('./WaitlistEntry');
+const User = require('./User');
 
 module.exports = {
   WaitlistEntry,
+  User,
 };

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { fitsWithinViewport } from './e2e/browser-compat.e2e.js';
+import { fitsWithinViewport } from './e2e/browserCompatHelpers.js';
 
 describe('fitsWithinViewport', () => {
   it('passes on an exact fit', () => {

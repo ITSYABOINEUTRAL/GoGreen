@@ -49,7 +49,7 @@ function Home() {
   return <Navigate to={user.role === 'farmer' ? '/dashboard' : '/marketplace'} />;
 }
 
-function AppContent() {
+export function AppContent() {
   const { startLoading, stopLoading } = useContext(LoadingContext);
   const { logout } = useAuth();
   const location = useLocation();
@@ -74,7 +74,7 @@ function AppContent() {
   // Announce page changes to screen readers
   useEffect(() => {
     const announcer = document.getElementById('page-announcer');
-    if (announcer) announcer.textContent = `Navigated to ${document.title}`;
+    if (announcer) announcer.textContent = `Navigated to ${document.title} (${location.pathname})`;
   }, [location.pathname]);
 
   return (
@@ -128,23 +128,14 @@ export default function App() {
             <FavoritesProvider>
               <CompareProvider>
                 <LoadingProvider>
-                  <AppContent />
+                  <NetworkProvider>
+                    <AppContent />
+                  </NetworkProvider>
                 </LoadingProvider>
               </CompareProvider>
             </FavoritesProvider>
           </AuthProvider>
         </ThemeProvider>
-        <AuthProvider>
-          <FavoritesProvider>
-            <CompareProvider>
-              <LoadingProvider>
-                <NetworkProvider>
-                  <AppContent />
-                </NetworkProvider>
-              </LoadingProvider>
-            </CompareProvider>
-          </FavoritesProvider>
-        </AuthProvider>
       </ErrorBoundary>
     </HelmetProvider>
   );

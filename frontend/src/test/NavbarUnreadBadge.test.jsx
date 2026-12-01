@@ -5,9 +5,11 @@ import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import Navbar from '../components/Navbar';
 import { api } from '../api/client';
 
-vi.mock('../context/AuthContext', () => ({
-  useAuth: () => ({ user: { name: 'Alice', role: 'buyer' }, logout: vi.fn() }),
+const auth = vi.hoisted(() => ({
+  user: { name: 'Alice', role: 'buyer' },
+  logout: vi.fn(),
 }));
+vi.mock('../context/AuthContext', () => ({ useAuth: () => auth }));
 vi.mock('../context/ThemeContext', () => ({
   useTheme: () => ({ theme: 'light', toggleTheme: vi.fn(), useSystemTheme: vi.fn(), isUsingSystemTheme: false }),
 }));
@@ -44,6 +46,7 @@ describe('Navbar unread-message badge (#1199)', () => {
     globalThis.EventSource = MockEventSource;
     MockEventSource.instances = [];
     api.getUnreadMessageCount.mockReset();
+    api.getUnreadMessageCount.mockResolvedValue({ count: 0 });
   });
 
   afterEach(() => {

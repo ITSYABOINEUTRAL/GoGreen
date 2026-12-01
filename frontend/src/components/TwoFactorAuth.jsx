@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+﻿import React, { useState, useEffect } from 'react';
 import { api } from '../api/client';
 import { useConfirm } from '../hooks/useConfirm';
 
@@ -42,7 +42,7 @@ export default function TwoFactorAuth() {
     try {
       const data = await api.get2FAStatus();
       setEnabled(data.enabled);
-    } catch (err) {
+    } catch {
       setMsg({ type: 'err', text: 'Failed to load 2FA status' });
     } finally {
       setLoading(false);
@@ -144,7 +144,7 @@ export default function TwoFactorAuth() {
       {!enabled && !setupStep && (
         <>
           <div style={s.warn}>
-            ⚠️ 2FA is currently disabled. Enable it to protect your account from unauthorized access.
+            Warning: 2FA is currently disabled. Enable it to protect your account from unauthorized access.
           </div>
           {msg && <div style={{ ...s.err, ...(msg.type === 'ok' ? { color: '#2d6a4f', background: '#d8f3dc' } : {}) }}>{msg.text}</div>}
           <button style={s.btn} onClick={handleSetup} disabled={saving}>
@@ -176,7 +176,7 @@ export default function TwoFactorAuth() {
             </div>
           )}
           <div style={{ fontSize: 12, color: '#888', marginBottom: 12 }}>
-            <strong>Can't scan?</strong> Enter this code manually: <code style={{ background: '#f5f5f5', padding: '2px 6px', borderRadius: 4 }}>{secret}</code>
+            <strong>Can&apos;t scan?</strong> Enter this code manually: <code style={{ background: '#f5f5f5', padding: '2px 6px', borderRadius: 4 }}>{secret}</code>
           </div>
           <div style={{ ...s.warn, background: '#fff3cd', borderColor: '#ffc107', color: '#856404' }}>
             💾 Save these backup codes in a safe place. You can use them to access your account if you lose your authenticator app.

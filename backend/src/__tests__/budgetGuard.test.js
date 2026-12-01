@@ -22,6 +22,8 @@
 const express = require('express');
 const request = require('supertest');
 
+jest.unmock('../routes/orderBudgetGuard');
+
 // ---------------------------------------------------------------------------
 // Mock auth — just passes through; req.user is set by the test header middleware
 // ---------------------------------------------------------------------------

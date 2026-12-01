@@ -1,6 +1,5 @@
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 import AddressBook from '../AddressBook';
 
@@ -134,7 +133,7 @@ describe('AddressBook', () => {
       fireEvent.click(await screen.findByRole('button', { name: /delete/i }));
 
       // Confirm the deletion
-      fireEvent.click(screen.getByRole('button', { name: /^delete$/i }));
+      fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^delete$/i }));
 
       await waitFor(() => expect(api.deleteAddress).toHaveBeenCalledWith(ADDRESS_1.id));
     });

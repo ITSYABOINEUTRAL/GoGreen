@@ -22,6 +22,12 @@ describe('exampleRestockWithWaitlistProcessing', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    const WaitlistService = require('../services/WaitlistService');
+    WaitlistService.mockImplementation(() => ({ getWaitlistCount: mockGetWaitlistCount }));
+    const AutomaticOrderProcessor = require('../services/AutomaticOrderProcessor');
+    AutomaticOrderProcessor.mockImplementation(() => ({
+      processWaitlistOnRestock: mockProcessWaitlistOnRestock,
+    }));
     logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
   });
 

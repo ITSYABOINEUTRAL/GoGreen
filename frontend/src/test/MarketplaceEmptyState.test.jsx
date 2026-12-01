@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { HelmetProvider } from 'react-helmet-async';
@@ -49,10 +49,10 @@ describe('#419 Marketplace empty state', () => {
       </HelmetProvider>
     );
     await waitFor(() => {
-      expect(screen.getByRole('status')).toBeInTheDocument();
+      expect(screen.getByText('No products found.').closest('[role="status"]')).not.toBeNull();
     });
     // The Clear filters button should be inside the status region
-    const statusEl = screen.getByRole('status');
+    const statusEl = screen.getByText('No products found.').closest('[role="status"]');
     expect(statusEl.querySelector('button')).not.toBeNull();
   });
 });

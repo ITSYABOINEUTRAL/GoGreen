@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 
 vi.mock('../api/client', () => ({
@@ -49,13 +49,14 @@ describe('AddressBook country select (#1187)', () => {
 
   it('submits the selected country code (not a free-text name)', async () => {
     await openAddModal();
+    const dialog = screen.getByRole('dialog');
 
     fireEvent.change(screen.getByLabelText(/label/i), { target: { value: 'Home' } });
     fireEvent.change(screen.getByLabelText(/street/i), { target: { value: '1 Road' } });
     fireEvent.change(screen.getByLabelText(/city/i), { target: { value: 'Lagos' } });
     fireEvent.change(screen.getByRole('combobox', { name: /country/i }), { target: { value: 'NG' } });
 
-    fireEvent.click(screen.getByRole('button', { name: /add address/i }));
+    fireEvent.click(within(dialog).getByRole('button', { name: /^add address$/i }));
 
     await waitFor(() => {
       expect(api.createAddress).toHaveBeenCalledWith(

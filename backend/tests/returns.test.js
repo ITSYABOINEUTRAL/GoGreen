@@ -16,9 +16,7 @@ describe('POST /api/orders/:id/return', () => {
   it('returns 404 when buyer tries to file a return for another buyer\'s order', async () => {
     const { token: csrf, cookieStr } = await getCsrf();
 
-    // auth middleware: user active check
     mockDb.query
-      .mockResolvedValueOnce({ rows: [{ active: 1 }], rowCount: 1 })
       // order lookup with buyer_id filter returns nothing (order belongs to buyer B, not buyer A)
       .mockResolvedValueOnce({ rows: [], rowCount: 0 });
 
@@ -37,8 +35,6 @@ describe('POST /api/orders/:id/return', () => {
   it('returns 403 for non-buyers', async () => {
     const { token: csrf, cookieStr } = await getCsrf();
     const farmerToken = jwt.sign({ id: 3, role: 'farmer' }, SECRET);
-
-    mockDb.query.mockResolvedValueOnce({ rows: [{ active: 1 }], rowCount: 1 });
 
     const res = await request(app)
       .post('/api/orders/1/return')
@@ -61,8 +57,6 @@ describe('PATCH /api/orders/:orderId/return/:returnId/approve — farmer self-ap
     const { token: csrf, cookieStr } = await getCsrf();
 
     mockDb.query
-      // auth active check
-      .mockResolvedValueOnce({ rows: [{ active: 1 }], rowCount: 1 })
       // return lookup with AND p.farmer_id = $2 returns nothing because farmer B owns the product
       .mockResolvedValueOnce({ rows: [], rowCount: 0 });
 
@@ -80,8 +74,6 @@ describe('PATCH /api/orders/:orderId/return/:returnId/approve — farmer self-ap
 
   it('returns 403 when a buyer tries to approve their own return request', async () => {
     const { token: csrf, cookieStr } = await getCsrf();
-
-    mockDb.query.mockResolvedValueOnce({ rows: [{ active: 1 }], rowCount: 1 });
 
     // Buyer (id=1) sends approve — only farmers are permitted
     const res = await request(app)
@@ -114,8 +106,6 @@ describe('PATCH /api/orders/:orderId/return/:returnId/approve — farmer self-ap
     };
 
     mockDb.query
-      // auth active check
-      .mockResolvedValueOnce({ rows: [{ active: 1 }], rowCount: 1 })
       // return + product + users lookup — matches because p.farmer_id = 10 (farmer A)
       .mockResolvedValueOnce({ rows: [returnRow], rowCount: 1 })
       // UPDATE returns
@@ -161,7 +151,6 @@ describe('PATCH /api/orders/:orderId/return/:returnId/reject — farmer self-app
     const { token: csrf, cookieStr } = await getCsrf();
 
     mockDb.query
-      .mockResolvedValueOnce({ rows: [{ active: 1 }], rowCount: 1 })
       // return lookup with AND p.farmer_id = $2 returns nothing
       .mockResolvedValueOnce({ rows: [], rowCount: 0 });
 

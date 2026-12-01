@@ -247,7 +247,7 @@ export default function Orders() {
         clearTimeout(reconnectTimerRef.current);
       }
     };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, []);
 
   async function handleClaim(orderId) {
     setClaimingId(orderId);
@@ -333,6 +333,7 @@ export default function Orders() {
 
       {exportError && (
         <div
+          role="alert"
           style={{
             background: '#fee',
             color: '#c0392b',
@@ -498,24 +499,30 @@ export default function Orders() {
           </div>
 
           <div style={s.filters}>
-            <span style={s.filterLabel}>From:</span>
+            <label style={s.filterLabel} htmlFor="orders-date-from">From:</label>
             <input
+              id="orders-date-from"
               type="date"
+              aria-label="Filter orders from date"
               style={s.dateInput}
               value={dateFrom}
               max={dateTo || undefined}
               onChange={(e) => setFilterParam('date_from', e.target.value)}
             />
-            <span style={s.filterLabel}>To:</span>
+            <label style={s.filterLabel} htmlFor="orders-date-to">To:</label>
             <input
+              id="orders-date-to"
               type="date"
+              aria-label="Filter orders to date"
               style={s.dateInput}
               value={dateTo}
               min={dateFrom || undefined}
               onChange={(e) => setFilterParam('date_to', e.target.value)}
             />
-            <span style={s.filterLabel}>Sort:</span>
+            <label style={s.filterLabel} htmlFor="orders-sort">Sort:</label>
             <select
+              id="orders-sort"
+              aria-label="Sort orders"
               style={s.sortSelect}
               value={sortBy}
               onChange={(e) =>

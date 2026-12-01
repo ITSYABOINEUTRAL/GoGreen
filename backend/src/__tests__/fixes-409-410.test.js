@@ -5,6 +5,8 @@
  * web-push and node-cron are mocked here.
  */
 
+jest.unmock('../utils/pushNotifications');
+
 jest.mock('web-push', () => ({
   setVapidDetails: jest.fn(),
   sendNotification: jest.fn(),
@@ -34,10 +36,12 @@ describe('#410 — push subscription deleted on 410/404 response', () => {
   // so we set up our per-test mock values after that in a nested beforeEach.
 
   it('deletes subscription when push service returns 410 Gone', async () => {
-    db.query
-      .mockResolvedValueOnce({ rows: [] })  // CREATE TABLE IF NOT EXISTS
-      .mockResolvedValueOnce({ rows: [{ id: 1, subscription: JSON.stringify(SUBSCRIPTION) }] }) // SELECT
-      .mockResolvedValueOnce({ rows: [], changes: 1 }); // DELETE
+    db.query.mockImplementation(async (sql) => {
+      if (/SELECT id, subscription FROM push_subscriptions/i.test(sql)) {
+        return { rows: [{ id: 1, subscription: JSON.stringify(SUBSCRIPTION) }] };
+      }
+      return { rows: [], rowCount: 1 };
+    });
     webpush.sendNotification.mockRejectedValueOnce({ statusCode: 410 });
 
     await sendPushToUser(USER_ID, { title: 'Test' });
@@ -49,10 +53,12 @@ describe('#410 — push subscription deleted on 410/404 response', () => {
   });
 
   it('deletes subscription when push service returns 404 Not Found', async () => {
-    db.query
-      .mockResolvedValueOnce({ rows: [] })
-      .mockResolvedValueOnce({ rows: [{ id: 1, subscription: JSON.stringify(SUBSCRIPTION) }] })
-      .mockResolvedValueOnce({ rows: [], changes: 1 });
+    db.query.mockImplementation(async (sql) => {
+      if (/SELECT id, subscription FROM push_subscriptions/i.test(sql)) {
+        return { rows: [{ id: 1, subscription: JSON.stringify(SUBSCRIPTION) }] };
+      }
+      return { rows: [], rowCount: 1 };
+    });
     webpush.sendNotification.mockRejectedValueOnce({ statusCode: 404 });
 
     await sendPushToUser(USER_ID, { title: 'Test' });
@@ -64,9 +70,12 @@ describe('#410 — push subscription deleted on 410/404 response', () => {
   });
 
   it('re-throws errors that are not 410/404', async () => {
-    db.query
-      .mockResolvedValueOnce({ rows: [] })
-      .mockResolvedValueOnce({ rows: [{ id: 1, subscription: JSON.stringify(SUBSCRIPTION) }] });
+    db.query.mockImplementation(async (sql) => {
+      if (/SELECT id, subscription FROM push_subscriptions/i.test(sql)) {
+        return { rows: [{ id: 1, subscription: JSON.stringify(SUBSCRIPTION) }] };
+      }
+      return { rows: [], rowCount: 1 };
+    });
     webpush.sendNotification.mockRejectedValueOnce({ statusCode: 500 });
 
     await expect(sendPushToUser(USER_ID, { title: 'Test' })).rejects.toMatchObject({ statusCode: 500 });

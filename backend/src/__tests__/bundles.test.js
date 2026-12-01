@@ -2,6 +2,10 @@ const request = require('supertest');
 const express = require('express');
 
 jest.mock('../db/schema', () => ({ query: jest.fn() }));
+jest.mock('../middleware/auth', () => (req, res, next) => {
+  if (req.user) return next();
+  return res.status(401).json({ error: 'unauthorized' });
+});
 
 const db = require('../db/schema');
 const bundlesRouter = require('../routes/bundles');
@@ -38,7 +42,10 @@ describe('POST /api/bundles/purchase', () => {
       .post('/api/bundles/purchase')
       .send({});
     expect(res.status).toBe(400);
-    expect(res.body.error).toBe('bundle_id must be a positive integer');
+    expect(res.body).toMatchObject({
+      error: 'validation_error',
+      message: 'bundle_id must be a positive integer',
+    });
     expect(db.query).not.toHaveBeenCalled();
   });
 
@@ -47,7 +54,10 @@ describe('POST /api/bundles/purchase', () => {
       .post('/api/bundles/purchase')
       .send({ bundle_id: 'abc' });
     expect(res.status).toBe(400);
-    expect(res.body.error).toBe('bundle_id must be a positive integer');
+    expect(res.body).toMatchObject({
+      error: 'validation_error',
+      message: 'bundle_id must be a positive integer',
+    });
     expect(db.query).not.toHaveBeenCalled();
   });
 

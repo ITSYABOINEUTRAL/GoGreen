@@ -7,10 +7,11 @@ const request = require('supertest');
 const express = require('express');
 const favoritesRouter = require('../routes/favorites');
 const db = require('../db/schema');
+let mockRole = 'buyer';
 
 jest.mock('../db/schema');
 jest.mock('../middleware/auth', () => (req, res, next) => {
-  req.user = { id: 100, role: 'buyer' };
+  req.user = { id: 100, role: mockRole };
   next();
 });
 
@@ -39,7 +40,7 @@ describe('POST /api/favorites', () => {
     const res = await request(app).post('/api/favorites').send({});
 
     expect(res.status).toBe(400);
-    expect(res.body.error).toBe('Product ID is required');
+    expect(res.body.message).toBe('Product ID is required');
   });
 
   test('rejects non-existent product', async () => {
@@ -48,7 +49,7 @@ describe('POST /api/favorites', () => {
     const res = await request(app).post('/api/favorites').send({ product_id: 999 });
 
     expect(res.status).toBe(404);
-    expect(res.body.error).toBe('Product not found');
+    expect(res.body.message).toBe('Product not found');
   });
 
   test('rejects duplicate favorite', async () => {
@@ -59,21 +60,17 @@ describe('POST /api/favorites', () => {
     const res = await request(app).post('/api/favorites').send({ product_id: 200 });
 
     expect(res.status).toBe(409);
-    expect(res.body.error).toBe('Already in favorites');
+    expect(res.body.message).toBe('Already in favorites');
   });
 
   test('only buyers can add favorites', async () => {
-    const farmerApp = express();
-    farmerApp.use(express.json());
-    jest.mock('../middleware/auth', () => (req, res, next) => {
-      req.user = { id: 300, role: 'farmer' };
-      next();
-    }, { virtual: true });
-    farmerApp.use('/api/favorites', favoritesRouter);
-
-    const res = await request(farmerApp).post('/api/favorites').send({ product_id: 200 });
-
-    expect(res.status).toBe(403);
+    mockRole = 'farmer';
+    try {
+      const res = await request(app).post('/api/favorites').send({ product_id: 200 });
+      expect(res.status).toBe(403);
+    } finally {
+      mockRole = 'buyer';
+    }
   });
 });
 
@@ -98,7 +95,7 @@ describe('DELETE /api/favorites/:product_id', () => {
     const res = await request(app).delete('/api/favorites/999');
 
     expect(res.status).toBe(404);
-    expect(res.body.error).toBe('Favorite not found');
+    expect(res.body.message).toBe('Favorite not found');
   });
 });
 

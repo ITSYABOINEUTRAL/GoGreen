@@ -133,10 +133,10 @@ describe('carbon.js — calculateDistance', () => {
   });
 
   it('calculates short distances accurately', () => {
-    // ~10 km apart
+    // The coordinates differ by roughly 1.4 km.
     const distance = calculateDistance(40.7128, -74.0060, 40.7228, -73.9960);
-    expect(distance).toBeGreaterThan(5);
-    expect(distance).toBeLessThan(15);
+    expect(distance).toBeGreaterThan(1.3);
+    expect(distance).toBeLessThan(1.5);
   });
 
   it('handles equator crossing', () => {

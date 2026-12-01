@@ -36,11 +36,11 @@ function startFailedEmailCleanupJob() {
   const retentionDays = parseInt(process.env.FAILED_EMAIL_RETENTION_DAYS || '7', 10);
 
   // Run daily at 2:00 AM to avoid peak usage
-  cron.schedule('0 2 * * *', () => {
-    cleanupFailedEmails(retentionDays).catch(e =>
-      logger.error('[cleanup-failed-emails] Job error', { error: e.message })
-    );
-  });
+  cron.schedule('0 2 * * *', () =>
+    cleanupFailedEmails(retentionDays).catch((e) =>
+      logger.error('[cleanup-failed-emails] Job error', { error: e.message }),
+    ),
+  );
 
   logger.info(`[cleanup-failed-emails] Cleanup job scheduled (daily at 2:00 AM, ${retentionDays}-day retention)`);
 }

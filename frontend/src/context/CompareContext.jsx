@@ -39,8 +39,8 @@ export function CompareProvider({ children }) {
         return;
       }
       setHistory(parsed);
-    } catch (err) {
-      console.error('Failed to load comparison history:', err);
+    } catch {
+      // Use an empty comparison list when stored data is malformed or unavailable.
       try {
         localStorage.removeItem(HISTORY_KEY);
       } catch {
@@ -52,9 +52,13 @@ export function CompareProvider({ children }) {
 
   useEffect(() => {
     try {
+      if (history.length === 0) {
+        localStorage.removeItem(HISTORY_KEY);
+        return;
+      }
       localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
-    } catch (err) {
-      console.error('Failed to persist comparison history:', err);
+    } catch {
+      // Comparison history is optional when storage is unavailable.
     }
   }, [history]);
 
@@ -112,6 +116,7 @@ export function CompareProvider({ children }) {
     clearCompare,
     isInCompare,
     addToHistory,
+    saveToHistory: addToHistory,
     removeProductsFromHistory,
     clearHistory,
   };

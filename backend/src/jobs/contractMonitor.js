@@ -36,7 +36,6 @@ const { getContractEvents } = require('../utils/stellar');
 const { sendStatusUpdateEmail } = require('../utils/mailer');
 const { sendPushToUser } = require('../utils/pushNotifications');
 const logger = require('../logger');
-const config = require('../config');
 
 const POLL_INTERVAL_MS = 5 * 60 * 1000; // 5 minutes
 const MAX_RETRIES = 5;
@@ -144,7 +143,7 @@ async function handleRelease(contractId, topics, data, txHash) {
   // Notify buyer
   try {
     const { rows } = await db.query(
-      `SELECT o.id, o.total_price, u.email, u.name, p.name AS product_name
+      `SELECT o.id, o.buyer_id, o.total_price, u.email, u.name, p.name AS product_name
        FROM orders o
        JOIN users u ON u.id = o.buyer_id
        JOIN products p ON p.id = o.product_id
@@ -254,6 +253,10 @@ async function dispatchEvent(contractId, ev) {
     case 'release': return handleRelease(contractId, topics, ev.data, txHash);
     case 'refund':  return handleRefund(contractId, topics, ev.data, txHash);
     case 'dispute': return handleDispute(contractId, topics, ev.data, txHash);
+    case 'resolve':
+    case 'auto_release':
+    case 'stream_released':
+      return handleRelease(contractId, topics, ev.data, txHash);
     default:
       // Store other events without DB side-effects
       await storeInvocation({ contractId, method: action || 'unknown', args: ev.data, txHash, invocationIndex: 0, success: true, error: null });
@@ -305,11 +308,38 @@ async function monitorContract(contractId, retryCount = 0) {
         [contractId, 'monitor_failure', 'critical', `Failed to fetch events after ${MAX_RETRIES} retries: ${err.message}`]
       );
     } catch { /* non-fatal */ }
+
     return;
-      // resolve / auto_release / stream_* share the release-style settlement
-      // semantics: the order is settled and the buyer is notified.
-      return handleRelease(contractId, topics, ev.data, txHash);
   }
+
+  const events = Array.isArray(result?.events) ? result.events : [];
+  for (const event of events) await dispatchEvent(contractId, event);
+
+  const highestLedger = events.reduce(
+    (highest, event) => Math.max(highest, Number(event.ledger) || 0),
+    lastLedger,
+  );
+  if (highestLedger > lastLedger) await saveLastLedger(contractId, highestLedger);
+}
+
+async function runMonitoringJob() {
+  const { rows: contracts } = await db.query(
+    "SELECT contract_id FROM contracts_registry WHERE type = 'escrow' ORDER BY deployed_at DESC",
+  );
+  for (const { contract_id: contractId } of contracts || []) {
+    await monitorContract(contractId);
+  }
+}
+
+function startContractMonitor() {
+  runMonitoringJob().catch((error) =>
+    logger.error('[ContractMonitor] Initial monitor run failed:', error.message),
+  );
+  return setInterval(() => {
+    runMonitoringJob().catch((error) =>
+      logger.error('[ContractMonitor] Scheduled monitor run failed:', error.message),
+    );
+  }, POLL_INTERVAL_MS);
 }
 
 module.exports = {

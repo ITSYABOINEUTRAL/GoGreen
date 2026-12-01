@@ -108,10 +108,14 @@ router.patch('/:id/default', auth, async (req, res) => {
   ]);
   if (!rows[0]) return err(res, 404, 'Address not found', 'not_found');
 
-  await db.withTransaction(async (tx) => {
-    await tx.query('UPDATE addresses SET is_default = 0 WHERE user_id = $1', [req.user.id]);
-    await tx.query('UPDATE addresses SET is_default = 1 WHERE id = $1 AND user_id = $2', [id, req.user.id]);
-  });
+  try {
+    await db.withTransaction(async (tx) => {
+      await tx.query('UPDATE addresses SET is_default = 0 WHERE user_id = $1', [req.user.id]);
+      await tx.query('UPDATE addresses SET is_default = 1 WHERE id = $1 AND user_id = $2', [id, req.user.id]);
+    });
+  } catch {
+    return err(res, 500, 'Failed to update the default address', 'address_update_failed');
+  }
 
   const { rows: addr } = await db.query('SELECT * FROM addresses WHERE id = $1', [id]);
   res.json({ success: true, data: addr[0] });

@@ -67,28 +67,35 @@ describe('GET /api/products', () => {
 
   describe('filters', () => {
     it('filters by grade=A only', async () => {
-      mockGet.mockReturnValueOnce({ count: 2 }); // total count
-      mockAll.mockReturnValueOnce([
-        { id: 1, name: 'Apple A', grade: 'A', farmer_name: 'Farmer1' },
-        { id: 2, name: 'Berry A', grade: 'A', farmer_name: 'Farmer2' }
-      ]);
+      mockQuery
+        .mockResolvedValueOnce({ rows: [{ count: '2' }], rowCount: 1 })
+        .mockResolvedValueOnce({ rows: [
+          { id: 1, name: 'Apple A', grade: 'A', farmer_name: 'Farmer1' },
+          { id: 2, name: 'Berry A', grade: 'A', farmer_name: 'Farmer2' },
+        ], rowCount: 2 });
       const res = await request(app).get('/api/products?grade=A');
       expect(res.status).toBe(200);
       expect(res.body.data.length).toBe(2);
       expect(res.body.data[0].grade).toBe('A');
       expect(res.body.data[1].grade).toBe('A');
+      expect(mockQuery.mock.calls[0][0]).toContain('p.grade = $1');
+      expect(mockQuery.mock.calls[0][1]).toEqual(['A']);
     });
 
     it('filters by grade=A and seller=John independently', async () => {
-      mockGet.mockReturnValueOnce({ count: 1 });
-      mockAll.mockReturnValueOnce([
-        { id: 3, name: 'Carrot A', grade: 'A', farmer_name: 'John' }
-      ]);
+      mockQuery
+        .mockResolvedValueOnce({ rows: [{ count: '1' }], rowCount: 1 })
+        .mockResolvedValueOnce({ rows: [
+          { id: 3, name: 'Carrot A', grade: 'A', farmer_name: 'John' },
+        ], rowCount: 1 });
       const res = await request(app).get('/api/products?grade=A&seller=John');
       expect(res.status).toBe(200);
       expect(res.body.data.length).toBe(1);
       expect(res.body.data[0].grade).toBe('A');
       expect(res.body.data[0].farmer_name).toBe('John');
+      expect(mockQuery.mock.calls[0][0]).toContain('u.name LIKE $1');
+      expect(mockQuery.mock.calls[0][0]).toContain('p.grade = $2');
+      expect(mockQuery.mock.calls[0][1]).toEqual(['%John%', 'A']);
     });
   });
 });
@@ -229,7 +236,7 @@ describe('product availability schedule routes', () => {
       .send({ available_from: '2099-01-01T00:00:00Z' });
 
     expect(res.status).toBe(200);
-    expect(mockQuery.mock.calls[1][0]).toContain('UPDATE products SET available_from');
+    expect(mockQuery.mock.calls[1][0]).toContain('INSERT INTO product_scheduling');
   });
 
   it('removes the product availability schedule', async () => {
@@ -242,7 +249,7 @@ describe('product availability schedule routes', () => {
       .set('Authorization', `Bearer ${farmerToken}`);
 
     expect(res.status).toBe(200);
-    expect(mockQuery.mock.calls[1][0]).toContain('UPDATE products SET available_from = NULL');
+    expect(mockQuery.mock.calls[1][0]).toContain('DELETE FROM product_scheduling');
   });
 });
 
