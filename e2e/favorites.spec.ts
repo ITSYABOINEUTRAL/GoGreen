@@ -22,6 +22,7 @@
  */
 
 import { test, expect } from '@playwright/test';
+import { verifyRegisteredEmail } from './helpers/testSetup';
 
 const ts            = Date.now();
 const FARMER_EMAIL  = `farmer_fav_${ts}@test.invalid`;
@@ -43,13 +44,14 @@ test.beforeAll(async ({ browser }) => {
   await farmerPage.selectOption('#reg-role', 'farmer');
   await farmerPage.click('button[type="submit"]');
   await expect(farmerPage).toHaveURL(/\/dashboard/, { timeout: 15_000 });
+  await verifyRegisteredEmail(farmerPage.request, FARMER_EMAIL);
 
   await farmerPage.fill('#prod-name',  PRODUCT_NAME);
   await farmerPage.fill('#prod-price', '3');
   await farmerPage.fill('#prod-qty',   '20');
   await farmerPage.fill('#prod-unit',  'kg');
   await farmerPage.click('form button[type="submit"]:has-text("List Product")');
-  await expect(farmerPage.locator(`text=${PRODUCT_NAME}`)).toBeVisible({ timeout: 10_000 });
+  await expect(farmerPage.getByRole('cell', { name: PRODUCT_NAME, exact: true })).toBeVisible({ timeout: 10_000 });
   await farmerCtx.close();
 
   // ── Buyer: register ─────────────────────────────────────────────────────────
@@ -63,6 +65,7 @@ test.beforeAll(async ({ browser }) => {
   await buyerPage.selectOption('#reg-role', 'buyer');
   await buyerPage.click('button[type="submit"]');
   await expect(buyerPage).toHaveURL(/\/marketplace/, { timeout: 15_000 });
+  await verifyRegisteredEmail(buyerPage.request, BUYER_EMAIL);
   await buyerCtx.close();
 });
 

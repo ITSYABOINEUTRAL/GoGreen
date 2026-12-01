@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { dismissTestnetDisclaimer, verifyRegisteredEmail } from './helpers/testSetup';
 
 const ts = Date.now();
 const BUYER_EMAIL = `buyer_${ts}@test.invalid`;
@@ -19,13 +20,14 @@ test.describe('Buyer journey', () => {
     await page.selectOption('#reg-role', 'farmer');
     await page.click('button[type="submit"]');
     await expect(page).toHaveURL(/\/dashboard/);
+    await verifyRegisteredEmail(page.request, FARMER_EMAIL);
 
     await page.fill('#prod-name', PRODUCT_NAME);
     await page.fill('#prod-price', '1');
     await page.fill('#prod-qty', '100');
     await page.fill('#prod-unit', 'kg');
     await page.click('form button[type="submit"]:has-text("List Product")');
-    await expect(page.locator(`text=${PRODUCT_NAME}`)).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole('cell', { name: PRODUCT_NAME, exact: true })).toBeVisible({ timeout: 10_000 });
 
     await ctx.close();
   });
@@ -38,6 +40,7 @@ test.describe('Buyer journey', () => {
     await page.selectOption('#reg-role', 'buyer');
     await page.click('button[type="submit"]');
     await expect(page).toHaveURL(/\/marketplace/);
+    await verifyRegisteredEmail(page.request, BUYER_EMAIL);
   });
 
   test('fund wallet via Friendbot', async ({ page }) => {
@@ -49,9 +52,10 @@ test.describe('Buyer journey', () => {
     await expect(page).toHaveURL(/\/marketplace/);
 
     await page.goto('/wallet');
-    await page.click('button:has-text("Fund")');
+    await dismissTestnetDisclaimer(page);
+    await page.getByRole('button', { name: 'Fund with Testnet XLM' }).click();
     // Balance should update (non-zero) within a few seconds
-    await expect(page.locator('text=XLM').first()).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(/Account funded with 10,000 XLM/)).toBeVisible({ timeout: 20_000 });
   });
 
   test('browse marketplace and see listed product', async ({ page }) => {
@@ -74,8 +78,9 @@ test.describe('Buyer journey', () => {
 
     // Fund wallet first
     await page.goto('/wallet');
-    await page.click('button:has-text("Fund")');
-    await page.waitForTimeout(5_000);
+    await dismissTestnetDisclaimer(page);
+    await page.getByRole('button', { name: 'Fund with Testnet XLM' }).click();
+    await expect(page.getByText(/Account funded with 10,000 XLM/)).toBeVisible({ timeout: 20_000 });
 
     // Find product
     await page.goto('/marketplace');

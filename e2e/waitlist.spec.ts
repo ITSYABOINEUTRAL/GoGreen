@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { verifyRegisteredEmail } from './helpers/testSetup';
 
 const ts = Date.now();
 const FARMER_EMAIL = `waitlist_farmer_${ts}@test.invalid`;
@@ -14,6 +15,7 @@ async function register(page: any, email: string, name: string, role: string) {
   await page.selectOption('#reg-role', role);
   await page.click('button[type="submit"]');
   await expect(page).toHaveURL(/\/dashboard|\/marketplace/, { timeout: 15_000 });
+  await verifyRegisteredEmail(page.request, email);
 }
 
 test.describe('Product waitlist flow (#1186)', () => {
@@ -27,7 +29,7 @@ test.describe('Product waitlist flow (#1186)', () => {
     await page.fill('#prod-qty', '0'); // out of stock
     await page.fill('#prod-unit', 'kg');
     await page.click('form button[type="submit"]:has-text("List Product")');
-    await expect(page.locator(`text=${PRODUCT_NAME}`)).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole('cell', { name: PRODUCT_NAME, exact: true })).toBeVisible({ timeout: 10_000 });
     await ctx.close();
   });
 

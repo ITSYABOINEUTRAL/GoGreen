@@ -25,6 +25,7 @@
  */
 
 import { test, expect, APIRequestContext } from '@playwright/test';
+import { verifyRegisteredEmail } from './helpers/testSetup';
 
 const ts = Date.now();
 const FARMER_EMAIL  = `farmer_coupon_${ts}@test.invalid`;
@@ -73,6 +74,7 @@ test.beforeAll(async ({ browser }) => {
   await page.selectOption('#reg-role', 'farmer');
   await page.click('button[type="submit"]');
   await expect(page).toHaveURL(/\/dashboard/, { timeout: 15_000 });
+  await verifyRegisteredEmail(page.request, FARMER_EMAIL);
 
   // 2. List a product via the dashboard form
   await page.fill('#prod-name',  PRODUCT_NAME);
@@ -80,7 +82,7 @@ test.beforeAll(async ({ browser }) => {
   await page.fill('#prod-qty',   '50');
   await page.fill('#prod-unit',  'kg');
   await page.click('form button[type="submit"]:has-text("List Product")');
-  await expect(page.locator(`text=${PRODUCT_NAME}`)).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole('cell', { name: PRODUCT_NAME, exact: true })).toBeVisible({ timeout: 10_000 });
 
   // 3. Fetch the product id from the farmer's listing API
   const farmerToken = await apiLogin(page.request, FARMER_EMAIL, PASS);
@@ -119,6 +121,7 @@ test.beforeAll(async ({ browser }) => {
   await page.selectOption('#reg-role', 'buyer');
   await page.click('button[type="submit"]');
   await expect(page).toHaveURL(/\/marketplace/, { timeout: 15_000 });
+  await verifyRegisteredEmail(page.request, BUYER_EMAIL);
 
   await ctx.close();
 });

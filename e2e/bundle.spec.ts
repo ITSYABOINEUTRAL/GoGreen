@@ -1,6 +1,7 @@
 import { test, expect, APIRequestContext } from '@playwright/test';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { dismissTestnetDisclaimer } from './helpers/testSetup';
 
 const ts = Date.now();
 const FARMER_EMAIL = `farmer_bundle_${ts}@test.invalid`;
@@ -89,6 +90,12 @@ test.describe('Bundle checkout and discount calculation', () => {
       },
     });
     expect(bundleRes.ok()).toBeTruthy();
+
+    // The recipient must have an activated Stellar testnet account before it can receive payment.
+    await page.goto('/wallet');
+    await dismissTestnetDisclaimer(page);
+    await page.getByRole('button', { name: 'Fund with Testnet XLM' }).click();
+    await expect(page.getByText(/Account funded with 10,000 XLM/)).toBeVisible({ timeout: 20_000 });
 
     await ctx.close();
   });

@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { verifyRegisteredEmail } from './helpers/testSetup';
 
 const ts = Date.now();
 const FARMER_EMAIL = `cal_farmer_${ts}@test.invalid`;
@@ -13,6 +14,7 @@ async function register(page: any, email: string, name: string, role: string) {
   await page.selectOption('#reg-role', role);
   await page.click('button[type="submit"]');
   await expect(page).toHaveURL(/\/dashboard|\/marketplace/, { timeout: 15_000 });
+  await verifyRegisteredEmail(page.request, email);
 }
 
 test.describe('Availability calendar flow (#1186)', () => {

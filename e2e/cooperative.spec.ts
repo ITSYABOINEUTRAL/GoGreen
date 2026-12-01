@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { dismissTestnetDisclaimer, verifyRegisteredEmail } from './helpers/testSetup';
 
 const ts = Date.now();
 const FOUNDER_EMAIL = `coop_founder_${ts}@test.invalid`;
@@ -14,6 +15,7 @@ async function registerFarmer(page: any, email: string, name: string) {
   await page.selectOption('#reg-role', 'farmer');
   await page.click('button[type="submit"]');
   await expect(page).toHaveURL(/\/dashboard/, { timeout: 15_000 });
+  await verifyRegisteredEmail(page.request, email);
 }
 
 async function login(page: any, email: string) {
@@ -29,6 +31,7 @@ test.describe('Cooperative flow (#1186)', () => {
     await registerFarmer(page, FOUNDER_EMAIL, `Founder ${ts}`);
 
     await page.goto('/wallet');
+    await dismissTestnetDisclaimer(page);
     const createBtn = page.getByRole('button', { name: /create.*cooperative/i });
     await expect(createBtn).toBeVisible({ timeout: 10_000 });
     await createBtn.click();
