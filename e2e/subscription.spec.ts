@@ -97,9 +97,9 @@ test.describe('Subscription pause/resume/cancel lifecycle', () => {
 
     // Cancel
     await subRow.locator('button:has-text("Cancel")').click();
-    const cancelDialog = page.locator('[role="dialog"]');
+    const cancelDialog = page.getByRole('alertdialog');
     await expect(cancelDialog).toBeVisible();
-    await cancelDialog.locator('button:has-text("Cancel Subscription")').click();
+    await cancelDialog.getByRole('button', { name: 'Cancel Subscription' }).click();
     await expect(page.locator('text=Subscription cancelled.')).toBeVisible({ timeout: 10_000 });
     await expect(subRow.locator('text=cancelled')).toBeVisible({ timeout: 10_000 });
     await expect(subRow.locator('text=Next billing')).toBeVisible();
