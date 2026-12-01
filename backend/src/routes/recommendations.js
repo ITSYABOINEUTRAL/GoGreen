@@ -4,6 +4,11 @@ const auth = require('../middleware/auth');
 const cache = require('../cache');
 
 const CACHE_TTL = 15 * 60; // 15 minutes
+const VIEW_COUNT_SELECT = `COALESCE((
+  SELECT SUM(pvs.view_count)
+  FROM product_view_summaries pvs
+  WHERE pvs.product_id = p.id
+), 0) AS view_count`;
 
 /**
  * GET /api/recommendations?limit=N
@@ -36,12 +41,12 @@ router.get('/', auth, async (req, res) => {
     // Cold-start: top by avg_rating DESC, view_count DESC
     const { rows } = await db.query(
       `SELECT p.id, p.name, p.category, p.price, p.quantity, p.unit,
-              p.avg_rating, p.view_count, p.created_at,
+              p.avg_rating, ${VIEW_COUNT_SELECT}, p.created_at,
               u.name AS farmer_name
        FROM products p
        JOIN users u ON p.farmer_id = u.id
        WHERE p.quantity > 0
-       ORDER BY p.avg_rating DESC, p.view_count DESC
+       ORDER BY p.avg_rating DESC, view_count DESC
        LIMIT $1`,
       [limit]
     );
@@ -71,7 +76,7 @@ router.get('/', auth, async (req, res) => {
 
     const { rows } = await db.query(
       `SELECT p.id, p.name, p.category, p.price, p.quantity, p.unit,
-              p.avg_rating, p.view_count, p.created_at,
+              p.avg_rating, ${VIEW_COUNT_SELECT}, p.created_at,
               u.name AS farmer_name,
               CASE WHEN p.category IN (${catPlaceholders}) THEN 1 ELSE 0 END AS cat_match
        FROM products p
@@ -95,12 +100,12 @@ router.get('/', auth, async (req, res) => {
           : '';
       const { rows: fill = [] } = await db.query(
         `SELECT p.id, p.name, p.category, p.price, p.quantity, p.unit,
-                p.avg_rating, p.view_count, p.created_at,
+                p.avg_rating, ${VIEW_COUNT_SELECT}, p.created_at,
                 u.name AS farmer_name, 0 AS cat_match
          FROM products p
          JOIN users u ON p.farmer_id = u.id
          WHERE p.quantity > 0 ${excludeIds}
-         ORDER BY p.avg_rating DESC, p.view_count DESC
+         ORDER BY p.avg_rating DESC, view_count DESC
          LIMIT $${existingIds.length + 1}`,
         [...existingIds, remaining]
       );

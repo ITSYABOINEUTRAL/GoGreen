@@ -55,6 +55,9 @@ describe('GET /api/recommendations', () => {
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
     expect(res.body.data).toEqual(PRODUCTS);
+    const coldStartSql = mockDb.query.mock.calls[1][0];
+    expect(coldStartSql).toContain('product_view_summaries');
+    expect(coldStartSql).not.toContain('p.view_count');
     expect(mockCache.set).toHaveBeenCalledWith(
       expect.stringContaining('recommendations:10'),
       PRODUCTS,
