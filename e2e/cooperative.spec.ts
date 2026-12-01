@@ -63,12 +63,18 @@ test.describe('Cooperative flow (#1186)', () => {
     });
     expect(response.ok()).toBe(true);
     const payload = await response.json();
-    expect(payload.data.some((coop: { id: number; name: string }) =>
-      coop.id === cooperative.id && coop.name === COOP_NAME
-    )).toBe(true);
+    expect(
+      payload.data.some(
+        (coop: { id: number; name: string }) =>
+          coop.id === cooperative.id && coop.name === COOP_NAME
+      )
+    ).toBe(true);
   });
 
-  test('second member can view the cooperative badge on a farmer profile', async ({ page, browser }) => {
+  test('second member can view the cooperative badge on a farmer profile', async ({
+    page,
+    browser,
+  }) => {
     // Register the founder, create a cooperative through its API, and capture the profile id.
     const founderCtx = await browser.newContext();
     const founderPage = await founderCtx.newPage();
@@ -83,7 +89,7 @@ test.describe('Cooperative flow (#1186)', () => {
     const profileCoop = await createCooperative(
       founderPage.request,
       founderToken,
-      `${COOP_NAME} Profile`,
+      `${COOP_NAME} Profile`
     );
     await founderCtx.close();
 
@@ -91,6 +97,19 @@ test.describe('Cooperative flow (#1186)', () => {
     await registerFarmer(page, memberEmail, `Member ${ts}`);
     const memberToken = await loginViaApi(page.request, memberEmail);
     await joinCooperative(page.request, memberToken, profileCoop.id);
+    const publicCooperatives = await page.request.get(
+      `/api/v1/cooperatives?farmer_id=${member.id}`
+    );
+    expect(publicCooperatives.ok()).toBe(true);
+    const publicCooperativePayload = await publicCooperatives.json();
+    expect(publicCooperativePayload.data).toEqual([
+      expect.objectContaining({
+        id: profileCoop.id,
+        name: `${COOP_NAME} Profile`,
+        member_count: 2,
+      }),
+    ]);
+
     const memberResponse = await page.request.get('/api/v1/auth/me', {
       headers: { Authorization: `Bearer ${memberToken}` },
     });
@@ -103,7 +122,9 @@ test.describe('Cooperative flow (#1186)', () => {
     });
   });
 
-  test('pending multisig panel is visible in the wallet for cooperative members', async ({ page }) => {
+  test('pending multisig panel is visible in the wallet for cooperative members', async ({
+    page,
+  }) => {
     await registerFarmer(page, `wallet_${FOUNDER_EMAIL}`, `WalletFarmer ${ts}`);
     await page.goto('/wallet');
     await expect(page).not.toHaveURL(/error/i);

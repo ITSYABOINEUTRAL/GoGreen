@@ -61,7 +61,7 @@ router.get('/', (req, res, next) => {
 
     const { rows } = await db.query(
       `SELECT c.id, c.name, c.created_at,
-              COUNT(cm2.user_id)::int AS member_count
+              CAST(COUNT(cm2.user_id) AS INTEGER) AS member_count
        FROM cooperatives c
        JOIN cooperative_members cm  ON cm.cooperative_id  = c.id AND cm.user_id = $1
        JOIN cooperative_members cm2 ON cm2.cooperative_id = c.id
@@ -489,7 +489,7 @@ router.get('/:id/products', async (req, res) => {
   );
 
   const { rows: countRows } = await db.query(
-    `SELECT COUNT(*)::int as total FROM products p
+    `SELECT CAST(COUNT(*) AS INTEGER) as total FROM products p
      WHERE p.farmer_id IN (SELECT user_id FROM cooperative_members WHERE cooperative_id = $1)`,
     [coopId]
   );
