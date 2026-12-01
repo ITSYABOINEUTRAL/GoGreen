@@ -28,10 +28,8 @@ export async function verifyRegisteredEmail(request: APIRequestContext, email: s
 }
 
 export async function dismissTestnetDisclaimer(page: Page) {
-  const disclaimer = page.getByRole('dialog').filter({ hasText: 'no monetary value' });
-  if (await disclaimer.count() === 0) return;
-
-  await expect(disclaimer).toBeVisible();
+  const disclaimer = page.getByRole('dialog');
+  await expect(disclaimer).toBeVisible({ timeout: 10_000 });
   await disclaimer.getByRole('button', { name: 'I Understand, Dismiss' }).click();
   await expect(disclaimer).toBeHidden();
 }
