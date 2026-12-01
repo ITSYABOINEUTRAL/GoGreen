@@ -1,4 +1,6 @@
 import { test, expect, APIRequestContext } from '@playwright/test';
+import { createRequire } from 'node:module';
+import path from 'node:path';
 
 const ts = Date.now();
 const FARMER_EMAIL = `farmer_admin_${ts}@test.invalid`;
@@ -21,6 +23,31 @@ async function fetchCsrfToken(request: APIRequestContext) {
   return body.csrfToken as string;
 }
 
+function getVerificationToken(email: string): string | undefined {
+  const backendRequire = createRequire(path.resolve(process.cwd(), '../backend/package.json'));
+  const Database = backendRequire('better-sqlite3');
+  const db = new Database(path.resolve(process.cwd(), '../backend/market.db'), { readonly: true });
+  try {
+    const row = db.prepare(
+      'SELECT email_verification_token FROM users WHERE lower(email) = ?'
+    ).get(email.toLowerCase());
+    return row?.email_verification_token;
+  } finally {
+    db.close();
+  }
+}
+
+async function verifyEmail(request: APIRequestContext, email: string) {
+  const token = getVerificationToken(email);
+  expect(token, `registration must issue an email verification token for ${email}`).toBeTruthy();
+  if (!token) throw new Error(`registration did not issue an email verification token for ${email}`);
+
+  const response = await request.get(
+    `/api/v1/auth/verify-email?token=${encodeURIComponent(token)}`
+  );
+  expect(response.ok(), `registered email ${email} must verify successfully`).toBe(true);
+}
+
 // Seeds a paid order and an open dispute directly against the API — there is no
 // buyer-facing "file a dispute" UI yet, only the admin-facing resolution screen.
 test.describe('Admin dispute resolution', () => {
@@ -35,6 +62,7 @@ test.describe('Admin dispute resolution', () => {
     await farmerPage.selectOption('#reg-role', 'farmer');
     await farmerPage.click('button[type="submit"]');
     await expect(farmerPage).toHaveURL(/\/dashboard/);
+    await verifyEmail(farmerPage.request, FARMER_EMAIL);
 
     await farmerPage.fill('#prod-name', PRODUCT_NAME);
     await farmerPage.fill('#prod-price', '2');
@@ -54,6 +82,7 @@ test.describe('Admin dispute resolution', () => {
     await buyerPage.selectOption('#reg-role', 'buyer');
     await buyerPage.click('button[type="submit"]');
     await expect(buyerPage).toHaveURL(/\/marketplace/);
+    await verifyEmail(buyerPage.request, BUYER_EMAIL);
 
     await buyerPage.goto('/wallet');
     await buyerPage.click('button:has-text("Fund")');
