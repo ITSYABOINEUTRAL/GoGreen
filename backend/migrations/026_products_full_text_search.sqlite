@@ -1,0 +1,1 @@
+-- PostgreSQL-only search-vector migration; SQLite uses LIKE-based search.

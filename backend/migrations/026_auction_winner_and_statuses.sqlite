@@ -1,0 +1,1 @@
+ALTER TABLE auctions ADD COLUMN winner_id INTEGER REFERENCES users(id);

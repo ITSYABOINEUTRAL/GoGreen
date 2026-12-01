@@ -5,6 +5,8 @@ CREATE TABLE IF NOT EXISTS product_views (
   id        INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id   INTEGER REFERENCES users(id) ON DELETE CASCADE,
   product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
-  viewed_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  UNIQUE(user_id, product_id, date(viewed_at))
+  viewed_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_product_views_daily_unique
+  ON product_views(user_id, product_id, date(viewed_at));

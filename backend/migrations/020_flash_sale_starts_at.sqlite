@@ -1,0 +1,2 @@
+-- The preceding 020_flash_sale_start_time migration creates this column.
+-- Both historical migrations remain in the ledger, so this one is a no-op.

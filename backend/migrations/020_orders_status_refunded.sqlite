@@ -1,0 +1,2 @@
+-- The SQLite initial schema already includes the refunded status.
+-- SQLite cannot alter a table CHECK constraint, so no migration is needed.

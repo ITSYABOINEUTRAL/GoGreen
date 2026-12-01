@@ -1,0 +1,1 @@
+-- SQLite cannot alter a table CHECK constraint; the forward migration is a no-op.

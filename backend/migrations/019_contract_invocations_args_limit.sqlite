@@ -1,0 +1,2 @@
+-- The original SQLite table already enforces a stricter 4,000-character cap.
+-- That check implies the 65,535-character maximum without another constraint.
