@@ -15,10 +15,9 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { formatViolationSummary, selectBlockingViolations } from './a11y-helpers';
 
-const ts = Date.now();
-const FARMER_EMAIL = `farmer_a11y_${ts}@test.invalid`;
+let FARMER_EMAIL = '';
 const PASS = 'TestPass1!';
-const PRODUCT_NAME = `A11y Beans ${ts}`;
+let PRODUCT_NAME = '';
 
 function getVerificationToken(email: string): string | undefined {
   // CI has no SMTP inbox. Read the token written during registration, then
@@ -63,6 +62,9 @@ let productId: number;
 
 test.describe('Accessibility (axe)', () => {
   test.beforeAll(async ({ browser }) => {
+    const ts = Date.now();
+    FARMER_EMAIL = `farmer_a11y_${ts}@test.invalid`;
+    PRODUCT_NAME = `A11y Beans ${ts}`;
     const ctx = await browser.newContext();
     const page = await ctx.newPage();
 
