@@ -1307,6 +1307,7 @@ dependencies = [
 name = "soroban-escrow"
 version = "0.1.0"
 dependencies = [
+ "contract-test-utils",
  "ed25519-dalek",
  "soroban-sdk",
 ]

@@ -12,7 +12,7 @@ vi.mock('../context/ThemeContext', () => ({
   useTheme: () => ({
     theme: 'light',
     toggleTheme: vi.fn(),
-    useSystemTheme: vi.fn(),
+    setSystemTheme: vi.fn(),
     isUsingSystemTheme: false,
   }),
 }));

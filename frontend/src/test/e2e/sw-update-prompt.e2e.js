@@ -54,6 +54,28 @@ async function triggerSwUpdated(page) {
 
 test.describe('Service-worker update prompt', () => {
   test.beforeEach(async ({ page }) => {
+    // Use a deterministic event target across browsers. This suite exercises
+    // UpdatePrompt's message handling, not worker installation behavior.
+    await page.addInitScript(() => {
+      const serviceWorker = new EventTarget();
+      serviceWorker.controller = null;
+      serviceWorker.ready = Promise.resolve({
+        waiting: null,
+        installing: null,
+        addEventListener() {},
+        removeEventListener() {},
+      });
+      serviceWorker.register = async () => ({
+        waiting: null,
+        installing: null,
+        addEventListener() {},
+        removeEventListener() {},
+      });
+      Object.defineProperty(navigator, 'serviceWorker', {
+        configurable: true,
+        value: serviceWorker,
+      });
+    });
     // The banner is always rendered by UpdatePrompt regardless of auth state,
     // so we only need a page that mounts the component.  The root route '/'
     // renders App which includes UpdatePrompt unconditionally.

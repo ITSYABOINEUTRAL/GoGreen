@@ -21,8 +21,8 @@
 #![no_std]
 
 use soroban_sdk::{
-    contract, contractimpl, contracttype, contracterror, symbol_short,
-    Address, Bytes, BytesN, Env, Vec,
+    contract, contracterror, contractimpl, contracttype, symbol_short, Address, Bytes, BytesN, Env,
+    Vec,
 };
 
 // ── TTL constants (in ledgers; ~5 s/ledger on Stellar) ───────────────────────
@@ -41,20 +41,20 @@ pub const MAX_FEE_BPS: u32 = 500;
 #[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
 #[repr(u32)]
 pub enum EscrowError {
-    AlreadyExists      = 1,
-    NotFound           = 2,
-    Unauthorized       = 3,
-    NotTimedOut        = 4,
-    AlreadySettled     = 5,
-    InvalidParties     = 6,
+    AlreadyExists = 1,
+    NotFound = 2,
+    Unauthorized = 3,
+    NotTimedOut = 4,
+    AlreadySettled = 5,
+    InvalidParties = 6,
     AlreadyInitialized = 7,
-    SnapshotNotFound   = 8,
+    SnapshotNotFound = 8,
     /// Refund amount exceeds escrowed balance or is zero. (#676)
-    InvalidAmount      = 9,
+    InvalidAmount = 9,
     /// Escrow is currently paused; all state-changing calls are rejected. (#854)
-    ContractPaused     = 10,
+    ContractPaused = 10,
     /// fee_bps exceeds MAX_FEE_BPS (500). (#855)
-    InvalidFeeRate     = 11,
+    InvalidFeeRate = 11,
 }
 
 // ── Domain types ──────────────────────────────────────────────────────────────
@@ -163,7 +163,6 @@ pub struct EscrowContract;
 
 #[contractimpl]
 impl EscrowContract {
-
     // ── #837 / #855 ───────────────────────────────────────────────────────────
     /// Initialize the contract with a platform admin, fee rate, and fee destination.
     ///
@@ -186,14 +185,18 @@ impl EscrowContract {
         admin.require_auth();
         env.storage().instance().set(&DataKey::Admin, &admin);
         env.storage().instance().set(&DataKey::FeeBps, &fee_bps);
-        env.storage().instance().set(&DataKey::FeeDestination, &fee_destination);
+        env.storage()
+            .instance()
+            .set(&DataKey::FeeDestination, &fee_destination);
         env.storage().instance().set(&DataKey::Initialized, &true);
         env.storage().instance().extend_ttl(TTL_MIN, TTL_MAX);
 
         // Grant the admin the Platform role so ACL checks pass immediately.
         let role_key = DataKey::Role(admin.clone(), Role::Platform);
         env.storage().persistent().set(&role_key, &true);
-        env.storage().persistent().extend_ttl(&role_key, TTL_MIN, TTL_MAX);
+        env.storage()
+            .persistent()
+            .extend_ttl(&role_key, TTL_MIN, TTL_MAX);
 
         Ok(())
     }
@@ -256,10 +259,8 @@ impl EscrowContract {
         env.storage().instance().set(&DataKey::Paused, &true);
         env.storage().instance().extend_ttl(TTL_MIN, TTL_MAX);
 
-        env.events().publish(
-            (symbol_short!("escrow"), symbol_short!("paused")),
-            (),
-        );
+        env.events()
+            .publish((symbol_short!("escrow"), symbol_short!("paused")), ());
 
         Ok(())
     }
@@ -306,10 +307,8 @@ impl EscrowContract {
             env.storage().instance().set(&DataKey::UnpauseVotes, &empty);
             env.storage().instance().extend_ttl(TTL_MIN, TTL_MAX);
 
-            env.events().publish(
-                (symbol_short!("escrow"), symbol_short!("unpaused")),
-                (),
-            );
+            env.events()
+                .publish((symbol_short!("escrow"), symbol_short!("unpaused")), ());
         }
 
         Ok(())
@@ -361,7 +360,9 @@ impl EscrowContract {
         };
 
         env.storage().persistent().set(&key, &record);
-        env.storage().persistent().extend_ttl(&key, TTL_MIN, TTL_MAX);
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, TTL_MIN, TTL_MAX);
 
         env.events().publish(
             (symbol_short!("escrow"), symbol_short!("deposit"), order_id),
@@ -411,7 +412,9 @@ impl EscrowContract {
         record.status = EscrowStatus::Released;
 
         env.storage().persistent().set(&key, &record);
-        env.storage().persistent().extend_ttl(&key, TTL_MIN, TTL_MAX);
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, TTL_MIN, TTL_MAX);
 
         env.events().publish(
             (symbol_short!("escrow"), symbol_short!("release"), order_id),
@@ -457,9 +460,13 @@ impl EscrowContract {
         record.status = EscrowStatus::Refunded;
 
         env.storage().persistent().set(&key, &record);
-        env.storage().persistent().extend_ttl(&key, TTL_MIN, TTL_MAX);
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, TTL_MIN, TTL_MAX);
         let refunded_key = DataKey::RefundedAmount(order_id);
-        env.storage().persistent().set(&refunded_key, &refund_amount);
+        env.storage()
+            .persistent()
+            .set(&refunded_key, &refund_amount);
         env.storage()
             .persistent()
             .extend_ttl(&refunded_key, TTL_MIN, TTL_MAX);
@@ -502,7 +509,9 @@ impl EscrowContract {
         record.arbitrator = arbitrator;
 
         env.storage().persistent().set(&key, &record);
-        env.storage().persistent().extend_ttl(&key, TTL_MIN, TTL_MAX);
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, TTL_MIN, TTL_MAX);
 
         env.events().publish(
             (symbol_short!("escrow"), symbol_short!("dispute"), order_id),
@@ -535,11 +544,7 @@ impl EscrowContract {
         }
 
         let role_key = DataKey::Role(caller.clone(), Role::Arbitrator);
-        let has_global_role: bool = env
-            .storage()
-            .persistent()
-            .get(&role_key)
-            .unwrap_or(false);
+        let has_global_role: bool = env.storage().persistent().get(&role_key).unwrap_or(false);
 
         let is_record_arbitrator = record
             .arbitrator
@@ -559,7 +564,9 @@ impl EscrowContract {
         };
 
         env.storage().persistent().set(&key, &record);
-        env.storage().persistent().extend_ttl(&key, TTL_MIN, TTL_MAX);
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, TTL_MIN, TTL_MAX);
 
         env.events().publish(
             (symbol_short!("escrow"), symbol_short!("resolved"), order_id),
@@ -586,10 +593,7 @@ impl EscrowContract {
             .unwrap_or(false);
 
         if is_initialized {
-            let is_admin = admin_opt
-                .as_ref()
-                .map(|a| *a == caller)
-                .unwrap_or(false);
+            let is_admin = admin_opt.as_ref().map(|a| *a == caller).unwrap_or(false);
             if !caller_is_platform && !is_admin {
                 panic!("only a Platform role holder can grant roles");
             }
@@ -602,7 +606,9 @@ impl EscrowContract {
 
         let key = DataKey::Role(account.clone(), role.clone());
         env.storage().persistent().set(&key, &true);
-        env.storage().persistent().extend_ttl(&key, TTL_MIN, TTL_MAX);
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, TTL_MIN, TTL_MAX);
 
         let members_key = DataKey::RoleMembers(role.clone());
         let mut members: Vec<Address> = env
@@ -613,7 +619,9 @@ impl EscrowContract {
         if !members.contains(&account) {
             members.push_back(account);
             env.storage().persistent().set(&members_key, &members);
-            env.storage().persistent().extend_ttl(&members_key, TTL_MIN, TTL_MAX);
+            env.storage()
+                .persistent()
+                .extend_ttl(&members_key, TTL_MIN, TTL_MAX);
         }
     }
 

@@ -11,7 +11,7 @@ const auth = vi.hoisted(() => ({
 }));
 vi.mock('../context/AuthContext', () => ({ useAuth: () => auth }));
 vi.mock('../context/ThemeContext', () => ({
-  useTheme: () => ({ theme: 'light', toggleTheme: vi.fn(), useSystemTheme: vi.fn(), isUsingSystemTheme: false }),
+  useTheme: () => ({ theme: 'light', toggleTheme: vi.fn(), setSystemTheme: vi.fn(), isUsingSystemTheme: false }),
 }));
 vi.mock('../api/client', () => ({
   api: {

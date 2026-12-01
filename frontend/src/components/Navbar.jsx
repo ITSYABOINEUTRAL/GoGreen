@@ -22,7 +22,7 @@ function navLinkStyle({ isActive }) {
 
 export default function Navbar() {
   const { user, logout } = useAuth();
-  const { theme, toggleTheme, useSystemTheme, isUsingSystemTheme } = useTheme();
+  const { theme, toggleTheme, setSystemTheme, isUsingSystemTheme } = useTheme();
   const { i18n } = useTranslation();
   const { network } = useNetwork();
   const navigate = useNavigate();
@@ -197,7 +197,7 @@ export default function Navbar() {
               </span>
             )}
             <button style={s.toggleBtn} onClick={toggleTheme} aria-label="Toggle dark mode">{theme === 'light' ? '🌙' : '☀️'}</button>
-            <button style={{ ...s.toggleBtn, fontSize: 12, minWidth: 120, color: '#fff' }} onClick={useSystemTheme} aria-label="Use system theme">
+            <button style={{ ...s.toggleBtn, fontSize: 12, minWidth: 120, color: '#fff' }} onClick={() => setSystemTheme(true)} aria-label="Use system theme">
               {isUsingSystemTheme ? 'System ✓' : 'Use system'}
             </button>
             <button style={s.btn} onClick={handleLogout}>Logout</button>
@@ -208,7 +208,7 @@ export default function Navbar() {
             <NavLink to="/login" style={navLinkStyle} onClick={closeDrawer}>Login</NavLink>
             <NavLink to="/register" style={navLinkStyle} onClick={closeDrawer}>Register</NavLink>
             <button style={s.toggleBtn} onClick={toggleTheme} aria-label="Toggle dark mode">{theme === 'light' ? '🌙' : '☀️'}</button>
-            <button style={{ ...s.toggleBtn, fontSize: 12, minWidth: 120, color: '#fff' }} onClick={useSystemTheme} aria-label="Use system theme">
+            <button style={{ ...s.toggleBtn, fontSize: 12, minWidth: 120, color: '#fff' }} onClick={() => setSystemTheme(true)} aria-label="Use system theme">
               {isUsingSystemTheme ? 'System ✓' : 'Use system'}
             </button>
           </>

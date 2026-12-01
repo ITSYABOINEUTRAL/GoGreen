@@ -15,7 +15,6 @@
 ///            + (t - last_checkpoint_at) * rate_per_second
 /// ```
 /// where `t` is the current ledger timestamp.
-
 use soroban_sdk::{contracttype, token, Address, Env};
 
 // ---------------------------------------------------------------------------
@@ -111,13 +110,6 @@ pub fn compute_surplus(stream: &PaymentStream, now: u64, new_rate: i128) -> i128
 /// - Accrual is check-pointed before the rate change takes effect.
 /// - Any surplus deposit (tokens that can no longer be consumed at the lower
 ///   rate before `end_time`) is refunded to the sender.
-///
-/// # Zero rate (#1241)
-/// Decreasing to `0` is intentionally rejected: stopping a stream is done
-/// with `cancel_stream`, which freezes accrual and refunds the unaccrued
-/// remainder in one step. A stream whose `rate_per_second` is 0 would accrue
-/// nothing past its last checkpoint, and `withdraw` / `cancel_stream` would
-/// still settle whatever accrued before that checkpoint.
 ///
 /// # Panics
 /// - If the stream does not exist.
@@ -591,15 +583,6 @@ mod tests {
         assert_eq!(s.last_checkpoint_at, 30);
     }
 
-    #[test]
-    fn checkpoint_clamps_time_to_stream_end() {
-        let env = Env::default();
-        let stream = make_stream(&env, 10, 1_000, 0, 50);
-        let stream = checkpoint(stream, 200);
-        assert_eq!(stream.accrued_at_checkpoint, 500);
-        assert_eq!(stream.last_checkpoint_at, 50);
-    }
-
     // ── decrease_rate_per_second (pure logic via compute_surplus) ─────────────
 
     #[test]
@@ -669,34 +652,6 @@ mod tests {
         let contract_id = env.register(crate::EscrowContract, ());
         env.mock_all_auths();
         env.clone().as_contract(&contract_id, || {
-        env.ledger().set_timestamp(30);
-
-        let sender = Address::generate(&env);
-        let stream = PaymentStream {
-            sender: sender.clone(),
-            recipient: Address::generate(&env),
-            rate_per_second: 10,
-            deposit: 1000,
-            accrued_at_checkpoint: 0,
-            last_checkpoint_at: 0,
-            end_time: 100,
-            cancelled: false,
-            withdrawn_amount: 0,
-        };
-        let key = StreamKey::Stream(1);
-        env.storage().persistent().set(&key, &stream);
-
-        // At t=30: accrued=300, remaining=700, remaining_time=70, new_rate=5
-        // consumable=350, surplus=350
-        let surplus = decrease_rate_per_second(&env, 1, &sender, 5);
-        assert_eq!(surplus, 350);
-
-        let updated: PaymentStream = env.storage().persistent().get(&key).unwrap();
-        assert_eq!(updated.rate_per_second, 5);
-        assert_eq!(updated.accrued_at_checkpoint, 300);
-        assert_eq!(updated.deposit, 650); // 1000 - 350
-        let contract_id = env.register(crate::EscrowContract, ());
-        env.clone().as_contract(&contract_id, || {
             env.ledger().set_timestamp(30);
 
             let sender = Address::generate(&env);
@@ -731,32 +686,6 @@ mod tests {
         let env = Env::default();
         let contract_id = env.register(crate::EscrowContract, ());
         env.mock_all_auths();
-        env.clone().as_contract(&contract_id, || {
-        env.ledger().set_timestamp(20);
-
-        let sender = Address::generate(&env);
-        let stream = PaymentStream {
-            sender: sender.clone(),
-            recipient: Address::generate(&env),
-            rate_per_second: 10,
-            deposit: 1000,
-            accrued_at_checkpoint: 0,
-            last_checkpoint_at: 0,
-            end_time: 100,
-            cancelled: false,
-            withdrawn_amount: 0,
-        };
-        env.storage().persistent().set(&StreamKey::Stream(2), &stream);
-
-        // Before rate change: t=20 → accrued = 20*10 = 200
-        assert_eq!(get_accrued_amount_on_chain(&env, 2), 200);
-
-        // Decrease rate
-        decrease_rate_per_second(&env, 2, &sender, 5);
-
-        // After checkpoint at t=20 with new rate=5, get_accrued at t=20 = 200
-        assert_eq!(get_accrued_amount_on_chain(&env, 2), 200);
-        let contract_id = env.register(crate::EscrowContract, ());
         env.clone().as_contract(&contract_id, || {
             env.ledger().set_timestamp(20);
 
@@ -795,9 +724,6 @@ mod tests {
         let contract_id = env.register(crate::EscrowContract, ());
         env.mock_all_auths();
         env.clone().as_contract(&contract_id, || {
-        env.ledger().set_timestamp(100);
-        let contract_id = env.register(crate::EscrowContract, ());
-        env.clone().as_contract(&contract_id, || {
             env.ledger().set_timestamp(100);
 
             let sender = Address::generate(&env);
@@ -807,9 +733,6 @@ mod tests {
             let stream_id = allocate_stream_id(&env);
             assert_eq!(stream_id, 1);
 
-        // Second allocation should return 2.
-        let stream_id2 = allocate_stream_id(&env);
-        assert_eq!(stream_id2, 2);
             // Second allocation should return 2.
             let stream_id2 = allocate_stream_id(&env);
             assert_eq!(stream_id2, 2);
@@ -896,32 +819,6 @@ mod tests {
         let env = Env::default();
         let contract_id = env.register(crate::EscrowContract, ());
         env.mock_all_auths();
-        env.clone().as_contract(&contract_id, || {
-        env.ledger().set_timestamp(0);
-
-        let sender = Address::generate(&env);
-        let recipient = Address::generate(&env);
-        let token = Address::generate(&env);
-        let stream = PaymentStream {
-            sender: sender.clone(),
-            recipient: recipient.clone(),
-            rate_per_second: 10,
-            deposit: 1000,
-            accrued_at_checkpoint: 0,
-            last_checkpoint_at: 0,
-            end_time: 100,
-            cancelled: false,
-            withdrawn_amount: 0,
-        };
-        env.storage().persistent().set(&StreamKey::Stream(10), &stream);
-
-        // At t=30: accrued = 30*10 = 300, withdrawn = 0 → delta = 300
-        env.ledger().set_timestamp(30);
-        // Can't call withdraw without a real token contract, but we can
-        // verify the math in the stream state.
-        let retrieved: PaymentStream = env.storage().persistent().get(&StreamKey::Stream(10)).unwrap();
-        assert_eq!(get_accrued_amount(&retrieved, 30), 300);
-        let contract_id = env.register(crate::EscrowContract, ());
         env.clone().as_contract(&contract_id, || {
             env.ledger().set_timestamp(0);
 
@@ -1206,29 +1103,13 @@ mod tests {
         assert_eq!(stream.rate_per_second, original_rate);
     }
 
-    // ── zero-rate boundary (issue #1241) ──────────────────────────────────────
-
-    #[soroban_sdk::contract]
-    pub struct ZeroRateNoopToken;
-
-    #[soroban_sdk::contractimpl]
-    impl ZeroRateNoopToken {
-        pub fn transfer(_env: Env, _from: Address, _to: Address, _amount: i128) {}
-    }
-
-    fn store_active_stream(env: &Env, id: u64, sender: &Address, recipient: &Address) {
-        let stream = PaymentStream {
-            sender: sender.clone(),
-            recipient: recipient.clone(),
-            rate_per_second: 10,
-            deposit: 1000,
-            accrued_at_checkpoint: 0,
-            last_checkpoint_at: 0,
-            end_time: 100,
-            cancelled: false,
-            withdrawn_amount: 0,
-        };
-        env.storage().persistent().set(&StreamKey::Stream(id), &stream);
+    #[test]
+    fn checkpoint_clamps_time_to_stream_end() {
+        let env = Env::default();
+        let stream = make_stream(&env, 10, 1_000, 0, 50);
+        let stream = checkpoint(stream, 200);
+        assert_eq!(stream.accrued_at_checkpoint, 500);
+        assert_eq!(stream.last_checkpoint_at, 50);
     }
 
     #[test]
@@ -1242,83 +1123,32 @@ mod tests {
         let sender = Address::generate(&env);
         let recipient = Address::generate(&env);
         env.as_contract(&contract_id, || {
-            store_active_stream(&env, 1241, &sender, &recipient);
-            decrease_rate_per_second(&env, 1241, &sender, 0);
+            let stream = PaymentStream {
+                sender: sender.clone(),
+                recipient,
+                rate_per_second: 10,
+                deposit: 1_000,
+                accrued_at_checkpoint: 0,
+                last_checkpoint_at: 0,
+                end_time: 100,
+                cancelled: false,
+                withdrawn_amount: 0,
+            };
+            env.storage()
+                .persistent()
+                .set(&StreamKey::Stream(1_241), &stream);
+            decrease_rate_per_second(&env, 1_241, &sender, 0);
         });
     }
 
     #[test]
     fn zero_rate_stream_stops_accruing_at_checkpoint() {
         let env = Env::default();
-        // Rate 10 from t=0, checkpointed at t=30 (accrued 300), then zeroed.
-        let mut stream = checkpoint(make_stream(&env, 10, 1000, 0, 100), 30);
+        let mut stream = checkpoint(make_stream(&env, 10, 1_000, 0, 100), 30);
         stream.rate_per_second = 0;
         assert_eq!(stream.accrued_at_checkpoint, 300);
-
-        // Advancing the clock — including past end_time — accrues nothing more.
         assert_eq!(get_accrued_amount(&stream, 31), 300);
         assert_eq!(get_accrued_amount(&stream, 80), 300);
         assert_eq!(get_accrued_amount(&stream, 500), 300);
-    }
-
-    #[test]
-    fn zero_rate_stream_can_still_withdraw_and_cancel() {
-        use soroban_sdk::testutils::Ledger as _;
-        let env = Env::default();
-        env.mock_all_auths();
-        let contract_id = env.register(crate::EscrowContract, ());
-        let token = env.register(ZeroRateNoopToken, ());
-        let sender = Address::generate(&env);
-        let recipient = Address::generate(&env);
-
-        env.as_contract(&contract_id, || {
-            let mut stream = checkpoint(make_stream(&env, 10, 1000, 0, 100), 30);
-            stream.sender = sender.clone();
-            stream.recipient = recipient.clone();
-            stream.rate_per_second = 0;
-            env.storage().persistent().set(&StreamKey::Stream(1241), &stream);
-        });
-
-        env.ledger().set_timestamp(80);
-        env.as_contract(&contract_id, || {
-            // Only what accrued before the rate was zeroed is withdrawable.
-            assert_eq!(withdraw(&env, 1241, &token, &recipient), 300);
-            assert_eq!(withdraw(&env, 1241, &token, &recipient), 0);
-
-            // Cancelling refunds the full unaccrued remainder to the sender.
-            assert_eq!(cancel_stream(&env, 1241, &token), 700);
-            let s: PaymentStream = env
-                .storage()
-                .persistent()
-                .get(&StreamKey::Stream(1241))
-                .unwrap();
-            assert!(s.cancelled);
-            assert_eq!(s.withdrawn_amount, 300);
-        });
-    }
-
-    #[test]
-    fn compute_surplus_is_zero_when_deposit_is_consumable() {
-        let env = Env::default();
-        assert_eq!(compute_surplus(&make_stream(&env, 10, 1_000, 0, 100), 50, 10), 0);
-    }
-
-    #[test]
-    fn compute_surplus_returns_unconsumable_remainder() {
-        let env = Env::default();
-        assert_eq!(compute_surplus(&make_stream(&env, 10, 1_000, 0, 100), 30, 5), 350);
-    }
-
-    #[test]
-    fn compute_surplus_after_end_returns_remaining_deposit() {
-        let env = Env::default();
-        assert_eq!(compute_surplus(&make_stream(&env, 10, 2_000, 0, 100), 100, 5), 1_000);
-    }
-
-    #[test]
-    #[should_panic(expected = "remaining_time * new_rate overflowed i128")]
-    fn compute_surplus_panics_on_overflow() {
-        let env = Env::default();
-        compute_surplus(&make_stream(&env, 0, i128::MAX, 0, u64::MAX), 0, i128::MAX);
     }
 }

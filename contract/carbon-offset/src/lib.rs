@@ -101,7 +101,11 @@ impl CarbonOffsetContract {
     /// Emits ("carbon", "offset", order_id, kg_co2).
     pub fn record_offset(env: Env, order_id: u64, kg_co2: u64, verifier: Address) {
         Self::require_positive_offset(kg_co2);
-        let admin: Address = env.storage().instance().get(&ADMIN).expect("not initialized");
+        let admin: Address = env
+            .storage()
+            .instance()
+            .get(&ADMIN)
+            .expect("not initialized");
         admin.require_auth();
 
         let key = DataKey::Offset(order_id);
@@ -178,7 +182,11 @@ impl CarbonOffsetContract {
     /// Amend an incorrect record. The verifier must authorize the corrected amount.
     pub fn amend_offset(env: Env, order_id: u64, kg_co2: u64, verifier: Address) {
         Self::require_positive_offset(kg_co2);
-        let admin: Address = env.storage().instance().get(&ADMIN).expect("not initialized");
+        let admin: Address = env
+            .storage()
+            .instance()
+            .get(&ADMIN)
+            .expect("not initialized");
         admin.require_auth();
         verifier.require_auth();
         if env
@@ -212,7 +220,11 @@ impl CarbonOffsetContract {
 
     /// Void an incorrect record so it can be reissued after a new verifier approval.
     pub fn void_offset(env: Env, order_id: u64) {
-        let admin: Address = env.storage().instance().get(&ADMIN).expect("not initialized");
+        let admin: Address = env
+            .storage()
+            .instance()
+            .get(&ADMIN)
+            .expect("not initialized");
         admin.require_auth();
         let key = DataKey::Offset(order_id);
         if !env.storage().persistent().has(&key)

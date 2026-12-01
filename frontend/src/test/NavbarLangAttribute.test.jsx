@@ -16,7 +16,7 @@ vi.mock('../context/AuthContext', () => ({
 }));
 
 vi.mock('../context/ThemeContext', () => ({
-  useTheme: () => ({ theme: 'light', toggleTheme: vi.fn(), useSystemTheme: vi.fn(), isUsingSystemTheme: false }),
+  useTheme: () => ({ theme: 'light', toggleTheme: vi.fn(), setSystemTheme: vi.fn(), isUsingSystemTheme: false }),
 }));
 
 vi.mock('../api/client', () => ({

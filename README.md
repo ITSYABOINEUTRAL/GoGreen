@@ -494,18 +494,17 @@ These codes are stable on-chain ABI values. Never reuse a code, even after remov
 | 20 | `SubmissionWindowClosed` | Evidence submission window (48 h) has closed |
 | 21 | `AutoReleaseNotReached` | Auto-release timestamp has not yet been reached |
 | 22 | `TooManyCoopSigners` | Cooperative signer count exceeds `MAX_COOP_SIGNERS` |
-| 23 | `InvalidTimeout` | Deposit timeout is shorter than `MIN_TIMEOUT_SECS` from now |
-| 24 | `InvalidOrderId` | `order_id` is at or above `MAX_ORDER_ID` |
-| 25 | `InvalidRoyalty` | Cooperative royalty exceeds 10 000 bps (100%) |
-| 26 | `EvidenceLimitReached` | Party already submitted the maximum number of evidence hashes |
-| 27 | `NotDisputed` | Operation requires the escrow to be disputed |
-| 28 | `NotInitialized` | Admin not configured; `initialize` has not been called |
+| 23 | `NotDisputed` | Evidence was submitted for an escrow that is not in dispute |
+| 24 | `EvidenceLimitReached` | Party already submitted the maximum number of evidence hashes |
+| 25 | `InvalidCoopConfig` | Cooperative threshold or member configuration is invalid |
+| 26 | `InvalidTimeout` | Deposit timeout is shorter than `MIN_TIMEOUT_SECS` from now |
+| 27 | `InvalidOrderId` | `order_id` is at or above `MAX_ORDER_ID` |
+| 28 | `InvalidRoyalty` | Cooperative royalty exceeds 10 000 bps (100%) |
+| 29 | `NotInitialized` | Admin has not been configured; call `initialize` first |
+| 30 | `NotInDispute` | `resolve_dispute` called on an escrow that is not in the `Disputed` state |
+| 31 | `InvalidParties` | Buyer equals farmer, or the cooperative address equals either party |
 
-Next available code: **29**. See the `NEXT_CODE` comment in `contracts/escrow/src/lib.rs` for the authoritative value.
-| 23 | `NotInitialized` | A stored value settlement depends on (platform fee, fee destination, admin) is missing because `initialize` was never called |
-| 24 | `NotInDispute` | `resolve_dispute` called on an escrow that is not in the `Disputed` state |
-
-Next available code: **25**. See the `NEXT_CODE` comment in `contracts/escrow/src/lib.rs` for the authoritative value.
+Next available code: **32**. See the `NEXT_CODE` comment in `contracts/escrow/src/lib.rs` for the authoritative value.
 
 ### Build & Test
 

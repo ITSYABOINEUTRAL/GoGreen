@@ -390,8 +390,19 @@ export default function Marketplace() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const { isFavorited, toggleFavorite } = useFavorites();
-  const { products: compareProducts, toggleProduct, isCompared, clearProducts } = useCompare();
+  const {
+    compareList: compareProducts,
+    addToCompare,
+    removeFromCompare,
+    clearCompare,
+    isInCompare,
+  } = useCompare();
   const { usd } = useXlmRate();
+
+  const toggleProduct = useCallback((product) => {
+    if (isInCompare(product.id)) removeFromCompare(product.id);
+    else addToCompare(product);
+  }, [addToCompare, isInCompare, removeFromCompare]);
 
   const formatPreorderDate = (dateString) => {
     if (!dateString) return '';
@@ -434,8 +445,8 @@ export default function Marketplace() {
   async function fetchPage(f, p) {
     let data, totalPages = 1, res;
     if (f.search && f.search.trim()) {
-      res = await api.searchProducts(f.search.trim());
-      data = res.data ?? res;
+      res = (await api.searchProducts(f.search.trim())) || {};
+      data = Array.isArray(res.data) ? res.data : Array.isArray(res) ? res : [];
       totalPages = 1;
     } else {
       const params = { page: p, limit: PAGE_SIZE };
@@ -447,11 +458,11 @@ export default function Marketplace() {
       if (f.grade) params.grade = f.grade;
       if (f.sort && f.sort !== "newest") params.sort = f.sort;
       if (f.lat && f.lng && f.radius) { params.lat = f.lat; params.lng = f.lng; params.radius = f.radius; }
-      res = await api.getProducts(params);
-      data = res.data ?? [];
-      totalPages = res.totalPages ?? 1;
+      res = (await api.getProducts(params)) || {};
+      data = Array.isArray(res.data) ? res.data : [];
+      totalPages = Number.isInteger(res.totalPages) ? res.totalPages : 1;
     }
-    const totalItems = res?.total ?? data.length;
+    const totalItems = Number.isInteger(res?.total) ? res.total : data.length;
     if (f.excludeAllergens && f.excludeAllergens.length > 0) {
       data = data.filter(p => {
         let allergens = [];
@@ -895,7 +906,7 @@ export default function Marketplace() {
             </div>
             <button
               style={{ ...s.resetBtn, fontSize: 12 }}
-              onClick={clearProducts}
+              onClick={clearCompare}
             >
               Clear
             </button>
@@ -1305,16 +1316,16 @@ export default function Marketplace() {
               <button
                 style={{
                   ...s.compareBtn,
-                  ...(isCompared(p.id) ? s.compareBtnActive : {}),
+                  ...(isInCompare(p.id) ? s.compareBtnActive : {}),
                   marginTop: 10,
                 }}
                 onClick={(e) => {
                   e.stopPropagation();
                   toggleProduct(p);
                 }}
-                aria-pressed={isCompared(p.id)}
+                  aria-pressed={isInCompare(p.id)}
               >
-                {isCompared(p.id) ? "Selected for compare" : "Compare"}
+                {isInCompare(p.id) ? "Selected for compare" : "Compare"}
               </button>
 
               {p.quantity === 0 && (

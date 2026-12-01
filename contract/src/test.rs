@@ -185,7 +185,11 @@ fn test_deposit_exact_minimum_timeout_succeeds() {
     let (buyer, farmer) = (Address::generate(&env), Address::generate(&env));
     let (pname, price) = dummy_product(&env);
     let timeout = env.ledger().timestamp() + MIN_TIMEOUT_SECS;
-    client.deposit(&30u64, &buyer, &farmer, &1_000_000, &timeout, &pname, &price).unwrap();
+    client
+        .deposit(
+            &30u64, &buyer, &farmer, &1_000_000, &timeout, &pname, &price,
+        )
+        .unwrap();
 }
 
 #[test]
@@ -198,7 +202,11 @@ fn test_deposit_below_minimum_timeout_panics() {
     let (buyer, farmer) = (Address::generate(&env), Address::generate(&env));
     let (pname, price) = dummy_product(&env);
     let timeout = env.ledger().timestamp() + MIN_TIMEOUT_SECS - 1;
-    client.deposit(&31u64, &buyer, &farmer, &1_000_000, &timeout, &pname, &price).unwrap();
+    client
+        .deposit(
+            &31u64, &buyer, &farmer, &1_000_000, &timeout, &pname, &price,
+        )
+        .unwrap();
 }
 
 // ── #471 - events ─────────────────────────────────────────────────────────────
@@ -604,7 +612,9 @@ fn test_open_dispute_by_buyer_transitions_to_disputed() {
         )
         .unwrap();
     let arbitrator = Address::generate(&env);
-    client.open_dispute(&order_id, &buyer, &Some(arbitrator)).unwrap();
+    client
+        .open_dispute(&order_id, &buyer, &Some(arbitrator))
+        .unwrap();
 
     let record = client.get_escrow(&order_id).unwrap();
     assert_eq!(record.status, EscrowStatus::Disputed);

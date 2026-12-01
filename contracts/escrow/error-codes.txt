@@ -25,3 +25,12 @@
 20 SubmissionWindowClosed
 21 AutoReleaseNotReached
 22 TooManyCoopSigners
+23 NotDisputed
+24 EvidenceLimitReached
+25 InvalidCoopConfig
+26 InvalidTimeout
+27 InvalidOrderId
+28 InvalidRoyalty
+29 NotInitialized
+30 NotInDispute
+31 InvalidParties

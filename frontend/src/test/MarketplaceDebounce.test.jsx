@@ -19,7 +19,13 @@ vi.mock('../api/client', () => ({
 
 vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: null }) }));
 vi.mock('../context/FavoritesContext', () => ({ useFavorites: () => ({ isFavorited: () => false, toggleFavorite: vi.fn() }) }));
-vi.mock('../context/CompareContext', () => ({ useCompare: () => ({ products: [], toggleProduct: vi.fn(), isCompared: () => false }) }));
+vi.mock('../context/CompareContext', () => ({ useCompare: () => ({
+  compareList: [],
+  addToCompare: vi.fn(),
+  removeFromCompare: vi.fn(),
+  clearCompare: vi.fn(),
+  isInCompare: () => false,
+}) }));
 vi.mock('../utils/useXlmRate', () => ({ useXlmRate: () => ({ usd: () => null }) }));
 vi.mock('../components/RecentlyCompared', () => ({ default: () => null }));
 

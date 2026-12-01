@@ -22,20 +22,6 @@ jest.mock('../middleware/auth', () => (req, res, next) => {
   next();
 });
 
-// streamCsv() (export.js) only fetches its next page on the stringifier's
-// 'drain' event. In object mode that only fires once a write() call pushes
-// the stream past its default highWaterMark of 16 buffered objects — a
-// page smaller than that leaves the request hanging forever (no further
-// fetch, and `stringifier.end()` is never reached). Real production
-// batches are BATCH_SIZE (1000) rows and always clear this; test pages
-// that want to terminate (not just assert a single huge page) need to be
-// padded past it too.
-const PAD_TO = 1000; // matches BATCH_SIZE — proven to reliably trigger 'drain' above.
-function padRows(rows, filler = {}) {
-  const pad = Array.from({ length: PAD_TO - rows.length }, () => ({ ...rows[0], ...filler }));
-  return [...rows, ...pad];
-}
-
 const app = express();
 app.use(express.json());
 // export.js exports two separate routers (productsRouter/ordersRouter),
@@ -53,27 +39,19 @@ describe('GET /api/products/export', () => {
   });
 
   test('exports products as CSV by default', async () => {
-    // streamCsv() only fetches its next page from the stringifier's
-    // 'drain' event, which only fires once a write() call exceeds the
-    // stream's object-mode highWaterMark (16) — a single row never
-    // triggers it, so the page below is padded past that so the
-    // follow-up (empty, terminating) page actually gets fetched instead
-    // of the request hanging forever.
-    db.query
-      .mockResolvedValueOnce({ rows: padRows([
-        {
-          id: 1,
-          name: 'Organic Tomatoes',
-          category: 'vegetables',
-          price: '5.50',
-          quantity: 100,
-          unit: 'kg',
-          description: 'Fresh organic tomatoes',
-          low_stock_threshold: 10,
-          created_at: '2024-01-01T00:00:00.000Z',
-        },
-      ]) })
-      .mockResolvedValueOnce({ rows: [] });
+    db.query.mockResolvedValueOnce({ rows: [
+      {
+        id: 1,
+        name: 'Organic Tomatoes',
+        category: 'vegetables',
+        price: '5.50',
+        quantity: 100,
+        unit: 'kg',
+        description: 'Fresh organic tomatoes',
+        low_stock_threshold: 10,
+        created_at: '2024-01-01T00:00:00.000Z',
+      },
+    ] });
 
     const res = await request(app).get('/api/products/export?format=csv');
 
@@ -81,6 +59,7 @@ describe('GET /api/products/export', () => {
     expect(res.headers['content-type']).toBe('text/csv');
     expect(res.headers['content-disposition']).toContain('products.csv');
     expect(res.text).toContain('Organic Tomatoes');
+    expect(db.query).toHaveBeenCalledTimes(1);
   });
 
   test('exports products as PDF', async () => {
@@ -132,20 +111,18 @@ describe('GET /api/orders/sales/export', () => {
   });
 
   test('exports sales history as CSV', async () => {
-    db.query
-      .mockResolvedValueOnce({ rows: padRows([
-        {
-          id: 1001,
-          product_name: 'Tomatoes',
-          buyer_name: 'John Doe',
-          quantity: 5,
-          total_price: '27.50',
-          status: 'paid',
-          stellar_tx_hash: 'TX123ABC',
-          created_at: '2024-01-15T10:30:00.000Z',
-        },
-      ], { product_name: 'Filler', buyer_name: 'Filler' }) })
-      .mockResolvedValueOnce({ rows: [] });
+    db.query.mockResolvedValueOnce({ rows: [
+      {
+        id: 1001,
+        product_name: 'Tomatoes',
+        buyer_name: 'John Doe',
+        quantity: 5,
+        total_price: '27.50',
+        status: 'paid',
+        stellar_tx_hash: 'TX123ABC',
+        created_at: '2024-01-15T10:30:00.000Z',
+      },
+    ] });
 
     const res = await request(app).get('/api/orders/sales/export?format=csv');
 
@@ -154,6 +131,7 @@ describe('GET /api/orders/sales/export', () => {
     expect(res.headers['content-disposition']).toContain('sales.csv');
     expect(res.text).toContain('Tomatoes');
     expect(res.text).toContain('John Doe');
+    expect(db.query).toHaveBeenCalledTimes(1);
   });
 
   test('exports sales history as PDF with totals', async () => {
@@ -261,9 +239,7 @@ describe('streamCsv (via GET /api/products/export?format=csv)', () => {
 
   test('an error on a later page still ends the response (does not hang), though the status is already committed', async () => {
     db.query
-      // First page must be large enough to trigger the stringifier's
-      // 'drain' event (see padRows' comment above) so fetchNext() actually
-      // runs a second time and reaches the rejection below.
+      // A full page causes the next query to run and reach the rejection below.
       .mockResolvedValueOnce({ rows: page(1000, 0) })
       .mockRejectedValueOnce(new Error('connection lost mid-stream'));
 

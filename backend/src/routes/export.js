@@ -22,34 +22,41 @@ function streamCsv(res, filename, columns, queryFn) {
   stringifier.pipe(res);
 
   let offset = 0;
-  let done = false;
-  let fetching = false;
-
-  async function fetchNext() {
-    if (fetching || done) return;
-    fetching = true;
+  async function fetchPages() {
     try {
-      const { rows } = await queryFn(offset, BATCH_SIZE);
-      if (rows.length === 0) {
-        stringifier.end();
-        done = true;
-        return;
+      let hasFullPage = true;
+      while (hasFullPage) {
+        const { rows } = await queryFn(offset, BATCH_SIZE);
+        for (const row of rows) {
+          if (!stringifier.write(row)) {
+            await new Promise((resolve, reject) => {
+              stringifier.once('drain', resolve);
+              stringifier.once('error', reject);
+            });
+          }
+        }
+
+        offset += rows.length;
+        hasFullPage = rows.length === BATCH_SIZE;
+        if (!hasFullPage) {
+          stringifier.end();
+        }
       }
-      for (const row of rows) {
-        stringifier.write(row);
-      }
-      offset += BATCH_SIZE;
     } catch (e) {
-      res.status(500).end('CSV export error');
-      done = true;
-    } finally {
-      fetching = false;
+      // Once a page has started streaming, the HTTP status is already
+      // committed. End the response with a clear error in either case.
+      stringifier.unpipe(res);
+      stringifier.destroy();
+      if (!res.writableEnded && !res.destroyed) {
+        if (res.headersSent) res.end('CSV export error');
+        else res.status(500).end('CSV export error');
+      }
     }
   }
 
-  // Start fetching and continue as stream drains
-  fetchNext();
-  stringifier.on('drain', fetchNext);
+  // Fetch the next page only after the current page has been written,
+  // respecting stream backpressure without depending on a particular page size.
+  fetchPages();
 }
 
 function buildPdf(res, filename, title, columns, rows, totals) {

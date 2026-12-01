@@ -16,6 +16,20 @@ describe('getStellarErrorMessage', () => {
       .toBe('Invalid transaction sequence number. Please try again.');
   });
 
+  it.each([
+    ['escrow_not_disputed', 'Evidence can only be submitted while this order is in dispute.'],
+    ['escrow_evidence_limit_reached', 'You have already submitted the maximum amount of evidence.'],
+    ['escrow_invalid_coop_config', 'The cooperative signer configuration is invalid.'],
+    ['escrow_invalid_timeout', 'The escrow timeout is too short.'],
+    ['escrow_invalid_order_id', 'The order ID is out of range for the escrow contract.'],
+    ['escrow_invalid_royalty', 'The cooperative royalty cannot exceed 100%.'],
+    ['escrow_not_initialized', 'The escrow contract has not been initialized. Please contact support.'],
+    ['escrow_not_in_dispute', 'This order is not in dispute.'],
+    ['escrow_invalid_parties', 'The buyer, farmer, and cooperative addresses must be distinct.'],
+  ])('maps %s to a friendly escrow error message', (code, message) => {
+    expect(getStellarErrorMessage({ code, message: 'contract call failed' })).toBe(message);
+  });
+
   it('falls back to the regex map when the code is unknown but the message matches', () => {
     const err = { code: 'some_unmapped_code', message: 'insufficient balance' };
     expect(getStellarErrorMessage(err))

@@ -16,9 +16,14 @@ describe('#1119 notifyNearbyFarmers filters by radius', () => {
         (4,'nocoords@x','NoCoords','farmer',NULL,NULL);
       INSERT INTO products (farmer_id) VALUES (1),(2),(3),(4);
     `);
-    mockDb.query.mockImplementation(async (sql, params = []) => ({
-      rows: sqlite.prepare(sql.replace(/\$\d+/g, '?')).all(...params),
-    }));
+    mockDb.query.mockImplementation(async (sql, params = []) => {
+      const boundParams = [];
+      const sqliteSql = sql.replace(/\$(\d+)/g, (_placeholder, index) => {
+        boundParams.push(params[Number(index) - 1]);
+        return '?';
+      });
+      return { rows: sqlite.prepare(sqliteSql).all(...boundParams) };
+    });
     const mailer = jest.requireMock('../src/utils/mailer');
     mailer.sendMail = jest.fn().mockResolvedValue();
 

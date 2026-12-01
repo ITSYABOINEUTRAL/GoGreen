@@ -9,7 +9,7 @@ const { api } = vi.hoisted(() => ({
 }));
 vi.mock('../../api/client', () => ({ api }));
 vi.mock('../../context/AuthContext', () => ({ useAuth: () => ({ user: { name: 'A', role: 'buyer' }, logout: vi.fn() }) }));
-vi.mock('../../context/ThemeContext', () => ({ useTheme: () => ({ theme: 'light', toggleTheme: vi.fn(), useSystemTheme: vi.fn(), isUsingSystemTheme: false }) }));
+vi.mock('../../context/ThemeContext', () => ({ useTheme: () => ({ theme: 'light', toggleTheme: vi.fn(), setSystemTheme: vi.fn(), isUsingSystemTheme: false }) }));
 vi.mock('../../context/NetworkContext', () => ({ useNetwork: () => ({ network: 'mainnet' }) }));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ i18n: { language: 'en', changeLanguage: vi.fn() } }) }));
 

@@ -16,9 +16,24 @@ import { fitsWithinViewport } from './browserCompatHelpers.js';
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
-/** Navigate to a page and wait for the network to settle. */
+/** Navigate without waiting on optional API calls to settle. */
 async function goto(page, path) {
-  await page.goto(path, { waitUntil: 'networkidle' });
+  await page.goto(path, { waitUntil: 'domcontentloaded' });
+}
+
+async function mockMarketplaceApi(page) {
+  await page.route('**/api/v1/products**', (route) => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ data: [], total: 0, totalPages: 1 }),
+  }));
+  for (const endpoint of ['auctions', 'bundles']) {
+    await page.route(`**/api/v1/${endpoint}**`, (route) => route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ data: [] }),
+    }));
+  }
 }
 
 // ── 1. Page load & basic rendering ───────────────────────────────────────────
@@ -39,11 +54,12 @@ test.describe('Page load', () => {
 
   test('register page renders with role selector', async ({ page }) => {
     await goto(page, '/register');
-    const roleSelect = page.locator('select');
+    const roleSelect = page.locator('#reg-role');
     await expect(roleSelect).toBeVisible();
   });
 
   test('marketplace page renders without auth', async ({ page }) => {
+    await mockMarketplaceApi(page);
     await goto(page, '/marketplace');
     // Should show the marketplace heading or redirect to login
     const heading = page.getByText(/Marketplace|Login/i).first();
@@ -71,6 +87,7 @@ test.describe('Responsive layout', () => {
   });
 
   test('marketplace grid reflows on narrow viewport', async ({ page }) => {
+    await mockMarketplaceApi(page);
     await page.setViewportSize({ width: 375, height: 812 });
     await goto(page, '/marketplace');
     // Page should not have horizontal scroll
@@ -87,13 +104,7 @@ test.describe('Form interaction', () => {
     await goto(page, '/login');
     const btn = page.getByRole('button', { name: /login|sign in/i });
     await btn.click();
-    // Either native browser validation or custom error message
-    const hasNativeValidity = await page.evaluate(() => {
-      const inputs = document.querySelectorAll('input[required]');
-      return [...inputs].some(i => !i.validity.valid);
-    });
-    const hasCustomError = await page.locator('[class*="err"], [class*="error"]').count() > 0;
-    expect(hasNativeValidity || hasCustomError).toBe(true);
+    await expect(page.getByRole('alert').first()).toBeVisible();
   });
 
   test('password input type is password (not plain text)', async ({ page }) => {

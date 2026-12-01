@@ -102,7 +102,15 @@ impl RewardToken {
     /// Initialise the token.  `max_supply` is the hard cap on total mintable
     /// tokens (#696).  Pass `0` to leave the supply uncapped.
     /// `minter` is the address authorized to mint tokens (#849).
-    pub fn initialize(env: Env, admin: Address, minter: Address, decimal: u32, name: String, symbol: String, max_supply: i128) {
+    pub fn initialize(
+        env: Env,
+        admin: Address,
+        minter: Address,
+        decimal: u32,
+        name: String,
+        symbol: String,
+        max_supply: i128,
+    ) {
         if env.storage().instance().has(&DataKey::Metadata) {
             panic!("already initialized");
         }
@@ -112,13 +120,25 @@ impl RewardToken {
         env.storage().instance().set(&DataKey::Admin, &admin);
         env.storage().instance().set(&DataKey::Minter, &minter);
         env.storage().instance().set(&DataKey::TotalSupply, &0_i128);
-        env.storage().instance().set(&DataKey::TransferFeeBps, &0_u32);
-        env.storage().instance().set(&DataKey::MaxSupply, &max_supply);
-        env.storage().instance().set(&DataKey::RewardRateBps, &0_u32);
-        env.storage().instance().set(&DataKey::MaxRedemptionBps, &2000_u32);
+        env.storage()
+            .instance()
+            .set(&DataKey::TransferFeeBps, &0_u32);
+        env.storage()
+            .instance()
+            .set(&DataKey::MaxSupply, &max_supply);
+        env.storage()
+            .instance()
+            .set(&DataKey::RewardRateBps, &0_u32);
+        env.storage()
+            .instance()
+            .set(&DataKey::MaxRedemptionBps, &2000_u32);
         env.storage().instance().set(
             &DataKey::Metadata,
-            &TokenMetadata { decimal, name, symbol },
+            &TokenMetadata {
+                decimal,
+                name,
+                symbol,
+            },
         );
     }
 
@@ -127,9 +147,17 @@ impl RewardToken {
             panic!("amount must be positive");
         }
 
-        let supply: i128 = env.storage().instance().get(&DataKey::TotalSupply).unwrap_or(0);
+        let supply: i128 = env
+            .storage()
+            .instance()
+            .get(&DataKey::TotalSupply)
+            .unwrap_or(0);
         let new_supply = supply.checked_add(amount).expect("total supply overflow");
-        let max_supply: i128 = env.storage().instance().get(&DataKey::MaxSupply).unwrap_or(0);
+        let max_supply: i128 = env
+            .storage()
+            .instance()
+            .get(&DataKey::MaxSupply)
+            .unwrap_or(0);
         if max_supply > 0 && new_supply > max_supply {
             if is_order_reward {
                 panic!("MaxSupplyExceeded");
@@ -155,7 +183,9 @@ impl RewardToken {
             };
             env.storage().persistent().set(&vesting_key, &entry);
             let ttl = vesting_period.saturating_add(Self::vesting_ttl_buffer());
-            env.storage().persistent().extend_ttl(&vesting_key, ttl, ttl);
+            env.storage()
+                .persistent()
+                .extend_ttl(&vesting_key, ttl, ttl);
 
             let index_key = DataKey::VestingIndex(to.clone());
             let mut index: Vec<u32> = env
@@ -168,12 +198,16 @@ impl RewardToken {
             env.storage().persistent().extend_ttl(&index_key, ttl, ttl);
         }
 
-        env.storage().instance().set(&DataKey::TotalSupply, &new_supply);
+        env.storage()
+            .instance()
+            .set(&DataKey::TotalSupply, &new_supply);
         env.events().publish(("mint", to.clone()), amount);
     }
 
     // TTL buffer added on top of the vesting period when extending vesting entry TTL.
-    const fn vesting_ttl_buffer() -> u32 { 10_000 }
+    const fn vesting_ttl_buffer() -> u32 {
+        10_000
+    }
 
     // Refresh balance entries well before they can be archived.
     const BALANCE_TTL_THRESHOLD: u32 = 100_000;
@@ -190,9 +224,11 @@ impl RewardToken {
     fn set_balance(env: &Env, id: &Address, amount: i128) {
         let key = DataKey::Balance(id.clone());
         env.storage().persistent().set(&key, &amount);
-        env.storage()
-            .persistent()
-            .extend_ttl(&key, Self::BALANCE_TTL_THRESHOLD, Self::BALANCE_TTL_BUMP);
+        env.storage().persistent().extend_ttl(
+            &key,
+            Self::BALANCE_TTL_THRESHOLD,
+            Self::BALANCE_TTL_BUMP,
+        );
     }
 
     fn set_redemption(env: &Env, buyer: &Address, order_id: u64, redemption: &Redemption) {
@@ -214,26 +250,36 @@ impl RewardToken {
         if fee_bps >= 10_000 {
             panic!("fee_bps must be < 10000");
         }
-        env.storage().instance().set(&DataKey::TransferFeeBps, &fee_bps);
+        env.storage()
+            .instance()
+            .set(&DataKey::TransferFeeBps, &fee_bps);
         env.events().publish(("set_transfer_fee",), fee_bps);
     }
 
     /// Returns the current transfer fee in basis points (#685).
     pub fn transfer_fee_bps(env: Env) -> u32 {
-        env.storage().instance().get(&DataKey::TransferFeeBps).unwrap_or(0)
+        env.storage()
+            .instance()
+            .get(&DataKey::TransferFeeBps)
+            .unwrap_or(0)
     }
 
     /// Sets reward_rate_bps: tokens minted per 10,000 XLM spent (#846). Admin-only.
     pub fn set_reward_rate(env: Env, new_rate: u32) {
         let admin: Address = env.storage().instance().get(&DataKey::Admin).unwrap();
         admin.require_auth();
-        env.storage().instance().set(&DataKey::RewardRateBps, &new_rate);
+        env.storage()
+            .instance()
+            .set(&DataKey::RewardRateBps, &new_rate);
         env.events().publish(("set_reward_rate",), new_rate);
     }
 
     /// Returns the current reward rate in basis points (#846).
     pub fn reward_rate_bps(env: Env) -> u32 {
-        env.storage().instance().get(&DataKey::RewardRateBps).unwrap_or(0)
+        env.storage()
+            .instance()
+            .get(&DataKey::RewardRateBps)
+            .unwrap_or(0)
     }
 
     /// Mint reward tokens proportional to `xlm_amount` using reward_rate_bps (#846).
@@ -249,12 +295,20 @@ impl RewardToken {
     /// execution ever becomes concurrent/batched, this check-then-act must be
     /// replaced with an atomic update.
     pub fn mint_for_order(env: Env, to: Address, xlm_amount: i128) {
-        let minter: Address = env.storage().instance().get(&DataKey::Minter).expect("minter not set");
+        let minter: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Minter)
+            .expect("minter not set");
         minter.require_auth();
         if xlm_amount <= 0 {
             panic!("xlm_amount must be positive");
         }
-        let rate: u32 = env.storage().instance().get(&DataKey::RewardRateBps).unwrap_or(0);
+        let rate: u32 = env
+            .storage()
+            .instance()
+            .get(&DataKey::RewardRateBps)
+            .unwrap_or(0);
         if rate == 0 {
             return; // reward rate not configured, no-op
         }
@@ -266,7 +320,11 @@ impl RewardToken {
     }
 
     pub fn mint(env: Env, to: Address, amount: i128) {
-        let minter: Address = env.storage().instance().get(&DataKey::Minter).expect("minter not set");
+        let minter: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Minter)
+            .expect("minter not set");
         minter.require_auth();
         Self::mint_internal(&env, &to, amount, false);
         if amount <= 0 {
@@ -277,14 +335,24 @@ impl RewardToken {
         // #1234 — see the atomicity note on mint_for_order(): this
         // check-then-act on TotalSupply relies on Soroban's per-ledger
         // invocation serialization, not on any lock here.
-        let supply: i128 = env.storage().instance().get(&DataKey::TotalSupply).unwrap_or(0);
-        let max_supply: i128 = env.storage().instance().get(&DataKey::MaxSupply).unwrap_or(0);
+        let supply: i128 = env
+            .storage()
+            .instance()
+            .get(&DataKey::TotalSupply)
+            .unwrap_or(0);
+        let max_supply: i128 = env
+            .storage()
+            .instance()
+            .get(&DataKey::MaxSupply)
+            .unwrap_or(0);
         if max_supply > 0 && supply + amount > max_supply {
             panic!("mint would exceed max_supply cap");
         }
 
         let balance = Self::balance(env.clone(), to.clone());
-        env.storage().persistent().set(&DataKey::Balance(to.clone()), &(balance + amount));
+        env.storage()
+            .persistent()
+            .set(&DataKey::Balance(to.clone()), &(balance + amount));
 
         // #693 — record a vesting lock if a vesting period is configured.
         let vesting_period: u32 = env
@@ -296,22 +364,23 @@ impl RewardToken {
             let current_ledger = env.ledger().sequence();
             let unlock_ledger = current_ledger.saturating_add(vesting_period);
             let vesting_key = DataKey::Vesting(to.clone(), current_ledger);
-            let (mut index, _, active_ttl) =
-                Self::prune_vesting_index(&env, &to, current_ledger);
-            let mut entry: VestingEntry = env
-                .storage()
-                .persistent()
-                .get(&vesting_key)
-                .unwrap_or(VestingEntry {
-                    locked_amount: 0,
-                    unlock_ledger,
-                });
+            let (mut index, _, active_ttl) = Self::prune_vesting_index(&env, &to, current_ledger);
+            let mut entry: VestingEntry =
+                env.storage()
+                    .persistent()
+                    .get(&vesting_key)
+                    .unwrap_or(VestingEntry {
+                        locked_amount: 0,
+                        unlock_ledger,
+                    });
             entry.locked_amount += amount;
             entry.unlock_ledger = unlock_ledger;
             env.storage().persistent().set(&vesting_key, &entry);
             // Keep the vesting entry alive at least until it unlocks.
             let ttl = vesting_period.saturating_add(Self::vesting_ttl_buffer());
-            env.storage().persistent().extend_ttl(&vesting_key, ttl, ttl);
+            env.storage()
+                .persistent()
+                .extend_ttl(&vesting_key, ttl, ttl);
 
             if !index.contains(&current_ledger) {
                 index.push_back(current_ledger);
@@ -321,8 +390,14 @@ impl RewardToken {
 
         env.events().publish(("mint", to.clone()), amount);
 
-        let supply: i128 = env.storage().instance().get(&DataKey::TotalSupply).unwrap_or(0);
-        env.storage().instance().set(&DataKey::TotalSupply, &(supply + amount));
+        let supply: i128 = env
+            .storage()
+            .instance()
+            .get(&DataKey::TotalSupply)
+            .unwrap_or(0);
+        env.storage()
+            .instance()
+            .set(&DataKey::TotalSupply, &(supply + amount));
     }
 
     // -----------------------------------------------------------------------
@@ -334,13 +409,18 @@ impl RewardToken {
     pub fn set_vesting_period(env: Env, ledgers: u32) {
         let admin: Address = env.storage().instance().get(&DataKey::Admin).unwrap();
         admin.require_auth();
-        env.storage().instance().set(&DataKey::VestingPeriod, &ledgers);
+        env.storage()
+            .instance()
+            .set(&DataKey::VestingPeriod, &ledgers);
         env.events().publish(("vesting_period_set",), ledgers);
     }
 
     /// Returns the current vesting period in ledgers (0 = no vesting).
     pub fn vesting_period(env: Env) -> u32 {
-        env.storage().instance().get(&DataKey::VestingPeriod).unwrap_or(0)
+        env.storage()
+            .instance()
+            .get(&DataKey::VestingPeriod)
+            .unwrap_or(0)
     }
 
     fn store_vesting_index(env: &Env, id: &Address, index: &Vec<u32>, ttl: u32) {
@@ -414,8 +494,14 @@ impl RewardToken {
         let actual = if amount > balance { balance } else { amount };
         if actual > 0 {
             Self::set_balance(env, from, balance - actual);
-            let supply: i128 = env.storage().instance().get(&DataKey::TotalSupply).unwrap_or(0);
-            env.storage().instance().set(&DataKey::TotalSupply, &(supply - actual));
+            let supply: i128 = env
+                .storage()
+                .instance()
+                .get(&DataKey::TotalSupply)
+                .unwrap_or(0);
+            env.storage()
+                .instance()
+                .set(&DataKey::TotalSupply, &(supply - actual));
         }
         actual
     }
@@ -461,13 +547,18 @@ impl RewardToken {
         if bps > 10_000 {
             panic!("max_redemption_bps must be <= 10000");
         }
-        env.storage().instance().set(&DataKey::MaxRedemptionBps, &bps);
+        env.storage()
+            .instance()
+            .set(&DataKey::MaxRedemptionBps, &bps);
         env.events().publish(("set_max_redemption_bps",), bps);
     }
 
     /// Returns the current max redemption basis points. (#879)
     pub fn max_redemption_bps(env: Env) -> u32 {
-        env.storage().instance().get(&DataKey::MaxRedemptionBps).unwrap_or(DEFAULT_MAX_REDEMPTION_BPS)
+        env.storage()
+            .instance()
+            .get(&DataKey::MaxRedemptionBps)
+            .unwrap_or(DEFAULT_MAX_REDEMPTION_BPS)
     }
 
     /// Redeem reward tokens for a discount on an order. (#879)
@@ -497,8 +588,14 @@ impl RewardToken {
 
         // Burn the tokens
         Self::set_balance(&env, &buyer, balance - token_amount);
-        let supply: i128 = env.storage().instance().get(&DataKey::TotalSupply).unwrap_or(0);
-        env.storage().instance().set(&DataKey::TotalSupply, &(supply - token_amount));
+        let supply: i128 = env
+            .storage()
+            .instance()
+            .get(&DataKey::TotalSupply)
+            .unwrap_or(0);
+        env.storage()
+            .instance()
+            .set(&DataKey::TotalSupply, &(supply - token_amount));
         Self::set_redemption(
             &env,
             &buyer,
@@ -510,10 +607,8 @@ impl RewardToken {
         );
 
         // Emit redemption event for backend verification
-        env.events().publish(
-            ("reward", "redeemed", buyer, order_id),
-            token_amount,
-        );
+        env.events()
+            .publish(("reward", "redeemed", buyer, order_id), token_amount);
     }
 
     /// Re-mint tokens after a failed order (refund path). (#879)
@@ -537,21 +632,32 @@ impl RewardToken {
             panic!("reissue amount must match redeemed amount");
         }
 
-        let supply: i128 = env.storage().instance().get(&DataKey::TotalSupply).unwrap_or(0);
+        let supply: i128 = env
+            .storage()
+            .instance()
+            .get(&DataKey::TotalSupply)
+            .unwrap_or(0);
         let new_supply = supply
             .checked_add(token_amount)
             .expect("total supply overflow");
-        let max_supply: i128 = env.storage().instance().get(&DataKey::MaxSupply).unwrap_or(0);
+        let max_supply: i128 = env
+            .storage()
+            .instance()
+            .get(&DataKey::MaxSupply)
+            .unwrap_or(0);
         if max_supply > 0 && new_supply > max_supply {
             panic!("reissue would exceed max_supply cap");
         }
 
         let balance = Self::balance(env.clone(), buyer.clone());
         Self::set_balance(&env, &buyer, balance + token_amount);
-        env.storage().instance().set(&DataKey::TotalSupply, &new_supply);
+        env.storage()
+            .instance()
+            .set(&DataKey::TotalSupply, &new_supply);
         redemption.reissued = true;
         Self::set_redemption(&env, &buyer, order_id, &redemption);
-        env.events().publish(("reward", "reissued", buyer, order_id), token_amount);
+        env.events()
+            .publish(("reward", "reissued", buyer, order_id), token_amount);
     }
 
     /// Burn tokens on behalf of a holder using spender allowance (#483).
@@ -560,9 +666,18 @@ impl RewardToken {
         if amount <= 0 {
             panic!("amount must be positive");
         }
-        let key = AllowanceKey { from: from.clone(), spender: spender.clone() };
-        let val: AllowanceValue = env.storage().persistent().get(&key)
-            .unwrap_or(AllowanceValue { amount: 0, expiration_ledger: 0 });
+        let key = AllowanceKey {
+            from: from.clone(),
+            spender: spender.clone(),
+        };
+        let val: AllowanceValue = env
+            .storage()
+            .persistent()
+            .get(&key)
+            .unwrap_or(AllowanceValue {
+                amount: 0,
+                expiration_ledger: 0,
+            });
         if env.ledger().sequence() > val.expiration_ledger {
             panic!("allowance expired");
         }
@@ -573,13 +688,22 @@ impl RewardToken {
         if balance < amount {
             panic!("insufficient balance to burn");
         }
-        env.storage().persistent().set(&key, &AllowanceValue {
-            amount: val.amount - amount,
-            expiration_ledger: val.expiration_ledger,
-        });
+        env.storage().persistent().set(
+            &key,
+            &AllowanceValue {
+                amount: val.amount - amount,
+                expiration_ledger: val.expiration_ledger,
+            },
+        );
         Self::set_balance(&env, &from, balance - amount);
-        let supply: i128 = env.storage().instance().get(&DataKey::TotalSupply).unwrap_or(0);
-        env.storage().instance().set(&DataKey::TotalSupply, &(supply - amount));
+        let supply: i128 = env
+            .storage()
+            .instance()
+            .get(&DataKey::TotalSupply)
+            .unwrap_or(0);
+        env.storage()
+            .instance()
+            .set(&DataKey::TotalSupply, &(supply - amount));
         env.events().publish(("burn_from", spender, from), amount);
     }
 
@@ -598,8 +722,16 @@ impl RewardToken {
             panic!("insufficient balance");
         }
 
-        let fee_bps: u32 = env.storage().instance().get(&DataKey::TransferFeeBps).unwrap_or(0);
-        let burn_amount: i128 = if fee_bps > 0 { Self::compute_fee(amount, fee_bps) } else { 0 };
+        let fee_bps: u32 = env
+            .storage()
+            .instance()
+            .get(&DataKey::TransferFeeBps)
+            .unwrap_or(0);
+        let burn_amount: i128 = if fee_bps > 0 {
+            Self::compute_fee(amount, fee_bps)
+        } else {
+            0
+        };
         let net_amount = amount - burn_amount;
 
         Self::set_balance(&env, &from, from_balance - amount);
@@ -608,9 +740,16 @@ impl RewardToken {
         Self::set_balance(&env, &to, to_balance + net_amount);
 
         if burn_amount > 0 {
-            let supply: i128 = env.storage().instance().get(&DataKey::TotalSupply).unwrap_or(0);
-            env.storage().instance().set(&DataKey::TotalSupply, &(supply - burn_amount));
-            env.events().publish(("transfer_burn", from.clone()), burn_amount);
+            let supply: i128 = env
+                .storage()
+                .instance()
+                .get(&DataKey::TotalSupply)
+                .unwrap_or(0);
+            env.storage()
+                .instance()
+                .set(&DataKey::TotalSupply, &(supply - burn_amount));
+            env.events()
+                .publish(("transfer_burn", from.clone()), burn_amount);
         }
 
         env.events().publish(("transfer", from, to), amount);
@@ -622,27 +761,47 @@ impl RewardToken {
         if amount <= 0 {
             panic!("amount must be positive");
         }
-        let key = AllowanceKey { from: from.clone(), spender: spender.clone() };
-        let val: AllowanceValue = env.storage().persistent().get(&key)
-            .unwrap_or(AllowanceValue { amount: 0, expiration_ledger: 0 });
+        let key = AllowanceKey {
+            from: from.clone(),
+            spender: spender.clone(),
+        };
+        let val: AllowanceValue = env
+            .storage()
+            .persistent()
+            .get(&key)
+            .unwrap_or(AllowanceValue {
+                amount: 0,
+                expiration_ledger: 0,
+            });
         if env.ledger().sequence() > val.expiration_ledger {
             panic!("allowance expired");
         }
         if val.amount < amount {
             panic!("insufficient allowance");
         }
-        env.storage().persistent().set(&key, &AllowanceValue {
-            amount: val.amount - amount,
-            expiration_ledger: val.expiration_ledger,
-        });
+        env.storage().persistent().set(
+            &key,
+            &AllowanceValue {
+                amount: val.amount - amount,
+                expiration_ledger: val.expiration_ledger,
+            },
+        );
 
         let from_balance = Self::balance(env.clone(), from.clone());
         if from_balance < amount {
             panic!("insufficient balance");
         }
 
-        let fee_bps: u32 = env.storage().instance().get(&DataKey::TransferFeeBps).unwrap_or(0);
-        let burn_amount: i128 = if fee_bps > 0 { Self::compute_fee(amount, fee_bps) } else { 0 };
+        let fee_bps: u32 = env
+            .storage()
+            .instance()
+            .get(&DataKey::TransferFeeBps)
+            .unwrap_or(0);
+        let burn_amount: i128 = if fee_bps > 0 {
+            Self::compute_fee(amount, fee_bps)
+        } else {
+            0
+        };
         let net_amount = amount - burn_amount;
 
         Self::set_balance(&env, &from, from_balance - amount);
@@ -651,12 +810,20 @@ impl RewardToken {
         Self::set_balance(&env, &to, to_balance + net_amount);
 
         if burn_amount > 0 {
-            let supply: i128 = env.storage().instance().get(&DataKey::TotalSupply).unwrap_or(0);
-            env.storage().instance().set(&DataKey::TotalSupply, &(supply - burn_amount));
-            env.events().publish(("transfer_burn", from.clone()), burn_amount);
+            let supply: i128 = env
+                .storage()
+                .instance()
+                .get(&DataKey::TotalSupply)
+                .unwrap_or(0);
+            env.storage()
+                .instance()
+                .set(&DataKey::TotalSupply, &(supply - burn_amount));
+            env.events()
+                .publish(("transfer_burn", from.clone()), burn_amount);
         }
 
-        env.events().publish(("transfer", from.clone(), to.clone()), amount);
+        env.events()
+            .publish(("transfer", from.clone(), to.clone()), amount);
     }
 
     /// Transfer tokens while explicitly checking vesting locks (#693).
@@ -665,12 +832,7 @@ impl RewardToken {
     /// (#1235) rather than a caller-supplied list, so a holder can't bypass a
     /// lock by omitting an entry.  The transfer is rejected if `amount`
     /// exceeds the vested (unlocked) balance.
-    pub fn transfer_vested(
-        env: Env,
-        from: Address,
-        to: Address,
-        amount: i128,
-    ) {
+    pub fn transfer_vested(env: Env, from: Address, to: Address, amount: i128) {
         from.require_auth();
 
         if amount <= 0 {
@@ -707,13 +869,25 @@ impl RewardToken {
 
     /// Approve `spender` to spend up to `amount` tokens from `from`'s balance.
     /// The allowance expires at `expiration_ledger` (inclusive).
-    pub fn approve(env: Env, from: Address, spender: Address, amount: i128, expiration_ledger: u32) {
+    pub fn approve(
+        env: Env,
+        from: Address,
+        spender: Address,
+        amount: i128,
+        expiration_ledger: u32,
+    ) {
         from.require_auth();
         if amount < 0 {
             panic!("amount must be non-negative");
         }
-        let key = AllowanceKey { from: from.clone(), spender: spender.clone() };
-        let value = AllowanceValue { amount, expiration_ledger };
+        let key = AllowanceKey {
+            from: from.clone(),
+            spender: spender.clone(),
+        };
+        let value = AllowanceValue {
+            amount,
+            expiration_ledger,
+        };
         env.storage().persistent().set(&key, &value);
         // extend_ttl takes ledger-relative counts, while expiration_ledger is an
         // absolute sequence number — convert and clamp to sane bounds so a
@@ -722,8 +896,11 @@ impl RewardToken {
         let relative_ttl = expiration_ledger
             .saturating_sub(env.ledger().sequence())
             .clamp(Self::MIN_ALLOWANCE_TTL, Self::MAX_ALLOWANCE_TTL);
-        env.storage().persistent().extend_ttl(&key, relative_ttl, relative_ttl);
-        env.events().publish(("approve", from, spender), (amount, expiration_ledger));
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, relative_ttl, relative_ttl);
+        env.events()
+            .publish(("approve", from, spender), (amount, expiration_ledger));
     }
 
     /// Returns the current allowance for `spender` to spend from `from`.
@@ -737,11 +914,17 @@ impl RewardToken {
     }
 
     pub fn balance(env: Env, id: Address) -> i128 {
-        env.storage().persistent().get(&DataKey::Balance(id)).unwrap_or(0)
+        env.storage()
+            .persistent()
+            .get(&DataKey::Balance(id))
+            .unwrap_or(0)
     }
 
     pub fn total_supply(env: Env) -> i128 {
-        env.storage().instance().get(&DataKey::TotalSupply).unwrap_or(0)
+        env.storage()
+            .instance()
+            .get(&DataKey::TotalSupply)
+            .unwrap_or(0)
     }
 
     pub fn decimals(env: Env) -> u32 {
@@ -761,17 +944,28 @@ impl RewardToken {
 
     /// Returns the maximum mintable supply cap (#696).  0 means uncapped.
     pub fn max_supply(env: Env) -> i128 {
-        env.storage().instance().get(&DataKey::MaxSupply).unwrap_or(0)
+        env.storage()
+            .instance()
+            .get(&DataKey::MaxSupply)
+            .unwrap_or(0)
     }
 
     /// Returns how many tokens can still be minted before hitting the cap (#696).
     /// Returns `i128::MAX` when the supply is uncapped.
     pub fn remaining_supply(env: Env) -> i128 {
-        let max: i128 = env.storage().instance().get(&DataKey::MaxSupply).unwrap_or(0);
+        let max: i128 = env
+            .storage()
+            .instance()
+            .get(&DataKey::MaxSupply)
+            .unwrap_or(0);
         if max == 0 {
             return i128::MAX;
         }
-        let supply: i128 = env.storage().instance().get(&DataKey::TotalSupply).unwrap_or(0);
+        let supply: i128 = env
+            .storage()
+            .instance()
+            .get(&DataKey::TotalSupply)
+            .unwrap_or(0);
         (max - supply).max(0)
     }
 
@@ -783,12 +977,19 @@ impl RewardToken {
         if new_max_supply < 0 {
             panic!("max_supply must be non-negative");
         }
-        let supply: i128 = env.storage().instance().get(&DataKey::TotalSupply).unwrap_or(0);
+        let supply: i128 = env
+            .storage()
+            .instance()
+            .get(&DataKey::TotalSupply)
+            .unwrap_or(0);
         if new_max_supply > 0 && new_max_supply < supply {
             panic!("max_supply cannot be less than total_supply");
         }
-        env.storage().instance().set(&DataKey::MaxSupply, &new_max_supply);
-        env.events().publish(("max_supply_updated",), new_max_supply);
+        env.storage()
+            .instance()
+            .set(&DataKey::MaxSupply, &new_max_supply);
+        env.events()
+            .publish(("max_supply_updated",), new_max_supply);
     }
 
     /// Admin-only: update the minter address (#849).
@@ -803,11 +1004,16 @@ impl RewardToken {
     pub fn propose_admin(env: Env, new_admin: Address) {
         let admin: Address = env.storage().instance().get(&DataKey::Admin).unwrap();
         admin.require_auth();
-        env.storage().instance().set(&DataKey::PendingAdmin, &new_admin);
+        env.storage()
+            .instance()
+            .set(&DataKey::PendingAdmin, &new_admin);
     }
 
     pub fn accept_admin(env: Env) {
-        let pending: Address = env.storage().instance().get(&DataKey::PendingAdmin)
+        let pending: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::PendingAdmin)
             .expect("no pending admin");
         pending.require_auth();
         env.storage().instance().set(&DataKey::Admin, &pending);
@@ -825,7 +1031,14 @@ mod test {
         let client = RewardTokenClient::new(env, &contract_id);
         let admin = Address::generate(env);
         let minter = Address::generate(env);
-        client.initialize(&admin, &minter, &7, &String::from_str(env, "Farmers Reward"), &String::from_str(env, "FRT"), &0);
+        client.initialize(
+            &admin,
+            &minter,
+            &7,
+            &String::from_str(env, "Farmers Reward"),
+            &String::from_str(env, "FRT"),
+            &0,
+        );
         (client, admin, minter)
     }
 
@@ -1075,7 +1288,7 @@ mod test {
         env.mock_auths(&[&minter, &admin, &sender]);
         client.mint(&sender, &10_000);
         client.set_transfer_fee(&200); // 2%
-        // Transfer 1000; 2% = 20 burned, 980 received
+                                       // Transfer 1000; 2% = 20 burned, 980 received
         client.transfer(&sender, &recipient, &1000);
         assert_eq!(client.balance(&sender), 9_000);
         assert_eq!(client.balance(&recipient), 980);
@@ -1305,7 +1518,8 @@ mod test {
                 .unwrap_or(0)
         });
         assert_eq!(stored, 250, "balance must be stored under DataKey::Balance");
-        let client2 = RewardTokenClient::new(&env, &env.register_contract(Some(contract_id), RewardToken));
+        let client2 =
+            RewardTokenClient::new(&env, &env.register_contract(Some(contract_id), RewardToken));
         assert_eq!(client2.balance(&user), 250);
     }
 
@@ -1505,17 +1719,17 @@ mod test {
         let env = Env::default();
         let (client, admin, minter) = setup_token(&env);
         let new_admin = Address::generate(&env);
-        
+
         // Original admin can mint via minter
         env.mock_auths(&[&minter]);
         let user1 = Address::generate(&env);
         client.mint(&user1, &100);
-        
+
         // Transfer admin
         env.mock_auths(&[&admin, &new_admin]);
         client.propose_admin(&new_admin);
         client.accept_admin();
-        
+
         // New admin can still use minter to mint
         env.mock_auths(&[&minter]);
         let user2 = Address::generate(&env);
@@ -1558,5 +1772,4 @@ mod test {
         // i128::MAX * 10_000 overflows i128; checked_mul must catch this.
         RewardToken::compute_fee(i128::MAX, 10_000);
     }
-
 }
