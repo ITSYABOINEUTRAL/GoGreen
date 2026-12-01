@@ -20,6 +20,7 @@ const { start: startPaymentConfirmationJob } = require('./jobs/confirmPayments')
 const { startDailyBackupCron } = require('./jobs/dailyBackupCron');
 
 const PORT = process.env.PORT || 4000;
+const HOST = process.env.HOST;
 /** Bound for server.close(); must stay below PM2 kill_timeout (5000). */
 const CLOSE_TIMEOUT_MS = 4000;
 
@@ -42,7 +43,7 @@ function installGracefulShutdown(server) {
 
 async function start() {
   await db.ready;
-  const server = app.listen(PORT, () => {
+  const onListening = () => {
     logger.info(`Backend running on http://localhost:${PORT}`);
     if (typeof app.locals.startBackgroundJobs === 'function') {
       app.locals.startBackgroundJobs();
@@ -62,7 +63,10 @@ async function start() {
     startAuctionJob();
     startPaymentConfirmationJob();
     startDailyBackupCron();
-  });
+  };
+  // Keep the default Node listen behavior unless a host is explicitly set.
+  // CI sets HOST to match the frontend preview proxy's IPv4 loopback target.
+  const server = HOST ? app.listen(PORT, HOST, onListening) : app.listen(PORT, onListening);
 
   installGracefulShutdown(server);
   return server;
