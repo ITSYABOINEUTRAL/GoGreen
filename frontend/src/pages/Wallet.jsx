@@ -68,7 +68,7 @@ function Toast({ toasts, usd }) {
         <div key={t.id} style={s.toast} role="status">
           <div style={s.toastTitle}>Payment received</div>
           <div style={s.toastSub}>
-            +{parseFloat(t.amount).toFixed(2)} XLM {usd(parseFloat(t.amount)) && <span style={{ fontSize: 11, color: '#bbb' }}>({usd(parseFloat(t.amount))})</span>} from {t.from.slice(0, 8)}...{t.from.slice(-4)}
+            +{parseFloat(t.amount).toFixed(2)} XLM {usd(parseFloat(t.amount)) && <span style={{ fontSize: 11, color: '#666' }}>({usd(parseFloat(t.amount))})</span>} from {t.from.slice(0, 8)}...{t.from.slice(-4)}
           </div>
         </div>
       ))}
@@ -511,7 +511,7 @@ export default function Wallet() {
             <div style={s.balance}>{wallet ? wallet.balance.toFixed(2) : '-'} XLM</div>
             {wallet && usd(wallet.balance) && (
               <div style={{ fontSize: 12, color: '#666', marginTop: 2 }}>
-                {usd(wallet.balance)} <span style={{ fontSize: 11, color: '#bbb' }}>approx.</span>
+                {usd(wallet.balance)} <span style={{ fontSize: 11, color: '#666' }}>approx.</span>
               </div>
             )}
             <div style={{ fontSize: 13, color: '#555', marginTop: 6 }}>
@@ -519,7 +519,7 @@ export default function Wallet() {
             </div>
             {wallet && wallet.availableBalance && usd(wallet.availableBalance) && (
               <div style={{ fontSize: 12, color: '#666', marginTop: 2 }}>
-                {usd(wallet.availableBalance)} <span style={{ fontSize: 11, color: '#bbb' }}>approx.</span>
+                {usd(wallet.availableBalance)} <span style={{ fontSize: 11, color: '#666' }}>approx.</span>
               </div>
             )}
             <div style={{ fontSize: 12, color: '#666', marginTop: 2 }}>Includes 1.00 XLM base reserve</div>
