@@ -32,15 +32,23 @@ const { rewritePlaceholders, isReadQuery } = schema;
 
 describe('SQLite placeholder rewriting and read/write classification', () => {
   describe('rewritePlaceholders', () => {
-    test('rewrites a single $1 placeholder to ?', () => {
+    test('rewrites a single $1 placeholder to numbered SQLite syntax', () => {
       expect(rewritePlaceholders('SELECT * FROM users WHERE id = $1')).toBe(
-        'SELECT * FROM users WHERE id = ?'
+        'SELECT * FROM users WHERE id = ?1'
       );
     });
 
     test('rewrites $1 and $2 placeholders in order', () => {
       expect(rewritePlaceholders('UPDATE users SET name = $1 WHERE id = $2')).toBe(
-        'UPDATE users SET name = ? WHERE id = ?'
+        'UPDATE users SET name = ?1 WHERE id = ?2'
+      );
+    });
+
+    test('preserves repeated placeholders as one SQLite binding', () => {
+      expect(rewritePlaceholders(
+        'UPDATE products SET quantity = quantity - $1 WHERE id = $2 AND quantity >= $1'
+      )).toBe(
+        'UPDATE products SET quantity = quantity - ?1 WHERE id = ?2 AND quantity >= ?1'
       );
     });
 

@@ -109,7 +109,9 @@ if (USE_POSTGRES) {
     }
   };
 
-  const rewritePlaceholders = (sql) => sql.replace(/\$\d+/g, '?');
+  // Keep parameter numbers so repeated PostgreSQL-style placeholders bind to
+  // the same SQLite value (for example, $1 used in both SET and WHERE).
+  const rewritePlaceholders = (sql) => sql.replace(/\$(\d+)/g, '?$1');
   const isReadQuery = (sql) => /^\s*(SELECT|WITH)/i.test(sql);
 
   const querySqlite = (sql, params = []) => {
