@@ -28,32 +28,53 @@ delete process.env.DATABASE_URL;
 
 // Use requireActual to bypass any residual module-level mock.
 const schema = jest.requireActual('../db/schema');
-const { rewritePlaceholders, isReadQuery } = schema;
+const { rewritePlaceholders, rewriteParams, isReadQuery } = schema;
 
 describe('SQLite placeholder rewriting and read/write classification', () => {
   describe('rewritePlaceholders', () => {
-    test('rewrites a single $1 placeholder to numbered SQLite syntax', () => {
+    test('rewrites a single $1 placeholder to SQLite syntax', () => {
       expect(rewritePlaceholders('SELECT * FROM users WHERE id = $1')).toBe(
-        'SELECT * FROM users WHERE id = ?1'
+        'SELECT * FROM users WHERE id = ?'
       );
     });
 
     test('rewrites $1 and $2 placeholders in order', () => {
       expect(rewritePlaceholders('UPDATE users SET name = $1 WHERE id = $2')).toBe(
-        'UPDATE users SET name = ?1 WHERE id = ?2'
+        'UPDATE users SET name = ? WHERE id = ?'
       );
     });
 
-    test('preserves repeated placeholders as one SQLite binding', () => {
+    test('rewrites repeated placeholders to repeated positional bindings', () => {
       expect(rewritePlaceholders(
         'UPDATE products SET quantity = quantity - $1 WHERE id = $2 AND quantity >= $1'
       )).toBe(
-        'UPDATE products SET quantity = quantity - ?1 WHERE id = ?2 AND quantity >= ?1'
+        'UPDATE products SET quantity = quantity - ? WHERE id = ? AND quantity >= ?'
       );
     });
 
     test('leaves a query without placeholders unchanged', () => {
       expect(rewritePlaceholders('SELECT 1')).toBe('SELECT 1');
+    });
+  });
+
+  describe('rewriteParams', () => {
+    test('reuses values for repeated numbered placeholders', () => {
+      expect(rewriteParams(
+        'UPDATE products SET quantity = quantity - $1 WHERE id = $2 AND quantity >= $1',
+        [5, 10]
+      )).toEqual([5, 10, 5]);
+    });
+
+    test('binds numbered placeholders in SQL occurrence order', () => {
+      expect(rewriteParams('SELECT $2, $1', ['first', 'second'])).toEqual([
+        'second',
+        'first',
+      ]);
+    });
+
+    test('preserves parameters for SQL without numbered placeholders', () => {
+      const params = ['value'];
+      expect(rewriteParams('SELECT ?', params)).toBe(params);
     });
   });
 

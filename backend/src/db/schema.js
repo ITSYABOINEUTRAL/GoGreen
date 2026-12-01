@@ -109,22 +109,27 @@ if (USE_POSTGRES) {
     }
   };
 
-  // Keep parameter numbers so repeated PostgreSQL-style placeholders bind to
-  // the same SQLite value (for example, $1 used in both SET and WHERE).
-  const rewritePlaceholders = (sql) => sql.replace(/\$(\d+)/g, '?$1');
+  const rewritePlaceholders = (sql) => sql.replace(/\$\d+/g, '?');
+  const rewriteParams = (sql, params = []) => {
+    const placeholders = [...sql.matchAll(/\$(\d+)/g)];
+    return placeholders.length
+      ? placeholders.map(([, index]) => params[Number(index) - 1])
+      : params;
+  };
   const isReadQuery = (sql) => /^\s*(SELECT|WITH)/i.test(sql);
 
   const querySqlite = (sql, params = []) => {
     const text = rewritePlaceholders(sql);
+    const bindParams = rewriteParams(sql, params);
     if (isReadQuery(text)) {
-      const rows = sqlite.prepare(text).all(...params);
+      const rows = sqlite.prepare(text).all(...bindParams);
       return { rows: rows.map(normalizeBooleans), rowCount: rows.length };
     }
     if (/\bRETURNING\b/i.test(text)) {
-      const row = sqlite.prepare(text).get(...params);
+      const row = sqlite.prepare(text).get(...bindParams);
       return { rows: row ? [normalizeBooleans(row)] : [], rowCount: row ? 1 : 0 };
     }
-    const info = sqlite.prepare(text).run(...params);
+    const info = sqlite.prepare(text).run(...bindParams);
     return { rows: [], rowCount: info.changes };
   };
 
@@ -178,6 +183,7 @@ if (USE_POSTGRES) {
   db.ready = runMigrations(db);
   db.normalizeBooleans = normalizeBooleans;
   db.rewritePlaceholders = rewritePlaceholders;
+  db.rewriteParams = rewriteParams;
   db.isReadQuery = isReadQuery;
   db.ready.catch((err) => logger.error('[DB] Migration failed:', { error: err.message }));
   module.exports = db;
