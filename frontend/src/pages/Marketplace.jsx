@@ -109,7 +109,7 @@ const s = {
   farmer: { fontSize: 12, color: "#888", marginBottom: 8 },
   desc: { fontSize: 13, color: "#555", marginBottom: 12, minHeight: 36 },
   price: { fontWeight: 700, color: "#2d6a4f", fontSize: 18 },
-  qty: { fontSize: 12, color: "#888", marginTop: 4 },
+  qty: { fontSize: 12, color: "#666", marginTop: 4 },
   badge: {
     display: "inline-block",
     fontSize: 11,
@@ -1177,10 +1177,6 @@ export default function Marketplace() {
                 (e.currentTarget.style.transform = "translateY(-2px)")
               }
               onMouseLeave={(e) => (e.currentTarget.style.transform = "")}
-              role="button"
-              tabIndex={0}
-              aria-label={`View ${p.name}`}
-              onKeyDown={(e) => e.key === 'Enter' && navigate(`/product/${p.id}`)}
             >
               <div style={s.cardHeader}>
                 <div style={{ flex: 1 }}>
@@ -1289,9 +1285,9 @@ export default function Marketplace() {
                 <FlashSaleCountdown endsAt={p.flash_sale_ends_at} />
               ) : null}
               {usd(p.price) && (
-                <div style={{ fontSize: 12, color: "#888", marginTop: 2 }}>
+                <div style={{ fontSize: 12, color: "#666", marginTop: 2 }}>
                   {usd(p.price)}{" "}
-                  <span style={{ fontSize: 10, color: "#aaa" }}>
+                  <span style={{ fontSize: 10, color: "#666" }}>
                     {t("marketplace.approx")}
                   </span>
                 </div>
