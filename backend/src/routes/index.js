@@ -5,21 +5,11 @@ const dbModule = require('../db/schema');
 const db = dbModule.db || dbModule;
 const StellarSdk = require('@stellar/stellar-sdk');
 
-// Delay creation of Express rate-limit stores until a request reaches them.
-// This keeps importing the application free of background cleanup timers.
-function lazyRateLimit(options) {
-  let middleware;
-  return (req, res, next) => {
-    if (!middleware) middleware = rateLimit(options);
-    return middleware(req, res, next);
-  };
-}
-
 // ============================================================================
 // Rate Limiters
 // ============================================================================
 
-const authLimiter = lazyRateLimit({
+const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: parseInt(process.env.RATE_LIMIT_AUTH_MAX || '10'),
   standardHeaders: true,
@@ -31,7 +21,7 @@ const authLimiter = lazyRateLimit({
   },
 });
 
-const generalLimiter = lazyRateLimit({
+const generalLimiter = rateLimit({
   windowMs: 60 * 1000,
   max: parseInt(process.env.RATE_LIMIT_GENERAL_MAX || '100'),
   standardHeaders: true,
@@ -43,7 +33,7 @@ const generalLimiter = lazyRateLimit({
   },
 });
 
-const orderLimiter = lazyRateLimit({
+const orderLimiter = rateLimit({
   windowMs: 60 * 1000,
   max: parseInt(process.env.RATE_LIMIT_ORDER_MAX || '10'),
   standardHeaders: true,
@@ -55,7 +45,7 @@ const orderLimiter = lazyRateLimit({
   },
 });
 
-const fundLimiter = lazyRateLimit({
+const fundLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
   max: 5,
   standardHeaders: true,
@@ -67,7 +57,7 @@ const fundLimiter = lazyRateLimit({
   },
 });
 
-const sendLimiter = lazyRateLimit({
+const sendLimiter = rateLimit({
   windowMs: 60 * 1000,
   max: parseInt(process.env.RATE_LIMIT_SEND_MAX || '5'),
   standardHeaders: true,
