@@ -122,7 +122,7 @@ test.describe('Accessibility (axe)', () => {
   test('product detail page', async ({ page }) => {
     await page.goto(`/product/${productId}`);
     await expect(page.locator(`text=${PRODUCT_NAME}`).first()).toBeVisible({ timeout: 10_000 });
-    await expect(page.locator('text=404')).toHaveCount(0);
+    await expect(page.getByTestId('product-not-found')).toHaveCount(0);
     await expectNoSeriousViolations(page, '/product/:id');
   });
 
