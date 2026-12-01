@@ -19,6 +19,9 @@
 //!   #855 - MAX_FEE_BPS = 500; InvalidFeeRate (code 11); set_fee_rate() with event.
 
 #![no_std]
+// Soroban's contract ABI exposes flat argument lists that Clippy's default
+// argument-count threshold cannot account for.
+#![allow(clippy::too_many_arguments)]
 
 use soroban_sdk::{
     contract, contracterror, contractimpl, contracttype, symbol_short, Address, Bytes, BytesN, Env,
@@ -151,12 +154,6 @@ fn get_admin(env: &Env) -> Address {
 }
 
 // ── Contract ──────────────────────────────────────────────────────────────────
-
-// TTL bump applied to instance storage on every write so the escrow record doesn't
-// get archived between create() and submit_work()/approve()/cancel()/expire() (in
-// ledgers, ~5s each): ~6 days threshold, ~30 days bump.
-const BUMP_THRESHOLD: u32 = 100_000;
-const BUMP_AMOUNT: u32 = 500_000;
 
 #[contract]
 pub struct EscrowContract;

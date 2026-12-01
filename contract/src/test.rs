@@ -27,7 +27,7 @@ fn setup_env() -> Env {
     env
 }
 
-fn register_contract(env: &Env) -> EscrowContractClient {
+fn register_contract(env: &Env) -> EscrowContractClient<'_> {
     EscrowContractClient::new(env, &env.register_contract(None, EscrowContract))
 }
 
@@ -257,7 +257,7 @@ fn test_refund_emits_event() {
     client.refund(&order_id, &None);
 
     let events = env.events().all();
-    let (_, topics, data) = events.iter().last().unwrap();
+    let (_, topics, data) = events.iter().next_back().unwrap();
     assert_eq!(
         topics,
         vec![
@@ -584,7 +584,7 @@ fn test_open_dispute_by_buyer_transitions_to_disputed() {
         &price,
     );
     let arbitrator = Address::generate(&env);
-    client.open_dispute(&order_id, &buyer, &Some(arbitrator));
+    client.open_dispute(&order_id, &buyer, &Some(arbitrator.clone()));
 
     let record = client.get_escrow(&order_id);
     assert_eq!(record.status, EscrowStatus::Disputed);
@@ -902,7 +902,7 @@ fn test_set_fee_rate_valid_emits_fee_updated_event() {
     client.set_fee_rate(&100u32);
 
     let events = env.events().all();
-    let (_, topics, data) = events.iter().last().unwrap();
+    let (_, topics, data) = events.iter().next_back().unwrap();
     assert_eq!(
         topics,
         vec![
@@ -945,7 +945,7 @@ fn test_release_fee_deducted_at_250_bps() {
 
     // Check release event carries correct split: fee=250, farmer=9750
     let events = env.events().all();
-    let (_, _, data) = events.iter().last().unwrap();
+    let (_, _, data) = events.iter().next_back().unwrap();
     let expected_fee: i128 = 250;
     let expected_farmer: i128 = 9_750;
     let actual: (i128, i128) = TryFromVal::try_from_val(&env, &data).unwrap();
@@ -980,7 +980,7 @@ fn test_release_fee_deducted_at_500_bps() {
     client.release(&order_id, &pname, &price);
 
     let events = env.events().all();
-    let (_, _, data) = events.iter().last().unwrap();
+    let (_, _, data) = events.iter().next_back().unwrap();
     let expected_fee: i128 = 500;
     let expected_farmer: i128 = 9_500;
     let actual: (i128, i128) = TryFromVal::try_from_val(&env, &data).unwrap();
@@ -1014,7 +1014,7 @@ fn test_release_zero_fee_farmer_gets_full_amount() {
     client.release(&order_id, &pname, &price);
 
     let events = env.events().all();
-    let (_, _, data) = events.iter().last().unwrap();
+    let (_, _, data) = events.iter().next_back().unwrap();
     let actual: (i128, i128) = TryFromVal::try_from_val(&env, &data).unwrap();
     assert_eq!(actual, (10_000, 0));
 }
@@ -1047,12 +1047,9 @@ fn test_upgrade_by_non_admin_is_rejected() {
 }
 
 #[test]
-fn test_upgrade_preserves_existing_escrow_state() {
-    // After a successful upgrade call the persistent escrow entries are
-    // still readable (upgrade only swaps WASM; storage is untouched).
-    // In the test environment update_current_contract_wasm is a no-op so
-    // we verify the state-preservation contract by confirming the record
-    // survives a round-trip through initialize → deposit → upgrade → get_escrow.
+fn test_failed_upgrade_preserves_existing_escrow_state() {
+    // A host upgrade to an unregistered WASM hash fails, and must leave the
+    // contract's existing persistent escrow entries readable.
     let env = setup_env();
     env.mock_all_auths();
     let client = register_contract(&env);
@@ -1074,9 +1071,9 @@ fn test_upgrade_preserves_existing_escrow_state() {
         &price,
     );
 
-    // Simulate upgrade with a dummy hash (no-op in testutils).
+    // The dummy hash has not been uploaded, so the host rejects the upgrade.
     let dummy_hash = soroban_sdk::BytesN::from_array(&env, &[1u8; 32]);
-    client.upgrade(&dummy_hash);
+    assert!(client.try_upgrade(&dummy_hash).is_err());
 
     // All escrow state must still be intact.
     let record = client.get_escrow(&order_id);

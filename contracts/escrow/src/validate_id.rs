@@ -14,7 +14,7 @@
 #[cfg(test)]
 pub fn is_valid_id(id: &str) -> bool {
     let len = id.len();
-    if len < 3 || len > 64 {
+    if !(3..=64).contains(&len) {
         return false;
     }
     id.bytes()

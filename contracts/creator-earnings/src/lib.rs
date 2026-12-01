@@ -70,6 +70,8 @@ pub enum EarningsError {
     InvalidWasmHash = 7,
     /// Creator address cannot also be the configured platform fee recipient.
     CreatorIsPlatform = 8,
+    /// A stored claimable or lifetime balance would overflow `i128`.
+    Overflow = 9,
 }
 
 // ---------------------------------------------------------------------------
@@ -188,6 +190,15 @@ impl CreatorEarningsContract {
             .ok_or(EarningsError::NotInitialised)?;
         authorized_caller.require_auth();
 
+        Self::credit_internal(&env, creator, amount, fee_bps)
+    }
+
+    fn credit_internal(
+        env: &Env,
+        creator: Address,
+        amount: i128,
+        fee_bps: u32,
+    ) -> Result<(i128, i128), EarningsError> {
         if amount <= 0 {
             return Err(EarningsError::InvalidAmount);
         }
@@ -210,21 +221,29 @@ impl CreatorEarningsContract {
         // Accumulate the creator's claimable balance.
         let key = DataKey::Balance(creator.clone());
         let prev: i128 = env.storage().persistent().get(&key).unwrap_or(0);
-        env.storage()
-            .persistent()
-            .set(&key, &(prev + farmer_amount));
+        let next_balance = prev
+            .checked_add(farmer_amount)
+            .ok_or(EarningsError::Overflow)?;
         // Accumulate lifetime earnings (independent of claimable balance, never reset).
         let lifetime_key = DataKey::LifetimeEarned(creator.clone());
         let lifetime_prev: i128 = env.storage().persistent().get(&lifetime_key).unwrap_or(0);
-        env.storage()
-            .persistent()
-            .set(&lifetime_key, &(lifetime_prev + farmer_amount));
+        let next_lifetime = lifetime_prev
+            .checked_add(farmer_amount)
+            .ok_or(EarningsError::Overflow)?;
         // Accumulate the platform's claimable fee balance.
         let platform_key = DataKey::Balance(platform);
         let platform_prev: i128 = env.storage().persistent().get(&platform_key).unwrap_or(0);
+        let next_platform_balance = platform_prev
+            .checked_add(fee_amount)
+            .ok_or(EarningsError::Overflow)?;
+
+        env.storage().persistent().set(&key, &next_balance);
         env.storage()
             .persistent()
-            .set(&platform_key, &(platform_prev + fee_amount));
+            .set(&lifetime_key, &next_lifetime);
+        env.storage()
+            .persistent()
+            .set(&platform_key, &next_platform_balance);
 
         // Emit credit event.
         env.events().publish(
@@ -249,9 +268,24 @@ impl CreatorEarningsContract {
             return Err(EarningsError::BatchTooLarge);
         }
 
+        let paused: bool = env
+            .storage()
+            .instance()
+            .get(&DataKey::PausedState)
+            .unwrap_or(false);
+        if paused {
+            return Err(EarningsError::Paused);
+        }
+        let authorized_caller: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::AuthorizedCaller)
+            .ok_or(EarningsError::NotInitialised)?;
+        authorized_caller.require_auth();
+
         let mut results: Vec<(Address, bool)> = Vec::new(&env);
         for (creator, amount, fee_bps) in entries.iter() {
-            match Self::credit(env.clone(), creator.clone(), amount, fee_bps) {
+            match Self::credit_internal(&env, creator.clone(), amount, fee_bps) {
                 Ok(_) => results.push_back((creator.clone(), true)),
                 Err(_) => {
                     env.events().publish(
@@ -500,6 +534,10 @@ mod test {
 
         for &amount in amounts {
             for &fee_bps in fee_rates {
+                let platform = Address::generate(&env);
+                env.as_contract(&contract_id, || {
+                    env.storage().instance().set(&DataKey::Platform, &platform);
+                });
                 let creator = Address::generate(&env);
                 let (farmer_amount, fee_amount) =
                     credit(&env, &contract_id, creator.clone(), amount, fee_bps).unwrap();

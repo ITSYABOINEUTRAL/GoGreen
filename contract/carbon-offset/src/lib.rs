@@ -1,11 +1,8 @@
 #![no_std]
 
-use soroban_sdk::{
-    contract, contractimpl, contracttype, symbol_short, Address, BytesN, Env, Symbol,
-};
+use soroban_sdk::{contract, contractimpl, contracttype, symbol_short, Address, Env, Symbol};
 
 const ADMIN: Symbol = symbol_short!("ADMIN");
-const PENDING_ADMIN: Symbol = symbol_short!("PEND_ADM");
 
 // Conservative TTL bump so offset records don't get archived between writes.
 // Values are in ledgers (~5s each): ~6 days threshold, ~30 days bump.
@@ -253,11 +250,11 @@ impl CarbonOffsetContract {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use soroban_sdk::testutils::Address as _;
+    use soroban_sdk::testutils::{storage::Instance as _, Address as _};
 
-    fn setup(env: &Env) -> (Address, CarbonOffsetContractClient) {
+    fn setup(env: &Env) -> (Address, CarbonOffsetContractClient<'_>) {
         env.mock_all_auths();
-        let contract_id = env.register(CarbonOffsetContract, ());
+        let contract_id = env.register_contract(None, CarbonOffsetContract);
         let client = CarbonOffsetContractClient::new(env, &contract_id);
         let admin = Address::generate(env);
         client.initialize(&admin);
@@ -320,7 +317,7 @@ mod tests {
     fn instance_ttl_extended_after_initialize_and_authorize() {
         let env = Env::default();
         env.mock_all_auths();
-        let contract_id = env.register(CarbonOffsetContract, ());
+        let contract_id = env.register_contract(None, CarbonOffsetContract);
         let client = CarbonOffsetContractClient::new(&env, &contract_id);
         let admin = Address::generate(&env);
         client.initialize(&admin);
@@ -338,7 +335,7 @@ mod tests {
     fn authorize_offset_requires_verifier_auth() {
         let env = Env::default();
         // Initialize with auths, then clear so authorize_offset cannot satisfy require_auth.
-        let contract_id = env.register(CarbonOffsetContract, ());
+        let contract_id = env.register_contract(None, CarbonOffsetContract);
         let client = CarbonOffsetContractClient::new(&env, &contract_id);
         let admin = Address::generate(&env);
         env.mock_all_auths();

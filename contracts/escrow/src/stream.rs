@@ -726,10 +726,6 @@ mod tests {
         env.clone().as_contract(&contract_id, || {
             env.ledger().set_timestamp(100);
 
-            let sender = Address::generate(&env);
-            let recipient = Address::generate(&env);
-            let token = Address::generate(&env);
-
             let stream_id = allocate_stream_id(&env);
             assert_eq!(stream_id, 1);
 
@@ -747,8 +743,6 @@ mod tests {
 
         let sender = Address::generate(&env);
         let recipient = Address::generate(&env);
-        let token = Address::generate(&env);
-
         // For this test to work without actual token contract, we mock it.
         // We just verify the stream structure is correct.
         let stream = PaymentStream {
@@ -770,23 +764,26 @@ mod tests {
     }
 
     #[test]
+    #[should_panic(expected = "deposit must be greater than zero")]
     fn create_stream_rejects_zero_deposit() {
         let env = Env::default();
+        let contract_id = env.register(crate::EscrowContract, ());
         env.mock_all_auths();
         env.ledger().set_timestamp(100);
 
         let sender = Address::generate(&env);
         let recipient = Address::generate(&env);
         let token = Address::generate(&env);
-
-        // Verify that create_stream would reject zero deposit.
-        // (We can't call it directly without a real token contract,
-        // but the assertion is in the code.)
+        env.as_contract(&contract_id, || {
+            create_stream(&env, &sender, &recipient, &token, 0, 10, 200);
+        });
     }
 
     #[test]
+    #[should_panic(expected = "rate_per_second must be greater than zero")]
     fn create_stream_rejects_zero_rate() {
         let env = Env::default();
+        let contract_id = env.register(crate::EscrowContract, ());
         env.mock_all_auths();
         env.ledger().set_timestamp(100);
 
@@ -794,13 +791,16 @@ mod tests {
         let recipient = Address::generate(&env);
         let token = Address::generate(&env);
 
-        // Verify that create_stream would reject zero rate.
-        // (We can't call it directly without a real token contract.)
+        env.as_contract(&contract_id, || {
+            create_stream(&env, &sender, &recipient, &token, 100, 0, 200);
+        });
     }
 
     #[test]
+    #[should_panic(expected = "end_time must be in the future")]
     fn create_stream_rejects_past_end_time() {
         let env = Env::default();
+        let contract_id = env.register(crate::EscrowContract, ());
         env.mock_all_auths();
         env.ledger().set_timestamp(100);
 
@@ -808,8 +808,9 @@ mod tests {
         let recipient = Address::generate(&env);
         let token = Address::generate(&env);
 
-        // Verify that create_stream would reject end_time <= now.
-        // (We can't call it directly without a real token contract.)
+        env.as_contract(&contract_id, || {
+            create_stream(&env, &sender, &recipient, &token, 100, 10, 100);
+        });
     }
 
     // ── withdraw (issue #970) ─────────────────────────────────────────────────
@@ -824,7 +825,6 @@ mod tests {
 
             let sender = Address::generate(&env);
             let recipient = Address::generate(&env);
-            let token = Address::generate(&env);
             let stream = PaymentStream {
                 sender: sender.clone(),
                 recipient: recipient.clone(),
@@ -861,8 +861,7 @@ mod tests {
 
         let sender = Address::generate(&env);
         let recipient = Address::generate(&env);
-        let token = Address::generate(&env);
-        let mut stream = PaymentStream {
+        let stream = PaymentStream {
             sender: sender.clone(),
             recipient: recipient.clone(),
             rate_per_second: 10,
@@ -966,7 +965,7 @@ mod tests {
 
         let sender = Address::generate(&env);
         let recipient = Address::generate(&env);
-        let mut stream = PaymentStream {
+        let stream = PaymentStream {
             sender: sender.clone(),
             recipient: recipient.clone(),
             rate_per_second: 10,
