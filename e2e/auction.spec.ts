@@ -60,7 +60,7 @@ test.describe('Auction bidding flow', () => {
     await farmerPage.fill('#prod-qty', '50');
     await farmerPage.fill('#prod-unit', 'kg');
     await farmerPage.click('form button[type="submit"]:has-text("List Product")');
-    await expect(farmerPage.locator(`text=${PRODUCT_NAME}`)).toBeVisible({ timeout: 10_000 });
+    await expect(farmerPage.getByRole('cell', { name: PRODUCT_NAME, exact: true })).toBeVisible({ timeout: 10_000 });
 
     // Create an auction for the product via the Dashboard's auction manager
     const auctionForm = farmerPage.locator('h3:has-text("Create Auction")').locator('..');
