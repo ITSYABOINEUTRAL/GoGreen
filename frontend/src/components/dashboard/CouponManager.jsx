@@ -179,7 +179,7 @@ export default function CouponManager() {
             />
           </div>
           <div>
-            <label style={s.label} htmlFor="coupon-max-uses">Max uses <span style={{ color: '#aaa', fontWeight: 400 }}>(optional)</span></label>
+            <label style={s.label} htmlFor="coupon-max-uses">Max uses <span style={{ color: '#666', fontWeight: 400 }}>(optional)</span></label>
             <input
               id="coupon-max-uses"
               style={s.input}
@@ -192,7 +192,7 @@ export default function CouponManager() {
             />
           </div>
           <div>
-            <label style={s.label} htmlFor="coupon-expires-at">Expires at <span style={{ color: '#aaa', fontWeight: 400 }}>(optional)</span></label>
+            <label style={s.label} htmlFor="coupon-expires-at">Expires at <span style={{ color: '#666', fontWeight: 400 }}>(optional)</span></label>
             <input
               id="coupon-expires-at"
               style={s.input}
@@ -208,7 +208,7 @@ export default function CouponManager() {
       </form>
 
       {coupons.length === 0 ? (
-        <p style={{ color: '#888', fontSize: 14, marginTop: 16 }}>No coupon codes yet.</p>
+        <p style={{ color: '#666', fontSize: 14, marginTop: 16 }}>No coupon codes yet.</p>
       ) : (
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14, marginTop: 20 }}>
           <thead>
@@ -237,7 +237,7 @@ export default function CouponManager() {
                   {c.uses_count ?? 0}
                   {c.max_uses ? ` / ${c.max_uses}` : ''}
                 </td>
-                <td style={{ padding: '6px 8px', fontSize: 12, color: '#888' }}>
+                <td style={{ padding: '6px 8px', fontSize: 12, color: '#666' }}>
                   {c.expires_at ? new Date(c.expires_at).toLocaleDateString() : '—'}
                 </td>
                 <td style={{ padding: '6px 8px', textAlign: 'right' }}>

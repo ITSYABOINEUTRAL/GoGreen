@@ -9,13 +9,13 @@ import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 const STATUS_COLOR = {
-  pending: '#e67e22',
+  pending: '#92400e',
   paid: '#2d6a4f',
   processing: '#1a6b8a',
   shipped: '#006d77',
   delivered: '#2d6a4f',
   cancelled: '#c0392b',
-  refunded: '#888',
+  refunded: '#666',
 };
 const STATUS_ICON = {
   pending: '⏳',
@@ -40,7 +40,7 @@ const s = {
     fontWeight: 600,
     minHeight: 44,
   },
-  address: { fontSize: 12, color: '#888', marginTop: 4 },
+  address: { fontSize: 12, color: '#666', marginTop: 4 },
 };
 
 /**
@@ -112,13 +112,13 @@ export default function OrderManagementPanel({
           placeholder="To"
         />
         <button
-          style={{ ...s.btn, fontSize: 12, padding: '6px 12px', background: '#52b788' }}
+          style={{ ...s.btn, fontSize: 12, padding: '6px 12px', background: '#2d6a4f' }}
           onClick={() => onExportSales?.('csv')}
         >
           ⬇ CSV
         </button>
         <button
-          style={{ ...s.btn, fontSize: 12, padding: '6px 12px', background: '#52b788' }}
+          style={{ ...s.btn, fontSize: 12, padding: '6px 12px', background: '#2d6a4f' }}
           onClick={() => onExportSales?.('pdf')}
         >
           ⬇ PDF
@@ -127,7 +127,7 @@ export default function OrderManagementPanel({
 
       {/* Order list */}
       {sales.length === 0 ? (
-        <p style={{ padding: '20px', color: '#888', fontSize: 14 }}>{t('dashboard.noOrders')}</p>
+        <p style={{ padding: '20px', color: '#666', fontSize: 14 }}>{t('dashboard.noOrders')}</p>
       ) : (
         sales.map((o) => {
           const m = salesMsg[o.id];
@@ -155,7 +155,7 @@ export default function OrderManagementPanel({
                       {o.address_postal_code ? ` ${o.address_postal_code}` : ''}
                     </div>
                   )}
-                  <div style={{ fontSize: 12, color: '#aaa' }}>
+                  <div style={{ fontSize: 12, color: '#666' }}>
                     {new Date(o.created_at).toLocaleDateString()}
                   </div>
                   {o.harvest_batch_code && (

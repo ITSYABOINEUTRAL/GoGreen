@@ -45,7 +45,7 @@ const s = {
   preview: { width: '100%', maxHeight: 240, objectFit: 'cover', borderRadius: 8, marginBottom: 8, display: 'block' },
   uploading: { fontSize: 13, color: '#666', marginBottom: 4 },
   removeImg: { background: 'none', border: '1px solid #ddd', borderRadius: 6, padding: '4px 10px', cursor: 'pointer', fontSize: 12, color: '#c0392b', marginBottom: 8 },
-  uploadZone: { border: '2px dashed #ddd', borderRadius: 8, padding: '24px 16px', textAlign: 'center', cursor: 'pointer', color: '#888', fontSize: 14, marginBottom: 8 },
+  uploadZone: { border: '2px dashed #ddd', borderRadius: 8, padding: '24px 16px', textAlign: 'center', cursor: 'pointer', color: '#666', fontSize: 14, marginBottom: 8 },
   uploadZoneActive: { borderColor: '#2d6a4f', background: '#f0faf4' },
   imgErr: { color: '#c0392b', fontSize: 12, marginBottom: 8 },
 };
@@ -337,7 +337,7 @@ export default function ProductForm({ harvestBatches, onProductAdded }) {
 
         {/* Allergen selector */}
         <div style={{ marginBottom: 12 }}>
-          <label style={s.label}>Allergens <span style={{ color: '#aaa', fontWeight: 400 }}>(select all that apply)</span></label>
+          <label style={s.label}>Allergens <span style={{ color: '#666', fontWeight: 400 }}>(select all that apply)</span></label>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
             {['gluten', 'nuts', 'dairy', 'eggs', 'soy', 'shellfish'].map(a => {
               const selected = (form.allergens || []).includes(a);
@@ -358,7 +358,7 @@ export default function ProductForm({ harvestBatches, onProductAdded }) {
 
         {/* Region restriction selector */}
         <div style={{ marginBottom: 12 }}>
-          <label style={s.label}>Allowed Regions <span style={{ color: '#aaa', fontWeight: 400 }}>(leave empty for no restriction)</span></label>
+          <label style={s.label}>Allowed Regions <span style={{ color: '#666', fontWeight: 400 }}>(leave empty for no restriction)</span></label>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
             {[
               { code: 'US', label: '🇺🇸 US' }, { code: 'GB', label: '🇬🇧 GB' },
@@ -449,7 +449,7 @@ export default function ProductForm({ harvestBatches, onProductAdded }) {
         <input id="pf-available-until" aria-label="Available Until (optional)" style={s.input} type="datetime-local" value={form.available_until} onChange={e => setForm({ ...form, available_until: e.target.value })} />
 
         {/* Image upload */}
-        <label style={s.label}>{t('dashboard.productImage')} <span style={{ color: '#aaa', fontWeight: 400 }}>{t('dashboard.imageHint')}</span></label>
+        <label style={s.label}>{t('dashboard.productImage')} <span style={{ color: '#666', fontWeight: 400 }}>{t('dashboard.imageHint')}</span></label>
         {previewUrl ? (
           <>
             <img src={previewUrl} alt="Preview" style={s.preview} />

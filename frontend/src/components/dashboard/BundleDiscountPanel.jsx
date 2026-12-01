@@ -122,7 +122,7 @@ export default function BundleDiscountPanel({
       </form>
 
       {bundleDiscounts.length === 0 ? (
-        <div style={{ color: '#888', fontSize: 13 }}>No discount tiers configured.</div>
+        <div style={{ color: '#666', fontSize: 13 }}>No discount tiers configured.</div>
       ) : (
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14 }}>
           <thead>

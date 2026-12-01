@@ -129,7 +129,7 @@ export default function BulkPricePanel({ products = [], onUpdated }) {
           value={bulkAdjustPct}
           onChange={(e) => setBulkAdjustPct(e.target.value)}
         />
-        <span style={{ fontSize: 13, color: '#888' }}>or set individual prices below</span>
+        <span style={{ fontSize: 13, color: '#666' }}>or set individual prices below</span>
       </div>
       <table
         style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14, marginBottom: 12 }}

@@ -46,10 +46,10 @@ export default function PendingMultisigPanel({ pendingTxs = [], signingTxId = nu
             <div style={{ fontWeight: 600, fontSize: 14 }}>
               {tx.coopName} — {tx.amount} XLM
             </div>
-            <div style={{ fontSize: 12, color: '#888' }}>
+            <div style={{ fontSize: 12, color: '#666' }}>
               To: {tx.destination?.slice(0, 12)}… · {tx.signatures.length} signature(s) collected
             </div>
-            <div style={{ fontSize: 11, color: '#aaa' }}>
+            <div style={{ fontSize: 11, color: '#666' }}>
               Expires: {new Date(tx.expires_at).toLocaleString()}
             </div>
           </div>
@@ -58,7 +58,7 @@ export default function PendingMultisigPanel({ pendingTxs = [], signingTxId = nu
               ...s.btn,
               fontSize: 13,
               padding: '6px 14px',
-              background: signingTxId === tx.id ? '#888' : '#2d6a4f',
+              background: signingTxId === tx.id ? '#666' : '#2d6a4f',
             }}
             disabled={signingTxId === tx.id}
             onClick={() => onSign?.(tx.id)}

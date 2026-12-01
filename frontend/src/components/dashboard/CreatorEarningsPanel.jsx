@@ -38,7 +38,7 @@ export default function CreatorEarningsPanel({ earnings, claiming, claimMsg, onC
       <div style={{ fontSize: 28, fontWeight: 700, color: '#2d6a4f' }}>
         {earnings ? balance.toFixed(2) : '-'} XLM
       </div>
-      <div style={{ fontSize: 13, color: '#888', marginTop: 4 }}>
+      <div style={{ fontSize: 13, color: '#666', marginTop: 4 }}>
         Accumulated on-chain earnings available to claim.
       </div>
       <button

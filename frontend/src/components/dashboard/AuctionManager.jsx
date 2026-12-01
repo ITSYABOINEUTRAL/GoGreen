@@ -127,7 +127,7 @@ export default function AuctionManager({ products }) {
           required
         />
 
-        <button style={{ ...s.btn, background: '#e07b00' }} type="submit">Create Auction</button>
+        <button style={{ ...s.btn, background: '#92400e' }} type="submit">Create Auction</button>
       </form>
     </div>
   );

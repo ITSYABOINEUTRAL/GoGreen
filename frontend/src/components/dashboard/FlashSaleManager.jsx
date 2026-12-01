@@ -87,7 +87,7 @@ export default function FlashSaleManager({ products, onChanged }) {
             </button>
             <button
               type="button"
-              style={{ ...s.btn, background: '#888' }}
+              style={{ ...s.btn, background: '#666' }}
               onClick={dismissConfirm}
             >
               Keep sale

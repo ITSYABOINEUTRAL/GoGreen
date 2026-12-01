@@ -109,7 +109,7 @@ const s = {
     padding: '24px 16px',
     textAlign: 'center',
     cursor: 'pointer',
-    color: '#888',
+    color: '#666',
     fontSize: 14,
     marginBottom: 8,
   },
@@ -172,7 +172,7 @@ const s = {
     fontSize: 12,
     color: '#c0392b',
   },
-  address: { fontSize: 12, color: '#888', marginTop: 4 },
+  address: { fontSize: 12, color: '#666', marginTop: 4 },
 };
 
 const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
@@ -965,20 +965,20 @@ export default function Dashboard() {
           <h3 style={{ marginBottom: 16, color: '#333' }}>My Listings ({products.length})</h3>
           <div style={{ marginBottom: 12, display: 'flex', gap: 8 }}>
             <button
-              style={{ ...s.btn, fontSize: 12, padding: '6px 12px', background: '#52b788' }}
+              style={{ ...s.btn, fontSize: 12, padding: '6px 12px', background: '#2d6a4f' }}
               onClick={() => exportProducts('csv')}
             >
               ⬇ CSV
             </button>
             <button
-              style={{ ...s.btn, fontSize: 12, padding: '6px 12px', background: '#52b788' }}
+              style={{ ...s.btn, fontSize: 12, padding: '6px 12px', background: '#2d6a4f' }}
               onClick={() => exportProducts('pdf')}
             >
               ⬇ PDF
             </button>
           </div>
           {products.length === 0 && (
-            <p style={{ color: '#888', fontSize: 14 }}>No products yet. Add your first listing.</p>
+            <p style={{ color: '#666', fontSize: 14 }}>No products yet. Add your first listing.</p>
           )}
           {products.map((p) => (
             <div
@@ -1002,7 +1002,7 @@ export default function Dashboard() {
                           style={{
                             fontSize: 11,
                             fontWeight: 700,
-                            background: '#e07b00',
+                            background: '#92400e',
                             color: '#fff',
                             borderRadius: 4,
                             padding: '2px 7px',
@@ -1044,12 +1044,12 @@ export default function Dashboard() {
                       <div style={s.outOfStockBadge}>Out of stock</div>
                     )}
                     {(p.is_preorder || p.is_preorder === 1) && p.preorder_delivery_date && (
-                      <div style={{ fontSize: 12, color: '#e07b00', marginTop: 2 }}>
+                      <div style={{ fontSize: 12, color: '#92400e', marginTop: 2 }}>
                         📅 Delivery: {p.preorder_delivery_date}
                       </div>
                     )}
                     {forecastByProduct[p.id]?.note ? (
-                      <div style={{ fontSize: 12, color: '#888' }}>
+                      <div style={{ fontSize: 12, color: '#666' }}>
                         {forecastByProduct[p.id].note}
                       </div>
                     ) : forecastByProduct[p.id] ? (
@@ -1074,7 +1074,7 @@ export default function Dashboard() {
                     {t('dashboard.photos')}
                   </button>
                   <button
-                    style={{ ...s.btn, padding: '4px 10px', fontSize: 12, background: '#17a2b8' }}
+                    style={{ ...s.btn, padding: '4px 10px', fontSize: 12, background: '#006d77' }}
                     onClick={() => (tiersProductId === p.id ? closeTiers() : openTiers(p.id))}
                   >
                     {t('dashboard.tiers')}
@@ -1129,7 +1129,7 @@ export default function Dashboard() {
                     onChange={(e) => setRestockVals({ ...restockVals, [p.id]: e.target.value })}
                   />
                   <button
-                    style={{ ...s.btn, padding: '4px 10px', fontSize: 12, background: '#218c74' }}
+                    style={{ ...s.btn, padding: '4px 10px', fontSize: 12, background: '#2d6a4f' }}
                     onClick={() => handleRestock(p.id)}
                   >
                     {t('dashboard.restock')}
@@ -1149,7 +1149,7 @@ export default function Dashboard() {
                 <div style={s.galleryPanel}>
                   <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 8, color: '#2d6a4f' }}>
                     {t('dashboard.productPhotos', { count: galleryImages.length, max: MAX_IMAGES })}
-                    <span style={{ fontWeight: 400, color: '#888', marginLeft: 8 }}>
+                    <span style={{ fontWeight: 400, color: '#666', marginLeft: 8 }}>
                       {t('dashboard.primaryImageHint')}
                     </span>
                   </div>
@@ -1220,7 +1220,7 @@ export default function Dashboard() {
                           ...s.btn,
                           fontSize: 12,
                           padding: '6px 14px',
-                          background: '#218c74',
+                          background: '#2d6a4f',
                         }}
                         onClick={() => galleryInputRef.current?.click()}
                         disabled={galleryUploading}
@@ -1245,7 +1245,7 @@ export default function Dashboard() {
                 <div style={s.galleryPanel}>
                   <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 8, color: '#2d6a4f' }}>
                     {t('dashboard.priceTiers')}
-                    <span style={{ fontWeight: 400, color: '#888', marginLeft: 8 }}>
+                    <span style={{ fontWeight: 400, color: '#666', marginLeft: 8 }}>
                       {t('dashboard.tiersHint')}
                     </span>
                   </div>
@@ -1267,7 +1267,7 @@ export default function Dashboard() {
                   )}
                   <div style={{ marginBottom: 8 }}>
                     {tiers.length === 0 ? (
-                      <div style={{ color: '#888', fontSize: 12 }}>{t('dashboard.noTiers')}</div>
+                      <div style={{ color: '#666', fontSize: 12 }}>{t('dashboard.noTiers')}</div>
                     ) : (
                       <table style={{ width: '100%', fontSize: 12, borderCollapse: 'collapse' }}>
                         <thead>
@@ -1531,7 +1531,7 @@ export default function Dashboard() {
 
           <label style={s.label}>
             Farm Address{' '}
-            <span style={{ color: '#aaa', fontWeight: 400 }}>(optional · shown on map)</span>
+            <span style={{ color: '#666', fontWeight: 400 }}>(optional · shown on map)</span>
           </label>
           <input
             style={s.input}
@@ -1544,7 +1544,7 @@ export default function Dashboard() {
           <div style={{ display: 'flex', gap: 10 }}>
             <div style={{ flex: 1 }}>
               <label style={s.label}>
-                Latitude <span style={{ color: '#aaa', fontWeight: 400 }}>(optional)</span>
+                Latitude <span style={{ color: '#666', fontWeight: 400 }}>(optional)</span>
               </label>
               <input
                 style={s.input}
@@ -1559,7 +1559,7 @@ export default function Dashboard() {
             </div>
             <div style={{ flex: 1 }}>
               <label style={s.label}>
-                Longitude <span style={{ color: '#aaa', fontWeight: 400 }}>(optional)</span>
+                Longitude <span style={{ color: '#666', fontWeight: 400 }}>(optional)</span>
               </label>
               <input
                 style={s.input}
@@ -1573,7 +1573,7 @@ export default function Dashboard() {
               />
             </div>
           </div>
-          <div style={{ fontSize: 12, color: '#888', marginBottom: 10 }}>
+          <div style={{ fontSize: 12, color: '#666', marginBottom: 10 }}>
             💡 Tip: Find your coordinates at{' '}
             <a
               href="https://www.latlong.net"
@@ -1596,7 +1596,7 @@ export default function Dashboard() {
 
           <label style={s.label}>
             {t('dashboard.federationName')}{' '}
-            <span style={{ color: '#aaa', fontWeight: 400 }}>
+            <span style={{ color: '#666', fontWeight: 400 }}>
               (optional · e.g. yourname → yourname*{window.location.hostname})
             </span>
           </label>
@@ -1682,7 +1682,7 @@ export default function Dashboard() {
             <div style={{ fontSize: 18, fontWeight: 700, color: '#2d6a4f', marginBottom: 4 }}>
               {t('dashboard.productQr')}
             </div>
-            <div style={{ fontSize: 13, color: '#888', marginBottom: 20 }}>{qrProductName}</div>
+            <div style={{ fontSize: 13, color: '#666', marginBottom: 20 }}>{qrProductName}</div>
             <img
               src={`/api/products/${qrProductId}/qr`}
               alt={`QR code for ${qrProductName}`}
@@ -1703,13 +1703,13 @@ export default function Dashboard() {
                   textDecoration: 'none',
                   fontSize: 13,
                   padding: '8px 18px',
-                  background: '#218c74',
+                  background: '#2d6a4f',
                 }}
               >
                 {t('dashboard.download')}
               </a>
               <button
-                style={{ ...s.btn, fontSize: 13, padding: '8px 18px', background: '#888' }}
+                style={{ ...s.btn, fontSize: 13, padding: '8px 18px', background: '#666' }}
                 onClick={() => setQrProductId(null)}
               >
                 {t('dashboard.close')}
@@ -1746,7 +1746,7 @@ export default function Dashboard() {
             <div style={{ fontSize: 17, fontWeight: 700, color: '#2d6a4f', marginBottom: 4 }}>
               📅 Availability Calendar
             </div>
-            <div style={{ fontSize: 13, color: '#888', marginBottom: 16 }}>
+            <div style={{ fontSize: 13, color: '#666', marginBottom: 16 }}>
               {calendarProductName}
             </div>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 20 }}>
@@ -1777,7 +1777,7 @@ export default function Dashboard() {
                     cursor: 'pointer',
                     border: '1px solid ' + (w.available ? '#2d6a4f' : '#ddd'),
                     background: w.available ? '#d8f3dc' : '#f5f5f5',
-                    color: w.available ? '#2d6a4f' : '#aaa',
+                    color: w.available ? '#2d6a4f' : '#666',
                     fontWeight: 600,
                   }}
                 >
@@ -1789,11 +1789,11 @@ export default function Dashboard() {
                 </button>
               ))}
             </div>
-            <div style={{ fontSize: 12, color: '#888', marginBottom: 16 }}>
+            <div style={{ fontSize: 12, color: '#666', marginBottom: 16 }}>
               Click a week to toggle availability.
             </div>
             <button
-              style={{ ...s.btn, background: '#888', fontSize: 13, padding: '8px 18px' }}
+              style={{ ...s.btn, background: '#666', fontSize: 13, padding: '8px 18px' }}
               onClick={() => setCalendarProductId(null)}
             >
               Close
