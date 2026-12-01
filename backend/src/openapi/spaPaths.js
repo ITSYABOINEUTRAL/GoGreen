@@ -50,6 +50,7 @@ const SPA_ENDPOINTS = [
   ['get', '/auctions/{id}/bids', 'getAuctionBids'],
   ['patch', '/auctions/{id}/end', 'endAuction'],
   ['post', '/auth/2fa/disable', 'disable2FA'],
+  ['post', '/auth/2fa/login', 'login2FA'],
   ['post', '/auth/2fa/setup', 'setup2FA'],
   ['get', '/auth/2fa/status', 'get2FAStatus'],
   ['post', '/auth/2fa/verify', 'verify2FA'],
