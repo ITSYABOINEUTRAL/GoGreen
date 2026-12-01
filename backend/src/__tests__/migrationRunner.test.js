@@ -17,7 +17,10 @@ describe('migration runner failure recovery', () => {
     db = {
       isPostgres: false,
       placeholder: () => '?',
-      exec: async (sql) => sqlite.exec(sql),
+      exec: async (sql) => {
+        if (sql === 'BROKEN SQL;') throw new Error('synthetic migration failure');
+        return sqlite.exec(sql);
+      },
       query: async (sql, params = []) => {
         if (/^SELECT/i.test(sql)) return { rows: sqlite.prepare(sql).all(...params) };
         sqlite.prepare(sql).run(...params);
@@ -35,6 +38,10 @@ describe('migration runner failure recovery', () => {
     fs.writeFileSync(path.join(dir, '001_first.sql'), 'CREATE TABLE first (id INTEGER);');
     fs.writeFileSync(path.join(dir, '002_broken.sql'), 'BROKEN SQL;');
     fs.writeFileSync(path.join(dir, '003_last.sql'), 'CREATE TABLE last (id INTEGER);');
+
+    expect(getPendingFiles(new Set(), dir)).toEqual([
+      '001_first.sql', '002_broken.sql', '003_last.sql',
+    ]);
 
     await expect(runMigrations(db, dir)).rejects.toThrow();
     const afterFailure = await db.query('SELECT name FROM migrations ORDER BY name');
