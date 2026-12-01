@@ -1,4 +1,6 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, APIRequestContext } from '@playwright/test';
+import { createRequire } from 'node:module';
+import path from 'node:path';
 
 const ts = Date.now();
 const FARMER_EMAIL = `farmer_auction_${ts}@test.invalid`;
@@ -7,6 +9,31 @@ const PASS = 'TestPass1!';
 const PRODUCT_NAME = `E2E Auction Squash ${ts}`;
 const START_PRICE = 5;
 const BID_AMOUNT = 8.5;
+
+function getVerificationToken(email: string): string | undefined {
+  const backendRequire = createRequire(path.resolve(process.cwd(), '../backend/package.json'));
+  const Database = backendRequire('better-sqlite3');
+  const db = new Database(path.resolve(process.cwd(), '../backend/market.db'), { readonly: true });
+  try {
+    const row = db.prepare(
+      'SELECT email_verification_token FROM users WHERE lower(email) = ?'
+    ).get(email.toLowerCase());
+    return row?.email_verification_token;
+  } finally {
+    db.close();
+  }
+}
+
+async function verifyEmail(request: APIRequestContext, email: string) {
+  const token = getVerificationToken(email);
+  expect(token, `registration must issue an email verification token for ${email}`).toBeTruthy();
+  if (!token) throw new Error(`registration did not issue an email verification token for ${email}`);
+
+  const response = await request.get(
+    `/api/v1/auth/verify-email?token=${encodeURIComponent(token)}`
+  );
+  expect(response.ok(), `registered email ${email} must verify successfully`).toBe(true);
+}
 
 function farFutureLocalDateTime() {
   const d = new Date(Date.now() + 60 * 60 * 1000); // ends in 1 hour
@@ -26,6 +53,7 @@ test.describe('Auction bidding flow', () => {
     await farmerPage.selectOption('#reg-role', 'farmer');
     await farmerPage.click('button[type="submit"]');
     await expect(farmerPage).toHaveURL(/\/dashboard/);
+    await verifyEmail(farmerPage.request, FARMER_EMAIL);
 
     await farmerPage.fill('#prod-name', PRODUCT_NAME);
     await farmerPage.fill('#prod-price', '1');
@@ -53,6 +81,7 @@ test.describe('Auction bidding flow', () => {
     await buyerPage.selectOption('#reg-role', 'buyer');
     await buyerPage.click('button[type="submit"]');
     await expect(buyerPage).toHaveURL(/\/marketplace/);
+    await verifyEmail(buyerPage.request, BUYER_EMAIL);
 
     await buyerPage.goto('/wallet');
     await buyerPage.click('button:has-text("Fund")');
