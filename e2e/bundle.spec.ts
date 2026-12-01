@@ -1,4 +1,6 @@
 import { test, expect, APIRequestContext } from '@playwright/test';
+import { createRequire } from 'node:module';
+import path from 'node:path';
 
 const ts = Date.now();
 const FARMER_EMAIL = `farmer_bundle_${ts}@test.invalid`;
@@ -9,6 +11,31 @@ const BUNDLE_NAME = `E2E Deal Bundle ${ts}`;
 const ITEM_PRICE = 2;
 const ITEM_QTY_IN_BUNDLE = 3;
 const BUNDLE_PRICE = 4.5; // discounted vs. ITEM_PRICE * ITEM_QTY_IN_BUNDLE = 6
+
+function getVerificationToken(email: string): string | undefined {
+  const backendRequire = createRequire(path.resolve(process.cwd(), '../backend/package.json'));
+  const Database = backendRequire('better-sqlite3');
+  const db = new Database(path.resolve(process.cwd(), '../backend/market.db'), { readonly: true });
+  try {
+    const row = db.prepare(
+      'SELECT email_verification_token FROM users WHERE lower(email) = ?'
+    ).get(email.toLowerCase());
+    return row?.email_verification_token;
+  } finally {
+    db.close();
+  }
+}
+
+async function verifyEmail(request: APIRequestContext, email: string) {
+  const token = getVerificationToken(email);
+  expect(token, `registration must issue an email verification token for ${email}`).toBeTruthy();
+  if (!token) throw new Error(`registration did not issue an email verification token for ${email}`);
+
+  const response = await request.get(
+    `/api/v1/auth/verify-email?token=${encodeURIComponent(token)}`
+  );
+  expect(response.ok(), `registered email ${email} must verify successfully`).toBe(true);
+}
 
 async function apiLogin(request: APIRequestContext, email: string, password: string) {
   const res = await request.post('/api/v1/auth/login', { data: { email, password } });
@@ -36,13 +63,14 @@ test.describe('Bundle checkout and discount calculation', () => {
     await page.selectOption('#reg-role', 'farmer');
     await page.click('button[type="submit"]');
     await expect(page).toHaveURL(/\/dashboard/);
+    await verifyEmail(page.request, FARMER_EMAIL);
 
     await page.fill('#prod-name', ITEM_NAME);
     await page.fill('#prod-price', String(ITEM_PRICE));
     await page.fill('#prod-qty', '100');
     await page.fill('#prod-unit', 'kg');
     await page.click('form button[type="submit"]:has-text("List Product")');
-    await expect(page.locator(`text=${ITEM_NAME}`)).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole('cell', { name: ITEM_NAME, exact: true })).toBeVisible({ timeout: 10_000 });
 
     const token = await apiLogin(page.request, FARMER_EMAIL, PASS);
     const csrfToken = await fetchCsrfToken(page.request);
@@ -73,10 +101,14 @@ test.describe('Bundle checkout and discount calculation', () => {
     await page.selectOption('#reg-role', 'buyer');
     await page.click('button[type="submit"]');
     await expect(page).toHaveURL(/\/marketplace/);
+    await verifyEmail(page.request, BUYER_EMAIL);
 
     await page.goto('/wallet');
-    await page.click('button:has-text("Fund")');
-    await page.waitForTimeout(5_000);
+    const disclaimer = page.getByRole('dialog');
+    await expect(disclaimer).toBeVisible();
+    await disclaimer.getByRole('button', { name: 'I Understand, Dismiss' }).click();
+    await page.getByRole('button', { name: 'Fund with Testnet XLM' }).click();
+    await expect(page.getByText(/Account funded with 10,000 XLM/)).toBeVisible({ timeout: 20_000 });
 
     await page.goto('/marketplace');
     const bundleCard = page
