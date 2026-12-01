@@ -29,6 +29,12 @@ test.describe('Buyer journey', () => {
     await page.click('form button[type="submit"]:has-text("List Product")');
     await expect(page.getByRole('cell', { name: PRODUCT_NAME, exact: true })).toBeVisible({ timeout: 10_000 });
 
+    // Activate the seller's testnet account so it can receive the purchase payment.
+    await page.goto('/wallet');
+    await dismissTestnetDisclaimer(page);
+    await page.getByRole('button', { name: 'Fund with Testnet XLM' }).click();
+    await expect(page.getByText(/Account funded with 10,000 XLM/)).toBeVisible({ timeout: 20_000 });
+
     await ctx.close();
   });
 

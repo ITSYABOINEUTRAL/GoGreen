@@ -50,6 +50,12 @@ test.describe('Farmer journey', () => {
     await page.click('form button[type="submit"]:has-text("List Product")');
     await expect(page.getByRole('cell', { name: SALES_PRODUCT_NAME, exact: true })).toBeVisible({ timeout: 10_000 });
 
+    // Activate the farmer's testnet account before the buyer pays this seller.
+    await page.goto('/wallet');
+    await dismissTestnetDisclaimer(page);
+    await page.getByRole('button', { name: 'Fund with Testnet XLM' }).click();
+    await expect(page.getByText(/Account funded with 10,000 XLM/)).toBeVisible({ timeout: 20_000 });
+
     // Register buyer in a separate context and purchase
     const buyerCtx = await browser.newContext();
     const buyerPage = await buyerCtx.newPage();
