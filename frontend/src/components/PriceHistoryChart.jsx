@@ -38,7 +38,7 @@ export default function PriceHistoryChart({ productId, data: initialData, locale
           style={{
             height: 160, display: 'flex', flexDirection: 'column', alignItems: 'center',
             justifyContent: 'center', gap: 4, background: '#fafafa', borderRadius: 8,
-            color: '#aaa', fontSize: 13,
+            color: '#666', fontSize: 13,
           }}
         >
           <div style={{ fontSize: 22 }}>📉</div>
@@ -60,7 +60,7 @@ export default function PriceHistoryChart({ productId, data: initialData, locale
         <RangeToggle range={range} onRange={setRange} />
       </div>
       {loading ? (
-        <div style={{ fontSize: 13, color: '#aaa', height: 160, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>Loading…</div>
+        <div style={{ fontSize: 13, color: '#666', height: 160, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>Loading…</div>
       ) : (
         <ResponsiveContainer width="100%" height={160}>
           <LineChart data={formatted} margin={{ top: 4, right: 8, left: -16, bottom: 0 }}>

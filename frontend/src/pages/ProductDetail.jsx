@@ -35,7 +35,7 @@ function LazyMapView(props) {
   return (
     <div ref={ref} style={{ minHeight: 300 }}>
       {visible && (
-        <Suspense fallback={<div style={{ height: 300, background: '#f0faf4', borderRadius: 8, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#888' }}>Loading map…</div>}>
+        <Suspense fallback={<div style={{ height: 300, background: '#f0faf4', borderRadius: 8, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#666' }}>Loading map…</div>}>
           <MapView {...props} />
         </Suspense>
       )}
@@ -67,7 +67,7 @@ const s = {
   headerContent: { flex: 1 },
   favoriteBtn: { background: 'none', border: 'none', fontSize: 32, cursor: 'pointer', padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', width: 48, height: 48, flexShrink: 0 },
   name:       { fontSize: 28, fontWeight: 700, color: '#2d6a4f', marginBottom: 4 },
-  farmer:     { color: '#888', marginBottom: 8 },
+  farmer:     { color: '#666', marginBottom: 8 },
   desc:       { color: '#555', marginBottom: 24, lineHeight: 1.6 },
   price:      { fontSize: 24, fontWeight: 700, color: '#2d6a4f', marginBottom: 8 },
   row:        { display: 'flex', alignItems: 'center', gap: 12, marginBottom: 20 },
@@ -80,11 +80,11 @@ const s = {
   sectionTitle: { fontSize: 18, fontWeight: 700, color: '#2d6a4f', marginBottom: 16 },
   reviewCard: { borderBottom: '1px solid #f0f0f0', paddingBottom: 14, marginBottom: 14 },
   reviewName: { fontWeight: 600, fontSize: 14, color: '#333' },
-  reviewDate: { fontSize: 12, color: '#aaa', marginLeft: 8 },
+  reviewDate: { fontSize: 12, color: '#666', marginLeft: 8 },
   reviewText: { fontSize: 14, color: '#555', marginTop: 6, lineHeight: 1.5 },
   textarea:   { width: '100%', padding: '10px 12px', border: '1px solid #ddd', borderRadius: 8, fontSize: 14, resize: 'vertical', minHeight: 80, boxSizing: 'border-box' },
   label:      { fontSize: 13, color: '#555', marginBottom: 6, display: 'block' },
-  empty:      { color: '#aaa', fontSize: 14, textAlign: 'center', padding: '24px 0' },
+  empty:      { color: '#666', fontSize: 14, textAlign: 'center', padding: '24px 0' },
   badge:      { display: 'inline-block', fontSize: 11, borderRadius: 4, padding: '2px 7px' },
   select:     { width: '100%', padding: '9px 12px', border: '1px solid #ddd', borderRadius: 8, fontSize: 14, marginBottom: 12 },
   galleryMain:   { width: '100%', maxHeight: 320, objectFit: 'cover', borderRadius: 10, marginBottom: 10, display: 'block', transition: 'transform 0.3s ease' },
@@ -818,7 +818,7 @@ export default function ProductDetail() {
                       target="_blank" rel="noreferrer" style={{ color: '#2d6a4f', wordBreak: 'break-all' }}>{result.balanceId}</a>
                   </p>
                 ) : null}
-                <p style={{ marginTop: 4, fontSize: 12, color: '#888' }}>{t('productDetail.escrowNote')}</p>
+                <p style={{ marginTop: 4, fontSize: 12, color: '#666' }}>{t('productDetail.escrowNote')}</p>
               </>
             ) : (
               <>
@@ -1072,7 +1072,7 @@ export default function ProductDetail() {
                       </div>
                     );
                   } catch {
-                    return <div style={{ color: '#888', fontSize: 14 }}>Invalid nutritional data</div>;
+                    return <div style={{ color: '#666', fontSize: 14 }}>Invalid nutritional data</div>;
                   }
                 })()}
               </div>
@@ -1155,10 +1155,10 @@ export default function ProductDetail() {
                 onChange={e => { setCustomPrice(e.target.value); setCouponResult(null); setCouponError(''); }}
                 placeholder={product.pricing_model === 'pwyw' ? `Min ${product.min_price}` : 'Amount'}
               />
-              <span style={{ fontSize: 13, color: '#888' }}>XLM / {product.unit}</span>
+              <span style={{ fontSize: 13, color: '#666' }}>XLM / {product.unit}</span>
             </div>
             {product.pricing_model === 'pwyw' && (
-              <div style={{ fontSize: 13, color: '#888' }}>
+              <div style={{ fontSize: 13, color: '#666' }}>
                 Suggested price: {product.price} XLM · Minimum: {product.min_price} XLM
               </div>
             )}
@@ -1173,7 +1173,7 @@ export default function ProductDetail() {
             <div style={{ marginBottom: 16 }}>
               <div style={{ fontSize: 13, fontWeight: 600, color: '#555', marginBottom: 6 }}>Allergens</div>
               {allergens.length === 0 ? (
-                <span style={{ fontSize: 12, color: '#888', background: '#f5f5f5', borderRadius: 4, padding: '3px 8px' }}>No known allergens</span>
+                <span style={{ fontSize: 12, color: '#666', background: '#f5f5f5', borderRadius: 4, padding: '3px 8px' }}>No known allergens</span>
               ) : (
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                   {allergens.map(a => (
@@ -1189,8 +1189,8 @@ export default function ProductDetail() {
 
         <PriceHistoryChart data={priceHistory} />
         {usd(unitPrice) && (
-          <div style={{ fontSize: 13, color: '#888', marginBottom: 4 }}>
-            {usd(unitPrice)} {t('productDetail.perUnit', { unit: product.unit })} <span style={{ fontSize: 11, color: '#bbb' }}>{t('productDetail.approxRate')}</span>
+          <div style={{ fontSize: 13, color: '#666', marginBottom: 4 }}>
+            {usd(unitPrice)} {t('productDetail.perUnit', { unit: product.unit })} <span style={{ fontSize: 11, color: '#666' }}>{t('productDetail.approxRate')}</span>
           </div>
         )}
 
@@ -1216,7 +1216,7 @@ export default function ProductDetail() {
           </div>
         )}
 
-        <div style={{ fontSize: 13, color: '#888', marginBottom: 20 }}>
+        <div style={{ fontSize: 13, color: '#666', marginBottom: 20 }}>
           {t('productDetail.inStock', { qty: currentStock, unit: product.unit })}
           {currentStock > 0 && currentStock <= 5 && (
             <span style={{ marginLeft: 8, color: '#c0392b', fontWeight: 700 }}>
@@ -1232,7 +1232,7 @@ export default function ProductDetail() {
         {user?.role === 'buyer' && currentStock === 0 && (
           <button
             type="button"
-            style={{ ...s.btn, background: alertSet ? '#888' : '#006d77', marginBottom: 16 }}
+            style={{ ...s.btn, background: alertSet ? '#666' : '#006d77', marginBottom: 16 }}
             onClick={handleAlert}
             disabled={alertLoading}
           >
@@ -1240,12 +1240,12 @@ export default function ProductDetail() {
           </button>
         )}
         {product.harvest_date && (
-          <div style={{ fontSize: 13, color: '#888', marginBottom: 4 }}>
+          <div style={{ fontSize: 13, color: '#666', marginBottom: 4 }}>
             Harvested: {new Date(product.harvest_date).toLocaleDateString()}
           </div>
         )}
             {product.best_before && (
-          <div style={{ fontSize: 13, color: '#888', marginBottom: 4 }}>
+          <div style={{ fontSize: 13, color: '#666', marginBottom: 4 }}>
             Best before: {new Date(product.best_before).toLocaleDateString()}
           </div>
         )}
@@ -1271,9 +1271,9 @@ export default function ProductDetail() {
                 onChange={e => { setWeight(e.target.value); setCouponResult(null); setCouponError(''); }}
                 placeholder={`${product.min_weight}–${product.max_weight}`}
               />
-              <span style={{ fontSize: 13, color: '#888' }}>{product.unit}</span>
+              <span style={{ fontSize: 13, color: '#666' }}>{product.unit}</span>
             </div>
-            <div style={{ fontSize: 13, color: '#888' }}>
+            <div style={{ fontSize: 13, color: '#666' }}>
               {product.price} XLM / {product.unit} · range: {product.min_weight}–{product.max_weight} {product.unit}
             </div>
           </div>
@@ -1302,7 +1302,7 @@ export default function ProductDetail() {
                 if (isNaN(parsed) || parsed < minQ) setQty(minQ);
               }}
             />
-            <span style={{ fontSize: 13, color: '#888' }}>{product.unit}</span>
+            <span style={{ fontSize: 13, color: '#666' }}>{product.unit}</span>
           </div>
         )}
 
@@ -1355,14 +1355,14 @@ export default function ProductDetail() {
         <div style={s.total}>
           {couponResult ? (
             <>
-              <span style={{ textDecoration: 'line-through', color: '#aaa', marginRight: 8 }}>{subtotal} XLM</span>
+              <span style={{ textDecoration: 'line-through', color: '#666', marginRight: 8 }}>{subtotal} XLM</span>
               Total: <strong>{total} XLM</strong>
             </>
           ) : (
             <>Total: <strong>{total} XLM</strong></>
           )}
           {feeInfo && feeInfo.feeAmount > 0 && (
-            <div style={{ marginTop: 8, fontSize: 12, color: '#888', borderTop: '1px solid #e0e0e0', paddingTop: 6 }}>
+            <div style={{ marginTop: 8, fontSize: 12, color: '#666', borderTop: '1px solid #e0e0e0', paddingTop: 6 }}>
               <div>Subtotal: {total} XLM</div>
               <div>Platform fee ({feeInfo.feePercent}%): −{feeInfo.feeAmount.toFixed(7)} XLM</div>
               <div style={{ fontWeight: 600, color: '#2d6a4f' }}>Farmer receives: {feeInfo.farmerAmount.toFixed(7)} XLM</div>
@@ -1400,12 +1400,12 @@ export default function ProductDetail() {
             </select>
             {sourceAsset && (
               <div style={{ fontSize: 13, marginTop: 6 }}>
-                {pathEstimateLoading && <span style={{ color: '#888' }}>Estimating path...</span>}
+                {pathEstimateLoading && <span style={{ color: '#666' }}>Estimating path...</span>}
                 {pathEstimateError && <span style={{ color: '#c0392b' }}>{pathEstimateError}</span>}
                 {pathEstimate && !pathEstimateError && (
                   <span style={{ color: '#2d6a4f', fontWeight: 600 }}>
                     Estimated cost: ~{pathEstimate.sourceAmount.toFixed(4)} {pathEstimate.sourceCode}
-                    <span style={{ color: '#888', fontWeight: 400 }}> (farmer receives {total} XLM)</span>
+                    <span style={{ color: '#666', fontWeight: 400 }}> (farmer receives {total} XLM)</span>
                   </span>
                 )}
               </div>
@@ -1456,7 +1456,7 @@ export default function ProductDetail() {
               <div style={{ fontSize: 14, fontWeight: 600, color: '#333', marginBottom: 8 }}>📅 Availability — {monthLabel}</div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 2, maxWidth: 280 }}>
                 {['Su','Mo','Tu','We','Th','Fr','Sa'].map(d => (
-                  <div key={d} style={{ textAlign: 'center', fontSize: 11, color: '#888', fontWeight: 600, padding: '2px 0' }}>{d}</div>
+                  <div key={d} style={{ textAlign: 'center', fontSize: 11, color: '#666', fontWeight: 600, padding: '2px 0' }}>{d}</div>
                 ))}
                 {cells.map((day, i) => {
                   // Leading blank cells are static spacers for a fixed calendar grid.
@@ -1482,7 +1482,7 @@ export default function ProductDetail() {
                   );
                 })}
               </div>
-              <div style={{ display: 'flex', gap: 12, marginTop: 8, fontSize: 11, color: '#888' }}>
+              <div style={{ display: 'flex', gap: 12, marginTop: 8, fontSize: 11, color: '#666' }}>
                 <span><span style={{ display: 'inline-block', width: 10, height: 10, background: '#e8f5e9', border: '1px solid #b7e4c7', borderRadius: 2, marginRight: 4 }} />Available</span>
                 <span><span style={{ display: 'inline-block', width: 10, height: 10, background: '#f5f5f5', borderRadius: 2, marginRight: 4 }} />Unavailable</span>
               </div>
@@ -1497,7 +1497,7 @@ export default function ProductDetail() {
             <div style={{ marginBottom: 16 }}>
               <div style={{ fontSize: 13, color: '#555', marginBottom: 4 }}>Current Highest Bid</div>
               <div style={{ fontSize: 24, fontWeight: 700, color: '#2d6a4f' }}>{(auctionData.current_bid || 0).toFixed(2)} XLM</div>
-              {auctionData.highest_bidder && <div style={{ fontSize: 12, color: '#888', marginTop: 2 }}>by {auctionData.highest_bidder}</div>}
+              {auctionData.highest_bidder && <div style={{ fontSize: 12, color: '#666', marginTop: 2 }}>by {auctionData.highest_bidder}</div>}
             </div>
             <div style={{ marginBottom: 16 }}>
               <div style={{ fontSize: 13, color: '#555', marginBottom: 4 }}>Time Remaining</div>
@@ -1536,7 +1536,7 @@ export default function ProductDetail() {
                 {isOnWaitlist ? (
                   <>
                     {waitlistPosition && <div style={{ fontSize: 14, color: '#2d6a4f', marginBottom: 12 }}>You&apos;re #{waitlistPosition} on the waitlist</div>}
-                    <button style={{ ...s.btn, background: '#888', marginBottom: 8 }} onClick={handleLeaveWaitlist} disabled={waitlistLoading}>
+                    <button style={{ ...s.btn, background: '#666', marginBottom: 8 }} onClick={handleLeaveWaitlist} disabled={waitlistLoading}>
                       {waitlistLoading ? '...' : 'Leave Waitlist'}
                     </button>
                   </>
@@ -1580,13 +1580,13 @@ export default function ProductDetail() {
                 <div style={{ background: '#fff', borderRadius: 12, padding: 24, maxWidth: 360, width: '90%', boxShadow: '0 4px 24px #0003' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
                     <div style={{ fontWeight: 700, fontSize: 16, color: '#2d6a4f' }}>SEP-0007 Payment Link</div>
-                    <button onClick={() => setPaymentLinkData(null)} style={{ background: 'none', border: 'none', fontSize: 20, cursor: 'pointer', color: '#888' }} aria-label="Close">✕</button>
+                    <button onClick={() => setPaymentLinkData(null)} style={{ background: 'none', border: 'none', fontSize: 20, cursor: 'pointer', color: '#666' }} aria-label="Close">✕</button>
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 16 }}>
                     <QRCode value={paymentLinkData.paymentLink} size={200} />
                   </div>
                   <CopyButton url={paymentLinkData.paymentLink} />
-                  <div style={{ marginTop: 8, fontSize: 12, color: '#888', textAlign: 'center' }}>
+                  <div style={{ marginTop: 8, fontSize: 12, color: '#666', textAlign: 'center' }}>
                     Expires: {new Date(paymentLinkData.expiresAt).toLocaleString()}
                   </div>
                 </div>
