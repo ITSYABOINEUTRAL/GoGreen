@@ -23,6 +23,11 @@ const s = {
   strengthHint: { fontSize: 11, color: '#595959', marginTop: 3 },
 };
 
+function homeRouteForRole(role) {
+  if (role === 'admin') return '/admin';
+  return role === 'farmer' ? '/dashboard' : '/marketplace';
+}
+
 function PasswordStrength({ password }) {
   const { t } = useTranslation();
   const issues = validatePassword(password);
@@ -69,7 +74,7 @@ export function LoginPage() {
     try {
       const { token, user } = await api.login(form);
       login(token, user);
-      navigate(user.role === 'farmer' ? '/dashboard' : '/marketplace');
+      navigate(homeRouteForRole(user.role));
     } catch (err) {
       setFormError(getErrorMessage(err));
       setForm(f => ({ ...f, password: '' }));
@@ -141,7 +146,7 @@ export function RegisterPage() {
         ...(refCode ? { ref: refCode } : {}),
       });
       login(token, user);
-      navigate(user.role === 'farmer' ? '/dashboard' : '/marketplace');
+      navigate(homeRouteForRole(user.role));
     } catch (err) {
       setFormError(getErrorMessage(err));
     }

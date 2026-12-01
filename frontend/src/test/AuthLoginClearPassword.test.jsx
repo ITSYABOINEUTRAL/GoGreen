@@ -1,7 +1,7 @@
 import React from 'react';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { HelmetProvider } from 'react-helmet-async';
 
 vi.mock('../api/client', () => ({
@@ -23,6 +23,19 @@ function renderLogin() {
     <HelmetProvider>
       <MemoryRouter initialEntries={['/login']}>
         <LoginPage />
+      </MemoryRouter>
+    </HelmetProvider>
+  );
+}
+
+function renderLoginWithRoutes() {
+  return render(
+    <HelmetProvider>
+      <MemoryRouter initialEntries={['/login']}>
+        <Routes>
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/admin" element={<div>Admin dashboard destination</div>} />
+        </Routes>
       </MemoryRouter>
     </HelmetProvider>
   );
@@ -94,6 +107,17 @@ describe('Auth login failed behaviour (#784)', () => {
     await waitFor(() => expect(api.login).toHaveBeenCalled());
     // Success path navigates away rather than clearing the password field.
     expect(password.value).toBe('Correct1');
+  });
+
+  it('routes admins to the admin dashboard after login', async () => {
+    api.login.mockResolvedValue({ token: 't', user: { id: 1, role: 'admin' } });
+    renderLoginWithRoutes();
+
+    fireEvent.change(screen.getByLabelText(/email/i), { target: { value: 'admin@example.com' } });
+    fireEvent.change(screen.getByLabelText(/password/i), { target: { value: 'TestPass1!' } });
+    fireEvent.click(screen.getByRole('button', { name: /login/i }));
+
+    expect(await screen.findByText('Admin dashboard destination')).toBeInTheDocument();
   });
 });
 
