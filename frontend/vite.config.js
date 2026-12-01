@@ -82,6 +82,11 @@ export default defineConfig({
       '/api': process.env.VITE_API_URL || 'http://localhost:4000',
     },
   },
+  preview: {
+    proxy: {
+      '/api': process.env.VITE_API_URL || 'http://localhost:4000',
+    },
+  },
   test: {
     environment: 'jsdom',
     globals: true,
