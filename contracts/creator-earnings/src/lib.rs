@@ -245,7 +245,7 @@ impl CreatorEarningsContract {
         env: Env,
         entries: Vec<(Address, i128, u32)>,
     ) -> Result<Vec<(Address, bool)>, EarningsError> {
-        if entries.len() > MAX_BATCH_CREDIT as usize {
+        if entries.len() > MAX_BATCH_CREDIT {
             return Err(EarningsError::BatchTooLarge);
         }
 
@@ -579,9 +579,9 @@ mod test {
 
         let results = batch_credit(&env, &contract_id, entries).unwrap();
         assert_eq!(results.len(), 3);
-        assert_eq!(results.get(0), (alice.clone(), true));
-        assert_eq!(results.get(1), (bob.clone(), false));
-        assert_eq!(results.get(2), (charlie.clone(), true));
+        assert_eq!(results.get(0), Some((alice.clone(), true)));
+        assert_eq!(results.get(1), Some((bob.clone(), false)));
+        assert_eq!(results.get(2), Some((charlie.clone(), true)));
         assert_eq!(balance(&env, &contract_id, alice), 1_000);
         assert_eq!(balance(&env, &contract_id, bob), 0);
         assert_eq!(balance(&env, &contract_id, charlie), 1_950);

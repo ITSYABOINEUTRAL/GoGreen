@@ -30,6 +30,12 @@ function getStoredTheme(page) {
   return page.evaluate(() => localStorage.getItem('theme'));
 }
 
+/** Open the collapsed navigation drawer on mobile before using its controls. */
+async function openMobileNavigation(page) {
+  const menuButton = page.getByRole('button', { name: /toggle menu/i });
+  if (await menuButton.isVisible()) await menuButton.click();
+}
+
 // ── Suite ─────────────────────────────────────────────────────────────────────
 
 test.describe('Theme controls', () => {
@@ -46,6 +52,7 @@ test.describe('Theme controls', () => {
   test.describe('manual light/dark toggle', () => {
     test('toggle button switches from light to dark', async ({ page }) => {
       await page.goto('/login', { waitUntil: 'networkidle' });
+      await openMobileNavigation(page);
 
       await expect(page.getByRole('button', { name: /toggle dark mode/i })).toBeVisible();
       await page.getByRole('button', { name: /toggle dark mode/i }).click();
@@ -58,6 +65,7 @@ test.describe('Theme controls', () => {
       // Pre-seed dark
       await page.addInitScript((key) => { localStorage.setItem(key, 'dark'); }, THEME_STORAGE_KEY);
       await page.goto('/login', { waitUntil: 'networkidle' });
+      await openMobileNavigation(page);
 
       await page.getByRole('button', { name: /toggle dark mode/i }).click();
 
@@ -67,6 +75,7 @@ test.describe('Theme controls', () => {
 
     test('theme persists across a page reload', async ({ page }) => {
       await page.goto('/login', { waitUntil: 'networkidle' });
+      await openMobileNavigation(page);
       await page.getByRole('button', { name: /toggle dark mode/i }).click();
       await expect.poll(() => getDataTheme(page)).toBe('dark');
 
@@ -87,6 +96,7 @@ test.describe('Theme controls', () => {
   test.describe('revert to system theme', () => {
     test('"Use system theme" button is visible in public navigation', async ({ page }) => {
       await page.goto('/login', { waitUntil: 'networkidle' });
+      await openMobileNavigation(page);
 
       await expect(
         page.getByRole('button', { name: /use system theme/i })
@@ -95,6 +105,7 @@ test.describe('Theme controls', () => {
 
     test('clicking "Use system theme" removes the stored theme preference', async ({ page }) => {
       await page.goto('/login', { waitUntil: 'networkidle' });
+      await openMobileNavigation(page);
 
       // Confirm a manual theme is in place
       expect(await getStoredTheme(page)).toBe('light');
@@ -109,6 +120,7 @@ test.describe('Theme controls', () => {
       page,
     }) => {
       await page.goto('/login', { waitUntil: 'networkidle' });
+      await openMobileNavigation(page);
 
       await page.getByRole('button', { name: /use system theme/i }).click();
 
@@ -122,6 +134,7 @@ test.describe('Theme controls', () => {
       // Emulate a dark OS preference
       await page.emulateMedia({ colorScheme: 'dark' });
       await page.goto('/login', { waitUntil: 'networkidle' });
+      await openMobileNavigation(page);
 
       await page.getByRole('button', { name: /use system theme/i }).click();
 
@@ -132,6 +145,7 @@ test.describe('Theme controls', () => {
     test('system theme tracks light OS colour scheme after revert', async ({ page }) => {
       await page.emulateMedia({ colorScheme: 'light' });
       await page.goto('/login', { waitUntil: 'networkidle' });
+      await openMobileNavigation(page);
 
       await page.getByRole('button', { name: /use system theme/i }).click();
 
@@ -140,6 +154,7 @@ test.describe('Theme controls', () => {
 
     test('"Use system theme" button is available when logged out', async ({ page }) => {
       await page.goto('/login', { waitUntil: 'networkidle' });
+      await openMobileNavigation(page);
 
       await expect(
         page.getByRole('button', { name: /use system theme/i })

@@ -3835,7 +3835,7 @@ mod test {
         }
 
         fn multisig_sigs(&self, order_id: u64) -> Vec<Bytes> {
-            let mut payload = self.id.to_xdr(&self.env);
+            let mut payload = self.id.clone().to_xdr(&self.env);
             payload.extend_from_slice(&order_id.to_be_bytes());
             let digest: Bytes = self.env.crypto().sha256(&payload).into();
             let mut raw = [0u8; 32];

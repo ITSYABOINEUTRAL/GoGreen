@@ -21,6 +21,11 @@ async function goto(page, path) {
   await page.goto(path, { waitUntil: 'domcontentloaded' });
 }
 
+async function openMobileNavigation(page) {
+  const menuButton = page.getByRole('button', { name: /toggle menu/i });
+  if (await menuButton.isVisible()) await menuButton.click();
+}
+
 async function mockMarketplaceApi(page) {
   await page.route('**/api/v1/products**', (route) => route.fulfill({
     status: 200,
@@ -61,6 +66,7 @@ test.describe('Page load', () => {
   test('marketplace page renders without auth', async ({ page }) => {
     await mockMarketplaceApi(page);
     await goto(page, '/marketplace');
+    await openMobileNavigation(page);
     // Should show the marketplace heading or redirect to login
     const heading = page.getByText(/Marketplace|Login/i).first();
     await expect(heading).toBeVisible();

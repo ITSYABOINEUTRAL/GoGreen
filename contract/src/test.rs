@@ -6,8 +6,8 @@
 
 use super::*;
 use soroban_sdk::{
-    testutils::{Address as _, Events, Ledger, LedgerInfo},
-    vec, Address, Bytes, Env, IntoVal,
+    testutils::{storage::Persistent as _, Address as _, Events, Ledger, LedgerInfo},
+    vec, Address, Bytes, Env, IntoVal, TryFromVal,
 };
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -53,7 +53,7 @@ fn advance_past_timeout(env: &Env, timeout: u64) {
 fn init_zero_fee(env: &Env, client: &EscrowContractClient) {
     let admin = Address::generate(env);
     let fee_dest = Address::generate(env);
-    client.initialize(&admin, &0u32, &fee_dest).unwrap();
+    client.initialize(&admin, &0u32, &fee_dest);
 }
 
 fn dummy_product(env: &Env) -> (Bytes, i128) {
@@ -104,17 +104,15 @@ fn test_deposit_different_parties_succeeds() {
     let buyer = Address::generate(&env);
     let farmer = Address::generate(&env);
     let (pname, price) = dummy_product(&env);
-    client
-        .deposit(
-            &1u64,
-            &buyer,
-            &farmer,
-            &1_000_000,
-            &future_timeout(&env),
-            &pname,
-            &price,
-        )
-        .unwrap();
+    client.deposit(
+        &1u64,
+        &buyer,
+        &farmer,
+        &1_000_000,
+        &future_timeout(&env),
+        &pname,
+        &price,
+    );
 }
 
 // ── #470 ─────────────────────────────────────────────────────────────────────
@@ -130,9 +128,7 @@ fn test_deposit_past_timeout_panics() {
     let farmer = Address::generate(&env);
     let (pname, price) = dummy_product(&env);
     let past = env.ledger().timestamp() - 1;
-    client
-        .deposit(&2u64, &buyer, &farmer, &1_000_000, &past, &pname, &price)
-        .unwrap();
+    client.deposit(&2u64, &buyer, &farmer, &1_000_000, &past, &pname, &price);
 }
 
 #[test]
@@ -146,11 +142,9 @@ fn test_deposit_timeout_less_than_one_hour_panics() {
     let farmer = Address::generate(&env);
     let (pname, price) = dummy_product(&env);
     let too_soon = env.ledger().timestamp() + 1_800;
-    client
-        .deposit(
-            &3u64, &buyer, &farmer, &1_000_000, &too_soon, &pname, &price,
-        )
-        .unwrap();
+    client.deposit(
+        &3u64, &buyer, &farmer, &1_000_000, &too_soon, &pname, &price,
+    );
 }
 
 #[test]
@@ -163,17 +157,15 @@ fn test_deposit_future_timeout_succeeds() {
     let farmer = Address::generate(&env);
     let (pname, price) = dummy_product(&env);
     let just_enough = env.ledger().timestamp() + MIN_TIMEOUT_SECS + 1;
-    client
-        .deposit(
-            &4u64,
-            &buyer,
-            &farmer,
-            &1_000_000,
-            &just_enough,
-            &pname,
-            &price,
-        )
-        .unwrap();
+    client.deposit(
+        &4u64,
+        &buyer,
+        &farmer,
+        &1_000_000,
+        &just_enough,
+        &pname,
+        &price,
+    );
 }
 
 #[test]
@@ -185,11 +177,9 @@ fn test_deposit_exact_minimum_timeout_succeeds() {
     let (buyer, farmer) = (Address::generate(&env), Address::generate(&env));
     let (pname, price) = dummy_product(&env);
     let timeout = env.ledger().timestamp() + MIN_TIMEOUT_SECS;
-    client
-        .deposit(
-            &30u64, &buyer, &farmer, &1_000_000, &timeout, &pname, &price,
-        )
-        .unwrap();
+    client.deposit(
+        &30u64, &buyer, &farmer, &1_000_000, &timeout, &pname, &price,
+    );
 }
 
 #[test]
@@ -202,11 +192,9 @@ fn test_deposit_below_minimum_timeout_panics() {
     let (buyer, farmer) = (Address::generate(&env), Address::generate(&env));
     let (pname, price) = dummy_product(&env);
     let timeout = env.ledger().timestamp() + MIN_TIMEOUT_SECS - 1;
-    client
-        .deposit(
-            &31u64, &buyer, &farmer, &1_000_000, &timeout, &pname, &price,
-        )
-        .unwrap();
+    client.deposit(
+        &31u64, &buyer, &farmer, &1_000_000, &timeout, &pname, &price,
+    );
 }
 
 // ── #471 - events ─────────────────────────────────────────────────────────────
@@ -223,17 +211,15 @@ fn test_deposit_emits_event() {
     let order_id: u64 = 10;
     let (pname, price) = dummy_product(&env);
 
-    client
-        .deposit(
-            &order_id,
-            &buyer,
-            &farmer,
-            &amount,
-            &future_timeout(&env),
-            &pname,
-            &price,
-        )
-        .unwrap();
+    client.deposit(
+        &order_id,
+        &buyer,
+        &farmer,
+        &amount,
+        &future_timeout(&env),
+        &pname,
+        &price,
+    );
 
     let events = env.events().all();
     // initialize emits no events; deposit is first
@@ -247,7 +233,8 @@ fn test_deposit_emits_event() {
             order_id.into_val(&env),
         ]
     );
-    assert_eq!(data, (buyer, farmer, amount).into_val(&env));
+    let actual: (Address, Address, i128) = TryFromVal::try_from_val(&env, &data).unwrap();
+    assert_eq!(actual, (buyer, farmer, amount));
 }
 
 #[test]
@@ -263,13 +250,11 @@ fn test_refund_emits_event() {
     let timeout = future_timeout(&env);
     let (pname, price) = dummy_product(&env);
 
-    client
-        .deposit(
-            &order_id, &buyer, &farmer, &amount, &timeout, &pname, &price,
-        )
-        .unwrap();
+    client.deposit(
+        &order_id, &buyer, &farmer, &amount, &timeout, &pname, &price,
+    );
     advance_past_timeout(&env, timeout);
-    client.refund(&order_id, &None).unwrap();
+    client.refund(&order_id, &None);
 
     let events = env.events().all();
     let (_, topics, data) = events.iter().last().unwrap();
@@ -282,7 +267,8 @@ fn test_refund_emits_event() {
             order_id.into_val(&env),
         ]
     );
-    assert_eq!(data, amount.into_val(&env));
+    let actual: i128 = TryFromVal::try_from_val(&env, &data).unwrap();
+    assert_eq!(actual, amount);
 }
 
 // ── #468 / #688 - TTL ─────────────────────────────────────────────────────────
@@ -298,19 +284,17 @@ fn test_ttl_extended_after_deposit_entry_is_readable() {
     let order_id: u64 = 40;
     let (pname, price) = dummy_product(&env);
 
-    client
-        .deposit(
-            &order_id,
-            &buyer,
-            &farmer,
-            &1_000_000,
-            &future_timeout(&env),
-            &pname,
-            &price,
-        )
-        .unwrap();
+    client.deposit(
+        &order_id,
+        &buyer,
+        &farmer,
+        &1_000_000,
+        &future_timeout(&env),
+        &pname,
+        &price,
+    );
 
-    let record = client.get_escrow(&order_id).unwrap();
+    let record = client.get_escrow(&order_id);
     assert_eq!(record.amount, 1_000_000);
     assert_eq!(record.status, EscrowStatus::Active);
 
@@ -330,18 +314,16 @@ fn test_ttl_within_bounds_after_release() {
     let order_id: u64 = 41;
     let (pname, price) = dummy_product(&env);
 
-    client
-        .deposit(
-            &order_id,
-            &buyer,
-            &farmer,
-            &1_000_000,
-            &future_timeout(&env),
-            &pname,
-            &price,
-        )
-        .unwrap();
-    client.release(&order_id, &pname, &price).unwrap();
+    client.deposit(
+        &order_id,
+        &buyer,
+        &farmer,
+        &1_000_000,
+        &future_timeout(&env),
+        &pname,
+        &price,
+    );
+    client.release(&order_id, &pname, &price);
     assert_ttl_in_range(escrow_ttl(&env, &contract_id, order_id));
 }
 
@@ -357,18 +339,16 @@ fn test_ttl_within_bounds_after_open_dispute() {
     let order_id: u64 = 42;
     let (pname, price) = dummy_product(&env);
 
-    client
-        .deposit(
-            &order_id,
-            &buyer,
-            &farmer,
-            &1_000_000,
-            &future_timeout(&env),
-            &pname,
-            &price,
-        )
-        .unwrap();
-    client.open_dispute(&order_id, &buyer, &None).unwrap();
+    client.deposit(
+        &order_id,
+        &buyer,
+        &farmer,
+        &1_000_000,
+        &future_timeout(&env),
+        &pname,
+        &price,
+    );
+    client.open_dispute(&order_id, &buyer, &None);
     assert_ttl_in_range(escrow_ttl(&env, &contract_id, order_id));
 }
 
@@ -384,13 +364,11 @@ fn test_ttl_extended_after_refund_entry_is_settled_not_evicted() {
     let timeout = future_timeout(&env);
     let (pname, price) = dummy_product(&env);
 
-    client
-        .deposit(
-            &order_id, &buyer, &farmer, &1_000_000, &timeout, &pname, &price,
-        )
-        .unwrap();
+    client.deposit(
+        &order_id, &buyer, &farmer, &1_000_000, &timeout, &pname, &price,
+    );
     advance_past_timeout(&env, timeout);
-    client.refund(&order_id, &None).unwrap();
+    client.refund(&order_id, &None);
 
     let contract_id = client.address.clone();
     assert_ttl_in_range(escrow_ttl(&env, &contract_id, order_id));
@@ -517,17 +495,15 @@ fn test_refund_before_timeout_returns_not_timed_out() {
     let order_id: u64 = 60;
     let (pname, price) = dummy_product(&env);
 
-    client
-        .deposit(
-            &order_id,
-            &buyer,
-            &farmer,
-            &1_000_000,
-            &future_timeout(&env),
-            &pname,
-            &price,
-        )
-        .unwrap();
+    client.deposit(
+        &order_id,
+        &buyer,
+        &farmer,
+        &1_000_000,
+        &future_timeout(&env),
+        &pname,
+        &price,
+    );
     let result = client.try_refund(&order_id, &None);
     assert_eq!(result, Err(Ok(EscrowError::NotTimedOut)));
 }
@@ -543,17 +519,15 @@ fn test_duplicate_deposit_returns_already_exists() {
     let order_id: u64 = 70;
     let (pname, price) = dummy_product(&env);
 
-    client
-        .deposit(
-            &order_id,
-            &buyer,
-            &farmer,
-            &1_000_000,
-            &future_timeout(&env),
-            &pname,
-            &price,
-        )
-        .unwrap();
+    client.deposit(
+        &order_id,
+        &buyer,
+        &farmer,
+        &1_000_000,
+        &future_timeout(&env),
+        &pname,
+        &price,
+    );
     let result = client.try_deposit(
         &order_id,
         &buyer,
@@ -600,23 +574,19 @@ fn test_open_dispute_by_buyer_transitions_to_disputed() {
     let order_id: u64 = 100;
     let (pname, price) = dummy_product(&env);
 
-    client
-        .deposit(
-            &order_id,
-            &buyer,
-            &farmer,
-            &1_000_000,
-            &future_timeout(&env),
-            &pname,
-            &price,
-        )
-        .unwrap();
+    client.deposit(
+        &order_id,
+        &buyer,
+        &farmer,
+        &1_000_000,
+        &future_timeout(&env),
+        &pname,
+        &price,
+    );
     let arbitrator = Address::generate(&env);
-    client
-        .open_dispute(&order_id, &buyer, &Some(arbitrator))
-        .unwrap();
+    client.open_dispute(&order_id, &buyer, &Some(arbitrator));
 
-    let record = client.get_escrow(&order_id).unwrap();
+    let record = client.get_escrow(&order_id);
     assert_eq!(record.status, EscrowStatus::Disputed);
     assert_eq!(record.arbitrator, Some(arbitrator));
 }
@@ -633,17 +603,15 @@ fn test_open_dispute_by_unauthorized_returns_unauthorized() {
     let order_id: u64 = 102;
     let (pname, price) = dummy_product(&env);
 
-    client
-        .deposit(
-            &order_id,
-            &buyer,
-            &farmer,
-            &1_000_000,
-            &future_timeout(&env),
-            &pname,
-            &price,
-        )
-        .unwrap();
+    client.deposit(
+        &order_id,
+        &buyer,
+        &farmer,
+        &1_000_000,
+        &future_timeout(&env),
+        &pname,
+        &price,
+    );
     let result = client.try_open_dispute(&order_id, &stranger, &None);
     assert_eq!(result, Err(Ok(EscrowError::Unauthorized)));
 }
@@ -664,23 +632,19 @@ fn test_resolve_dispute_to_buyer_by_global_arbitrator() {
     client.grant_role(&platform, &platform, &Role::Platform);
     client.grant_role(&platform, &arbitrator, &Role::Arbitrator);
 
-    client
-        .deposit(
-            &order_id,
-            &buyer,
-            &farmer,
-            &1_000_000,
-            &future_timeout(&env),
-            &pname,
-            &price,
-        )
-        .unwrap();
-    client.open_dispute(&order_id, &buyer, &None).unwrap();
-    client
-        .resolve_dispute(&order_id, &arbitrator, &true)
-        .unwrap();
+    client.deposit(
+        &order_id,
+        &buyer,
+        &farmer,
+        &1_000_000,
+        &future_timeout(&env),
+        &pname,
+        &price,
+    );
+    client.open_dispute(&order_id, &buyer, &None);
+    client.resolve_dispute(&order_id, &arbitrator, &true);
 
-    let record = client.get_escrow(&order_id).unwrap();
+    let record = client.get_escrow(&order_id);
     assert_eq!(record.status, EscrowStatus::Refunded);
 }
 
@@ -697,18 +661,16 @@ fn test_resolve_dispute_by_non_arbitrator_returns_unauthorized() {
     let order_id: u64 = 113;
     let (pname, price) = dummy_product(&env);
 
-    client
-        .deposit(
-            &order_id,
-            &buyer,
-            &farmer,
-            &1_000_000,
-            &future_timeout(&env),
-            &pname,
-            &price,
-        )
-        .unwrap();
-    client.open_dispute(&order_id, &buyer, &None).unwrap();
+    client.deposit(
+        &order_id,
+        &buyer,
+        &farmer,
+        &1_000_000,
+        &future_timeout(&env),
+        &pname,
+        &price,
+    );
+    client.open_dispute(&order_id, &buyer, &None);
 
     let result = client.try_resolve_dispute(&order_id, &stranger, &true);
     assert_eq!(result, Err(Ok(EscrowError::Unauthorized)));
@@ -726,13 +688,11 @@ fn test_resolve_dispute_on_settled_escrow_returns_already_settled() {
     let timeout = future_timeout(&env);
     let (pname, price) = dummy_product(&env);
 
-    client
-        .deposit(
-            &order_id, &buyer, &farmer, &1_000_000, &timeout, &pname, &price,
-        )
-        .unwrap();
+    client.deposit(
+        &order_id, &buyer, &farmer, &1_000_000, &timeout, &pname, &price,
+    );
     advance_past_timeout(&env, timeout);
-    client.refund(&order_id, &None).unwrap();
+    client.refund(&order_id, &None);
 
     let result = client.try_resolve_dispute(&order_id, &buyer, &true);
     assert_eq!(result, Err(Ok(EscrowError::AlreadySettled)));
@@ -752,18 +712,16 @@ fn test_partial_refund_with_valid_amount_succeeds() {
     let timeout = future_timeout(&env);
     let (pname, price) = dummy_product(&env);
 
-    client
-        .deposit(
-            &order_id, &buyer, &farmer, &1_000_000, &timeout, &pname, &price,
-        )
-        .unwrap();
+    client.deposit(
+        &order_id, &buyer, &farmer, &1_000_000, &timeout, &pname, &price,
+    );
     advance_past_timeout(&env, timeout);
-    client.refund(&order_id, &Some(400_000)).unwrap();
+    client.refund(&order_id, &Some(400_000));
 
-    let record = client.get_escrow(&order_id).unwrap();
+    let record = client.get_escrow(&order_id);
     assert_eq!(record.status, EscrowStatus::Refunded);
     assert_eq!(record.amount, 1_000_000);
-    assert_eq!(client.refunded_amount(&order_id).unwrap(), Some(400_000));
+    assert_eq!(client.refunded_amount(&order_id), Some(400_000));
 }
 
 #[test]
@@ -778,19 +736,14 @@ fn test_refund_requires_buyer_authorization() {
     let timeout = future_timeout(&env);
     let (pname, price) = dummy_product(&env);
 
-    client
-        .deposit(
-            &order_id, &buyer, &farmer, &1_000_000, &timeout, &pname, &price,
-        )
-        .unwrap();
+    client.deposit(
+        &order_id, &buyer, &farmer, &1_000_000, &timeout, &pname, &price,
+    );
     advance_past_timeout(&env, timeout);
     env.mock_auths(&[]);
 
     assert!(client.try_refund(&order_id, &None).is_err());
-    assert_eq!(
-        client.get_escrow(&order_id).unwrap().status,
-        EscrowStatus::Active
-    );
+    assert_eq!(client.get_escrow(&order_id).status, EscrowStatus::Active);
 }
 
 #[test]
@@ -805,11 +758,9 @@ fn test_refund_zero_amount_returns_invalid_amount() {
     let timeout = future_timeout(&env);
     let (pname, price) = dummy_product(&env);
 
-    client
-        .deposit(
-            &order_id, &buyer, &farmer, &1_000_000, &timeout, &pname, &price,
-        )
-        .unwrap();
+    client.deposit(
+        &order_id, &buyer, &farmer, &1_000_000, &timeout, &pname, &price,
+    );
     advance_past_timeout(&env, timeout);
     let result = client.try_refund(&order_id, &Some(0));
     assert_eq!(result, Err(Ok(EscrowError::InvalidAmount)));
@@ -827,14 +778,12 @@ fn test_second_refund_beyond_remaining_balance_is_rejected() {
     let timeout = future_timeout(&env);
     let (pname, price) = dummy_product(&env);
 
-    client
-        .deposit(
-            &order_id, &buyer, &farmer, &1_000_000, &timeout, &pname, &price,
-        )
-        .unwrap();
+    client.deposit(
+        &order_id, &buyer, &farmer, &1_000_000, &timeout, &pname, &price,
+    );
     advance_past_timeout(&env, timeout);
-    client.refund(&order_id, &Some(600_000)).unwrap();
-    assert_eq!(client.refunded_amount(&order_id).unwrap(), Some(600_000));
+    client.refund(&order_id, &Some(600_000));
+    assert_eq!(client.refunded_amount(&order_id), Some(600_000));
 
     let result = client.try_refund(&order_id, &Some(500_000));
     assert_eq!(result, Err(Ok(EscrowError::AlreadySettled)));
@@ -852,11 +801,9 @@ fn test_partial_refund_exceeding_amount_returns_invalid_amount() {
     let timeout = future_timeout(&env);
     let (pname, price) = dummy_product(&env);
 
-    client
-        .deposit(
-            &order_id, &buyer, &farmer, &1_000_000, &timeout, &pname, &price,
-        )
-        .unwrap();
+    client.deposit(
+        &order_id, &buyer, &farmer, &1_000_000, &timeout, &pname, &price,
+    );
     advance_past_timeout(&env, timeout);
     let result = client.try_refund(&order_id, &Some(2_000_000));
     assert_eq!(result, Err(Ok(EscrowError::InvalidAmount)));
@@ -884,7 +831,7 @@ fn test_initialize_twice_returns_already_initialized() {
     let client = register_contract(&env);
     let admin = Address::generate(&env);
     let fee_dest = Address::generate(&env);
-    client.initialize(&admin, &0u32, &fee_dest).unwrap();
+    client.initialize(&admin, &0u32, &fee_dest);
     assert_eq!(
         client.try_initialize(&Address::generate(&env), &0u32, &Address::generate(&env)),
         Err(Ok(EscrowError::AlreadyInitialized))
@@ -900,7 +847,7 @@ fn test_initialize_at_max_fee_boundary_succeeds() {
     let fee_dest = Address::generate(&env);
 
     // Exactly MAX_FEE_BPS = 500 should be accepted
-    client.initialize(&admin, &MAX_FEE_BPS, &fee_dest).unwrap();
+    client.initialize(&admin, &MAX_FEE_BPS, &fee_dest);
 }
 
 #[test]
@@ -910,9 +857,9 @@ fn test_set_fee_rate_at_max_boundary_stores_max_fee_bps() {
     let client = register_contract(&env);
     let admin = Address::generate(&env);
     let fee_dest = Address::generate(&env);
-    client.initialize(&admin, &100u32, &fee_dest).unwrap();
+    client.initialize(&admin, &100u32, &fee_dest);
 
-    client.set_fee_rate(&MAX_FEE_BPS).unwrap();
+    client.set_fee_rate(&MAX_FEE_BPS);
     // Fee is read back indirectly via initialize boundary test; ensure call succeeds.
     assert!(client.try_set_fee_rate(&MAX_FEE_BPS).is_ok());
 }
@@ -924,7 +871,7 @@ fn test_set_fee_rate_by_non_admin_fails_auth() {
     let client = register_contract(&env);
     let admin = Address::generate(&env);
     let fee_dest = Address::generate(&env);
-    client.initialize(&admin, &100u32, &fee_dest).unwrap();
+    client.initialize(&admin, &100u32, &fee_dest);
 
     env.mock_auths(&[]);
     assert!(client.try_set_fee_rate(&100u32).is_err());
@@ -937,7 +884,7 @@ fn test_set_fee_rate_above_max_returns_invalid_fee_rate() {
     let client = register_contract(&env);
     let admin = Address::generate(&env);
     let fee_dest = Address::generate(&env);
-    client.initialize(&admin, &250u32, &fee_dest).unwrap();
+    client.initialize(&admin, &250u32, &fee_dest);
 
     let result = client.try_set_fee_rate(&600u32);
     assert_eq!(result, Err(Ok(EscrowError::InvalidFeeRate)));
@@ -950,9 +897,9 @@ fn test_set_fee_rate_valid_emits_fee_updated_event() {
     let client = register_contract(&env);
     let admin = Address::generate(&env);
     let fee_dest = Address::generate(&env);
-    client.initialize(&admin, &250u32, &fee_dest).unwrap();
+    client.initialize(&admin, &250u32, &fee_dest);
 
-    client.set_fee_rate(&100u32).unwrap();
+    client.set_fee_rate(&100u32);
 
     let events = env.events().all();
     let (_, topics, data) = events.iter().last().unwrap();
@@ -965,7 +912,8 @@ fn test_set_fee_rate_valid_emits_fee_updated_event() {
         ]
     );
     // old=250, new=100
-    assert_eq!(data, (250u32, 100u32).into_val(&env));
+    let actual: (u32, u32) = TryFromVal::try_from_val(&env, &data).unwrap();
+    assert_eq!(actual, (250, 100));
 }
 
 #[test]
@@ -976,7 +924,7 @@ fn test_release_fee_deducted_at_250_bps() {
     let admin = Address::generate(&env);
     let fee_dest = Address::generate(&env);
     // 250 bps = 2.5%
-    client.initialize(&admin, &250u32, &fee_dest).unwrap();
+    client.initialize(&admin, &250u32, &fee_dest);
 
     let buyer = Address::generate(&env);
     let farmer = Address::generate(&env);
@@ -984,25 +932,24 @@ fn test_release_fee_deducted_at_250_bps() {
     let amount: i128 = 10_000;
     let (pname, price) = dummy_product(&env);
 
-    client
-        .deposit(
-            &order_id,
-            &buyer,
-            &farmer,
-            &amount,
-            &future_timeout(&env),
-            &pname,
-            &price,
-        )
-        .unwrap();
-    client.release(&order_id, &pname, &price).unwrap();
+    client.deposit(
+        &order_id,
+        &buyer,
+        &farmer,
+        &amount,
+        &future_timeout(&env),
+        &pname,
+        &price,
+    );
+    client.release(&order_id, &pname, &price);
 
     // Check release event carries correct split: fee=250, farmer=9750
     let events = env.events().all();
     let (_, _, data) = events.iter().last().unwrap();
     let expected_fee: i128 = 250;
     let expected_farmer: i128 = 9_750;
-    assert_eq!(data, (expected_farmer, expected_fee).into_val(&env));
+    let actual: (i128, i128) = TryFromVal::try_from_val(&env, &data).unwrap();
+    assert_eq!(actual, (expected_farmer, expected_fee));
 }
 
 #[test]
@@ -1013,7 +960,7 @@ fn test_release_fee_deducted_at_500_bps() {
     let admin = Address::generate(&env);
     let fee_dest = Address::generate(&env);
     // 500 bps = 5%
-    client.initialize(&admin, &500u32, &fee_dest).unwrap();
+    client.initialize(&admin, &500u32, &fee_dest);
 
     let buyer = Address::generate(&env);
     let farmer = Address::generate(&env);
@@ -1021,24 +968,23 @@ fn test_release_fee_deducted_at_500_bps() {
     let amount: i128 = 10_000;
     let (pname, price) = dummy_product(&env);
 
-    client
-        .deposit(
-            &order_id,
-            &buyer,
-            &farmer,
-            &amount,
-            &future_timeout(&env),
-            &pname,
-            &price,
-        )
-        .unwrap();
-    client.release(&order_id, &pname, &price).unwrap();
+    client.deposit(
+        &order_id,
+        &buyer,
+        &farmer,
+        &amount,
+        &future_timeout(&env),
+        &pname,
+        &price,
+    );
+    client.release(&order_id, &pname, &price);
 
     let events = env.events().all();
     let (_, _, data) = events.iter().last().unwrap();
     let expected_fee: i128 = 500;
     let expected_farmer: i128 = 9_500;
-    assert_eq!(data, (expected_farmer, expected_fee).into_val(&env));
+    let actual: (i128, i128) = TryFromVal::try_from_val(&env, &data).unwrap();
+    assert_eq!(actual, (expected_farmer, expected_fee));
 }
 
 #[test]
@@ -1048,7 +994,7 @@ fn test_release_zero_fee_farmer_gets_full_amount() {
     let client = register_contract(&env);
     let admin = Address::generate(&env);
     let fee_dest = Address::generate(&env);
-    client.initialize(&admin, &0u32, &fee_dest).unwrap();
+    client.initialize(&admin, &0u32, &fee_dest);
 
     let buyer = Address::generate(&env);
     let farmer = Address::generate(&env);
@@ -1056,22 +1002,21 @@ fn test_release_zero_fee_farmer_gets_full_amount() {
     let amount: i128 = 10_000;
     let (pname, price) = dummy_product(&env);
 
-    client
-        .deposit(
-            &order_id,
-            &buyer,
-            &farmer,
-            &amount,
-            &future_timeout(&env),
-            &pname,
-            &price,
-        )
-        .unwrap();
-    client.release(&order_id, &pname, &price).unwrap();
+    client.deposit(
+        &order_id,
+        &buyer,
+        &farmer,
+        &amount,
+        &future_timeout(&env),
+        &pname,
+        &price,
+    );
+    client.release(&order_id, &pname, &price);
 
     let events = env.events().all();
     let (_, _, data) = events.iter().last().unwrap();
-    assert_eq!(data, (10_000i128, 0i128).into_val(&env));
+    let actual: (i128, i128) = TryFromVal::try_from_val(&env, &data).unwrap();
+    assert_eq!(actual, (10_000, 0));
 }
 
 // ── #853 - Upgrade ────────────────────────────────────────────────────────────
@@ -1084,7 +1029,7 @@ fn test_upgrade_on_uninitialised_contract_panics() {
     let client = register_contract(&env);
     // Contract is not initialized — get_admin() must panic.
     let fake_hash = soroban_sdk::BytesN::from_array(&env, &[0u8; 32]);
-    client.upgrade(&fake_hash).unwrap();
+    client.upgrade(&fake_hash);
 }
 
 #[test]
@@ -1094,7 +1039,7 @@ fn test_upgrade_by_non_admin_is_rejected() {
     let client = register_contract(&env);
     let admin = Address::generate(&env);
     let fee_dest = Address::generate(&env);
-    client.initialize(&admin, &0u32, &fee_dest).unwrap();
+    client.initialize(&admin, &0u32, &fee_dest);
 
     env.mock_auths(&[]);
     let dummy_hash = soroban_sdk::BytesN::from_array(&env, &[2u8; 32]);
@@ -1113,30 +1058,28 @@ fn test_upgrade_preserves_existing_escrow_state() {
     let client = register_contract(&env);
     let admin = Address::generate(&env);
     let fee_dest = Address::generate(&env);
-    client.initialize(&admin, &0u32, &fee_dest).unwrap();
+    client.initialize(&admin, &0u32, &fee_dest);
 
     let buyer = Address::generate(&env);
     let farmer = Address::generate(&env);
     let order_id: u64 = 500;
     let (pname, price) = dummy_product(&env);
-    client
-        .deposit(
-            &order_id,
-            &buyer,
-            &farmer,
-            &1_000_000,
-            &future_timeout(&env),
-            &pname,
-            &price,
-        )
-        .unwrap();
+    client.deposit(
+        &order_id,
+        &buyer,
+        &farmer,
+        &1_000_000,
+        &future_timeout(&env),
+        &pname,
+        &price,
+    );
 
     // Simulate upgrade with a dummy hash (no-op in testutils).
     let dummy_hash = soroban_sdk::BytesN::from_array(&env, &[1u8; 32]);
-    client.upgrade(&dummy_hash).unwrap();
+    client.upgrade(&dummy_hash);
 
     // All escrow state must still be intact.
-    let record = client.get_escrow(&order_id).unwrap();
+    let record = client.get_escrow(&order_id);
     assert_eq!(record.buyer, buyer);
     assert_eq!(record.amount, 1_000_000);
     assert_eq!(record.status, EscrowStatus::Active);
@@ -1151,8 +1094,8 @@ fn test_pause_blocks_deposit() {
     let client = register_contract(&env);
     let admin = Address::generate(&env);
     let fee_dest = Address::generate(&env);
-    client.initialize(&admin, &0u32, &fee_dest).unwrap();
-    client.pause().unwrap();
+    client.initialize(&admin, &0u32, &fee_dest);
+    client.pause();
 
     let buyer = Address::generate(&env);
     let farmer = Address::generate(&env);
@@ -1176,25 +1119,23 @@ fn test_pause_blocks_release() {
     let client = register_contract(&env);
     let admin = Address::generate(&env);
     let fee_dest = Address::generate(&env);
-    client.initialize(&admin, &0u32, &fee_dest).unwrap();
+    client.initialize(&admin, &0u32, &fee_dest);
 
     let buyer = Address::generate(&env);
     let farmer = Address::generate(&env);
     let order_id: u64 = 600;
     let (pname, price) = dummy_product(&env);
-    client
-        .deposit(
-            &order_id,
-            &buyer,
-            &farmer,
-            &1_000_000,
-            &future_timeout(&env),
-            &pname,
-            &price,
-        )
-        .unwrap();
+    client.deposit(
+        &order_id,
+        &buyer,
+        &farmer,
+        &1_000_000,
+        &future_timeout(&env),
+        &pname,
+        &price,
+    );
 
-    client.pause().unwrap();
+    client.pause();
     let result = client.try_release(&order_id, &pname, &price);
     assert_eq!(result, Err(Ok(EscrowError::ContractPaused)));
 }
@@ -1206,21 +1147,19 @@ fn test_pause_blocks_refund() {
     let client = register_contract(&env);
     let admin = Address::generate(&env);
     let fee_dest = Address::generate(&env);
-    client.initialize(&admin, &0u32, &fee_dest).unwrap();
+    client.initialize(&admin, &0u32, &fee_dest);
 
     let buyer = Address::generate(&env);
     let farmer = Address::generate(&env);
     let order_id: u64 = 601;
     let timeout = future_timeout(&env);
     let (pname, price) = dummy_product(&env);
-    client
-        .deposit(
-            &order_id, &buyer, &farmer, &1_000_000, &timeout, &pname, &price,
-        )
-        .unwrap();
+    client.deposit(
+        &order_id, &buyer, &farmer, &1_000_000, &timeout, &pname, &price,
+    );
     advance_past_timeout(&env, timeout);
 
-    client.pause().unwrap();
+    client.pause();
     let result = client.try_refund(&order_id, &None);
     assert_eq!(result, Err(Ok(EscrowError::ContractPaused)));
 }
@@ -1232,10 +1171,10 @@ fn test_is_paused_reflects_state() {
     let client = register_contract(&env);
     let admin = Address::generate(&env);
     let fee_dest = Address::generate(&env);
-    client.initialize(&admin, &0u32, &fee_dest).unwrap();
+    client.initialize(&admin, &0u32, &fee_dest);
 
     assert!(!client.is_paused());
-    client.pause().unwrap();
+    client.pause();
     assert!(client.is_paused());
 }
 
@@ -1248,20 +1187,20 @@ fn test_unpause_requires_two_platform_votes() {
     // Set up two Platform holders
     let admin = Address::generate(&env);
     let fee_dest = Address::generate(&env);
-    client.initialize(&admin, &0u32, &fee_dest).unwrap();
+    client.initialize(&admin, &0u32, &fee_dest);
 
     let signer2 = Address::generate(&env);
     client.grant_role(&admin, &signer2, &Role::Platform);
 
-    client.pause().unwrap();
+    client.pause();
     assert!(client.is_paused());
 
     // First vote — not enough yet
-    client.unpause(&admin).unwrap();
+    client.unpause(&admin);
     assert!(client.is_paused(), "should still be paused after 1 vote");
 
     // Second vote — threshold reached
-    client.unpause(&signer2).unwrap();
+    client.unpause(&signer2);
     assert!(!client.is_paused(), "should be unpaused after 2 votes");
 }
 
@@ -1272,8 +1211,8 @@ fn test_unpause_by_non_platform_returns_unauthorized() {
     let client = register_contract(&env);
     let admin = Address::generate(&env);
     let fee_dest = Address::generate(&env);
-    client.initialize(&admin, &0u32, &fee_dest).unwrap();
-    client.pause().unwrap();
+    client.initialize(&admin, &0u32, &fee_dest);
+    client.pause();
 
     let stranger = Address::generate(&env);
     let result = client.try_unpause(&stranger);
@@ -1288,27 +1227,25 @@ fn test_get_escrow_readable_while_paused() {
     let client = register_contract(&env);
     let admin = Address::generate(&env);
     let fee_dest = Address::generate(&env);
-    client.initialize(&admin, &0u32, &fee_dest).unwrap();
+    client.initialize(&admin, &0u32, &fee_dest);
 
     let buyer = Address::generate(&env);
     let farmer = Address::generate(&env);
     let order_id: u64 = 700;
     let (pname, price) = dummy_product(&env);
-    client
-        .deposit(
-            &order_id,
-            &buyer,
-            &farmer,
-            &1_000_000,
-            &future_timeout(&env),
-            &pname,
-            &price,
-        )
-        .unwrap();
+    client.deposit(
+        &order_id,
+        &buyer,
+        &farmer,
+        &1_000_000,
+        &future_timeout(&env),
+        &pname,
+        &price,
+    );
 
-    client.pause().unwrap();
+    client.pause();
 
     // get_escrow must still work
-    let record = client.get_escrow(&order_id).unwrap();
+    let record = client.get_escrow(&order_id);
     assert_eq!(record.amount, 1_000_000);
 }

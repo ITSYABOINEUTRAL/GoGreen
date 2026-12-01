@@ -14,6 +14,8 @@ jobs:
       NODE_ENV: development
       JWT_SECRET: ci-e2e-secret-0123456789abcdef
       STELLAR_NETWORK: testnet
+      SOROBAN_ESCROW_CONTRACT_ID: CTEST123
+      SOROBAN_XLM_TOKEN_CONTRACT_ID: CTEST456
       SMTP_HOST: ""
       PORT: 4000
 

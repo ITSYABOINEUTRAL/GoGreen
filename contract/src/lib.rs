@@ -125,7 +125,7 @@ pub fn compute_product_hash(env: &Env, product_name: &Bytes, price_stroops: i128
     let price_bytes = price_stroops.to_le_bytes();
     let price_bytes_soroban = Bytes::from_array(env, &price_bytes);
     buf.append(&price_bytes_soroban);
-    env.crypto().sha256(&buf)
+    env.crypto().sha256(&buf).into()
 }
 
 /// Abort with ContractPaused if the circuit breaker is active. (#854)
