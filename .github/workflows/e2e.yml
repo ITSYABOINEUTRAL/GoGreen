@@ -112,6 +112,39 @@ jobs:
             }
             console.log(`${name}: HTTP ${response.status}`);
           }
+
+          for (const [name, url] of [
+            ['backend registration', 'http://127.0.0.1:4000/api/v1/auth/register'],
+            ['proxied registration', 'http://localhost:3000/api/v1/auth/register'],
+          ]) {
+            const response = await fetch(url, {
+              method: 'POST',
+              headers: {
+                'content-type': 'application/json',
+                origin: 'http://localhost:3000',
+              },
+              body: JSON.stringify({
+                name: `E2E proxy probe ${name}`,
+                email: `e2e-proxy-${crypto.randomUUID()}@test.invalid`,
+                password: 'TestPass1!',
+                role: 'buyer',
+              }),
+            });
+            const body = await response.text();
+            if (!response.ok) {
+              throw new Error(`${name} returned HTTP ${response.status}: ${body}`);
+            }
+            let payload;
+            try {
+              payload = JSON.parse(body);
+            } catch {
+              throw new Error(`${name} returned non-JSON content: ${body}`);
+            }
+            if (typeof payload.token !== 'string' || !payload.user?.id) {
+              throw new Error(`${name} did not return an authenticated user`);
+            }
+            console.log(`${name}: HTTP ${response.status}`);
+          }
           NODE
 
       - name: Seed admin user
