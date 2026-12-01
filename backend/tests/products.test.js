@@ -112,6 +112,7 @@ describe('POST /api/products', () => {
       .send({ name: 'Tomatoes', price: 2.5, quantity: 100, unit: 'kg' });
     expect(res.status).toBe(200);
     expect(res.body.id).toBe(5);
+    expect(mockQuery.mock.calls[0][1][12]).toBe(0);
   });
 
   it('farmer can create product with grade', async () => {
@@ -168,7 +169,7 @@ describe('POST /api/products', () => {
     expect(params).toContain(JSON.stringify({ calories: 52, protein: 0.3 }));
     expect(params).toContain(JSON.stringify(['nuts']));
     expect(params).toContain(JSON.stringify(['US', 'CA']));
-    expect(params).toContain(true);
+    expect(params).toContain(1);
     expect(params).toContain('2099-02-15');
     expect(params).toContain(1.5);
   });

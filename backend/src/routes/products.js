@@ -266,6 +266,7 @@ router.post('/', auth, requireEmailVerified, validate.product, async (req, res) 
 
   const preorder = normalizePreorderInput(req.body);
   if (preorder.error) return err(res, 400, preorder.error, 'validation_error');
+  const preorderValue = db.isPostgres ? preorder.isPreorder : Number(preorder.isPreorder);
 
   const { weight_kg, available_from, available_until } = req.body;
 
@@ -297,7 +298,7 @@ router.post('/', auth, requireEmailVerified, validate.product, async (req, res) 
   const values = [
     req.user.id, name, description || '', category || 'other', price, quantity, unit || 'unit',
     weight_kg ?? 1.0, image_url || null, nutrition ? JSON.stringify(nutrition) : null,
-    available_from || null, available_until || null, preorder.isPreorder,
+    available_from || null, available_until || null, preorderValue,
     preorder.isPreorder ? preorder.preorderDeliveryDate : null, allergenResult.allergens,
     allowedRegions, pricing_type || 'unit', min_weight ?? null, max_weight ?? null,
     min_order_quantity ?? 1, pricing_model || 'fixed', min_price ?? null,
