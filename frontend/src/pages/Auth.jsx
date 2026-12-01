@@ -136,7 +136,10 @@ export function RegisterPage() {
     const errs = validateRegister(form);
     if (Object.keys(errs).length > 0) { setErrors(errs); return; }
     try {
-      const { token, user } = await api.register({ ...form, ref: refCode });
+      const { token, user } = await api.register({
+        ...form,
+        ...(refCode ? { ref: refCode } : {}),
+      });
       login(token, user);
       navigate(user.role === 'farmer' ? '/dashboard' : '/marketplace');
     } catch (err) {
