@@ -70,7 +70,7 @@ test.describe('Auction bidding flow', () => {
     await auctionForm.locator('button:has-text("Create Auction")').click();
     await expect(auctionForm.locator('text=Auction created!')).toBeVisible({ timeout: 10_000 });
 
-    // Buyer registers, funds their wallet, and places a bid from the Marketplace
+    // Buyer registers and places a bid from the Marketplace
     const buyerCtx = await browser.newContext();
     const buyerPage = await buyerCtx.newPage();
 
@@ -82,10 +82,6 @@ test.describe('Auction bidding flow', () => {
     await buyerPage.click('button[type="submit"]');
     await expect(buyerPage).toHaveURL(/\/marketplace/);
     await verifyEmail(buyerPage.request, BUYER_EMAIL);
-
-    await buyerPage.goto('/wallet');
-    await buyerPage.click('button:has-text("Fund")');
-    await buyerPage.waitForTimeout(5_000);
 
     await buyerPage.goto('/marketplace');
     const auctionCard = buyerPage
