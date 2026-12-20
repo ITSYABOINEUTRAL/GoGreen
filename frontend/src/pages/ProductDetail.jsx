@@ -14,8 +14,10 @@ import StarRating from '../components/StarRating';
 import FlashSaleCountdown from '../components/FlashSaleCountdown';
 import ShareButtons from '../components/ShareButtons';
 import PriceHistoryChart from '../components/PriceHistoryChart';
+import ProductVariantsEditor from '../components/ProductVariantsEditor';
 import { Helmet } from 'react-helmet-async';
 import { useTranslation } from 'react-i18next';
+import { getNormalizedUnitPrice } from '../utils/produceUnits';
 
 const MapView = lazy(() => import('../components/MapView'));
 
@@ -126,6 +128,8 @@ export default function ProductDetail() {
   const { isFavorited, toggleFavorite } = useFavorites();
   const navigate = useNavigate();
   const [product, setProduct] = useState(null);
+  const [variants, setVariants] = useState([]);
+  const [selectedVariantId, setSelectedVariantId] = useState('');
   const [productNotFound, setProductNotFound] = useState(false);
   const [productLoading, setProductLoading] = useState(true);
   const [reviews, setReviews] = useState([]);
@@ -300,6 +304,8 @@ export default function ProductDetail() {
    useEffect(() => {
     setProductLoading(true);
     setProductNotFound(false);
+    setVariants([]);
+    setSelectedVariantId('');
     api.getProduct(id).then(res => {
       const p = res && Object.prototype.hasOwnProperty.call(res, 'data') ? res.data : res;
       if (!p) {
@@ -319,6 +325,7 @@ export default function ProductDetail() {
       setActiveImg(0);
     }).catch(() => {});
     api.getProductTiers(id).then(res => setTiers(res.data ?? [])).catch(() => setTiers([]));
+    api.getProductVariants(id).then(res => setVariants(res.data ?? [])).catch(() => setVariants([]));
     api.getPriceHistory(id).then(res => setPriceHistory(res.data ?? [])).catch(() => setPriceHistory([]));
     api.getCalendar(id).then(res => {
       const weeks = res.data ?? [];
@@ -539,9 +546,10 @@ export default function ProductDetail() {
 
   // Clamp activeImg to valid range
   const safeActiveImg = images.length > 0 ? Math.min(activeImg, images.length - 1) : 0;
+  const selectedVariant = variants.find((variant) => String(variant.id) === String(selectedVariantId));
 
   // Use live SSE stock if available, fall back to product.quantity
-  const currentStock = liveStock !== null ? liveStock : product.quantity;
+  const currentStock = selectedVariant ? Number(selectedVariant.quantity) : liveStock !== null ? liveStock : product.quantity;
 
   const shareUrl = shareMeta?.url || `${window.location.origin}/product/${id}`;
   const shareTitle = shareMeta?.title || `${product.name} on GoGreen`;
@@ -560,8 +568,8 @@ export default function ProductDetail() {
     return product.price;
   };
 
-    const isFlashSaleActive = Boolean(product.flash_sale_price && product.flash_sale_ends_at && new Date(product.flash_sale_ends_at).getTime() > Date.now());
-    const baseUnitPrice = getTierPrice(qty);
+    const isFlashSaleActive = Boolean(!selectedVariant && product.flash_sale_price && product.flash_sale_ends_at && new Date(product.flash_sale_ends_at).getTime() > Date.now());
+    const baseUnitPrice = selectedVariant ? Number(selectedVariant.price) : getTierPrice(qty);
     const unitPrice = isFlashSaleActive ? Number(product.flash_sale_price) : baseUnitPrice;
     
     const effectiveUnitPrice = (product.pricing_model === 'pwyw' || product.pricing_model === 'donation')
@@ -637,6 +645,7 @@ export default function ProductDetail() {
 
   async function handleBuy() {
     if (!user) return navigate('/login');
+    if (variants.length > 0 && !selectedVariant) return setError('Choose a pack size or variant before ordering.');
     if (user.role === 'farmer') return setError(t('productDetail.farmersCannotOrder'));
     if (addresses.length > 0 && !selectedAddressId) return setError(t('productDetail.selectAddress'));
     if (product.pricing_type === 'weight') {
@@ -657,6 +666,7 @@ export default function ProductDetail() {
     if (sourceAsset && !pathEstimate) return setError('Waiting for path estimate...');
     const orderBody = {
       product_id: product.id,
+      variant_id: selectedVariant ? Number(selectedVariant.id) : undefined,
       quantity: qty,
       address_id: selectedAddressId || undefined,
       use_soroban_escrow: useEscrow,
@@ -684,6 +694,7 @@ export default function ProductDetail() {
 
   async function handleWalletPay() {
     if (!user) return navigate('/login');
+    if (variants.length > 0 && !selectedVariant) return setError('Choose a pack size or variant before ordering.');
     if (walletPollingIntervalRef.current) {
       clearInterval(walletPollingIntervalRef.current);
       walletPollingIntervalRef.current = null;
@@ -695,6 +706,7 @@ export default function ProductDetail() {
 
     const orderBody = {
       product_id: product.id,
+      variant_id: selectedVariant ? Number(selectedVariant.id) : undefined,
       quantity: qty,
       address_id: selectedAddressId || undefined,
       coupon_code: couponResult ? couponCode.trim() : undefined,
@@ -1085,6 +1097,17 @@ export default function ProductDetail() {
             Pre-Order{product.preorder_delivery_date ? ` · Expected delivery ${product.preorder_delivery_date}` : ''}
           </div>
         ) : null}
+        {variants.length > 0 && (
+          <label style={{ display: 'block', marginBottom: 14 }}>
+            Pack size or variant
+            <select aria-label="Pack size or variant" value={selectedVariantId} onChange={(event) => { setSelectedVariantId(event.target.value); setQty(product.min_order_quantity || 1); }} style={{ display: 'block', marginTop: 6, padding: 8 }}>
+              <option value="">Choose an option</option>
+              {variants.map((variant) => <option key={variant.id} value={variant.id} disabled={Number(variant.quantity) < 1}>
+                {variant.name} · {Number(variant.price).toFixed(2)} XLM · {variant.quantity} available
+              </option>)}
+            </select>
+          </label>
+        )}
         {isFlashSaleActive ? (
           <>
             {/* Prominent flash sale banner — amber background meets WCAG AA at 4.5:1 contrast */}
@@ -1142,6 +1165,12 @@ export default function ProductDetail() {
             )}
           </div>
         )}
+        {(() => {
+          const comparison = getNormalizedUnitPrice(unitPrice, 1, product.unit);
+          return comparison ? <div aria-label="Normalized comparison price" style={{ color: '#52645a', fontSize: 13, margin: '-10px 0 16px' }}>
+            Comparable price: {comparison.price.toFixed(2)} XLM per {comparison.unit}
+          </div> : null;
+        })()}
         {product.pricing_model !== 'fixed' && (
           <div style={{ marginBottom: 20 }}>
             <label style={s.label}>{product.pricing_model === 'pwyw' ? 'Pay What You Want' : 'Donation'}</label>
@@ -1188,6 +1217,7 @@ export default function ProductDetail() {
         })()}
 
         <PriceHistoryChart data={priceHistory} />
+        {user?.role === 'farmer' && String(user.id) === String(product.farmer_id) && <ProductVariantsEditor productId={product.id} />}
         {usd(unitPrice) && (
           <div style={{ fontSize: 13, color: '#666', marginBottom: 4 }}>
             {usd(unitPrice)} {t('productDetail.perUnit', { unit: product.unit })} <span style={{ fontSize: 11, color: '#666' }}>{t('productDetail.approxRate')}</span>
@@ -1559,7 +1589,7 @@ export default function ProductDetail() {
             )}
             <button style={{ ...s.btn, position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10 }}
               onClick={handleBuy}
-              disabled={loading || qty < 1 || (calendar.length > 0 && selectedWeek && !calendar.find(w => w.week_start === selectedWeek)?.available)}
+              disabled={loading || qty < 1 || (variants.length > 0 && !selectedVariant) || (calendar.length > 0 && selectedWeek && !calendar.find(w => w.week_start === selectedWeek)?.available)}
               aria-disabled={loading || qty < 1}
               aria-busy={loading}
               data-testid="buy-now-btn">
@@ -1567,7 +1597,7 @@ export default function ProductDetail() {
               {loading ? t('productDetail.processing') : `${useEscrow ? t('productDetail.payToEscrow') : t('productDetail.buyNow')} · ${sourceAsset && pathEstimate ? `~${pathEstimate.sourceAmount.toFixed(4)} ${pathEstimate.sourceCode}` : `${total} XLM`}`}
             </button>
             {user?.role === 'buyer' && (
-              <button style={{ ...s.btn, background: '#1e40af', marginBottom: 12 }} onClick={handleWalletPay} disabled={walletLoading || currentStock === 0}>
+              <button style={{ ...s.btn, background: '#1e40af', marginBottom: 12 }} onClick={handleWalletPay} disabled={walletLoading || currentStock === 0 || (variants.length > 0 && !selectedVariant)}>
                 {walletLoading ? '...' : `💳 Pay with Stellar Wallet · ${total} XLM`}
               </button>
             )}

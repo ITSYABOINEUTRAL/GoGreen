@@ -20,6 +20,7 @@ import Pagination from "../components/Pagination";
 import { useTranslation } from "react-i18next";
 import { buildSrcSet } from "../utils/imageUtils";
 import { parseMarketplaceUrl, serializeMarketplaceUrl } from "../utils/marketplaceUrlState";
+import { getNormalizedUnitPrice } from "../utils/produceUnits";
 
 const MapView = lazy(() => import("../components/MapView"));
 
@@ -1323,6 +1324,13 @@ export default function Marketplace() {
                   </span>
                 </div>
               )}
+              {(() => {
+                const saleActive = p.flash_sale_price && p.flash_sale_ends_at && new Date(p.flash_sale_ends_at).getTime() > Date.now() && (!p.flash_sale_starts_at || new Date(p.flash_sale_starts_at).getTime() <= Date.now());
+                const comparable = getNormalizedUnitPrice(saleActive ? p.flash_sale_price : p.price, 1, p.unit);
+                return comparable ? <div style={{ fontSize: 12, color: '#52645a', marginTop: 3 }}>
+                  Comparable: {comparable.price.toFixed(2)} XLM / {comparable.unit}
+                </div> : <div style={{ fontSize: 12, color: '#777', marginTop: 3 }}>Unit price comparison unavailable for this unit.</div>;
+              })()}
               {p.flash_sale_price &&
               p.flash_sale_ends_at &&
               new Date(p.flash_sale_ends_at).getTime() > Date.now() ? (

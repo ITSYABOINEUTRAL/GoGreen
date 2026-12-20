@@ -380,6 +380,7 @@ registerRoute('/', '/products/market', require('./market'));
 registerRoute('/', '/auth', require('./emailVerification'));
 registerRoute('/', '/auth', require('./authPasswordReset'));
 registerRoute('/', '/products', require('./products'));
+registerRoute('/', '/products', require('./productVariants'));
 registerRoute('/', '/products', require('./flashSales'));
 registerRoute('/', '/products', require('./productShare'));
 registerRoute('/', '/orders', require('./orderBudgetGuard'));
