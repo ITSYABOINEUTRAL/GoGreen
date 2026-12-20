@@ -19,6 +19,7 @@ import RecentlyCompared from "../components/RecentlyCompared";
 import Pagination from "../components/Pagination";
 import { useTranslation } from "react-i18next";
 import { buildSrcSet } from "../utils/imageUtils";
+import { parseMarketplaceUrl, serializeMarketplaceUrl } from "../utils/marketplaceUrlState";
 
 const MapView = lazy(() => import("../components/MapView"));
 
@@ -372,7 +373,7 @@ export default function Marketplace() {
   const { t, i18n } = useTranslation();
   const [products, setProducts] = useState([]);
   const [auctions, setAuctions] = useState([]);
-  const [filters, setFilters] = useState(EMPTY_FILTERS);
+  const [filters, setFilters] = useState(() => ({ ...EMPTY_FILTERS, ...parseMarketplaceUrl(window.location.search) }));
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(true);
@@ -429,6 +430,26 @@ export default function Marketplace() {
   // Set while restoring a snapshot so the filter effect doesn't clobber it.
   const restoringKeyRef = useRef(null);
   const filterEffectMountedRef = useRef(false);
+  const urlMountedRef = useRef(false);
+  const applyingHistoryRef = useRef(false);
+
+  useEffect(() => {
+    const restore = () => {
+      applyingHistoryRef.current = true;
+      setFilters((current) => ({ ...EMPTY_FILTERS, ...current, ...parseMarketplaceUrl(window.location.search) }));
+      queueMicrotask(() => { applyingHistoryRef.current = false; });
+    };
+    window.addEventListener("popstate", restore);
+    urlMountedRef.current = true;
+    return () => window.removeEventListener("popstate", restore);
+  }, []);
+
+  useEffect(() => {
+    if (!urlMountedRef.current || applyingHistoryRef.current) return;
+    const next = serializeMarketplaceUrl(window.location.search, filters);
+    const current = window.location.search.replace(/^\?/, "");
+    if (next !== current) window.history.replaceState({}, "", `${window.location.pathname}${next ? `?${next}` : ""}${window.location.hash}`);
+  }, [filters]);
 
   // Keep filtersRef in sync
   useEffect(() => { filtersRef.current = filters; }, [filters]);
@@ -726,7 +747,13 @@ export default function Marketplace() {
   }
 
   function set(key, val) {
-    setFilters((f) => ({ ...f, [key]: val }));
+    setFilters((f) => {
+      const next = { ...f, [key]: val };
+      const query = serializeMarketplaceUrl(window.location.search, next);
+      const current = window.location.search.replace(/^\?/, "");
+      if (query !== current) window.history.pushState({}, "", `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`);
+      return next;
+    });
   }
 
   function reset() {
