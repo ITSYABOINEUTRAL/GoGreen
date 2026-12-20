@@ -133,7 +133,7 @@ function StatusTimeline({ status }) {
 }
 
 export default function Orders() {
-  const { explorerUrl } = useNetwork();
+  const { explorerUrl, explorerNetworkLabel } = useNetwork();
   const [allOrders, setAllOrders] = useState([]);
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTab = FILTER_TABS.includes(searchParams.get('status'))
