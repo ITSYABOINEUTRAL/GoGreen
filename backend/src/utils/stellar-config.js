@@ -91,6 +91,35 @@ function validateStellarConfig() {
   return { network, networkPassphrase };
 }
 
+// #382 — per-network allowlist of accepted payment assets (code + issuer).
+// Only assets listed here may be used to settle a marketplace order.
+const USDC_ISSUERS = {
+  testnet: process.env.USDC_TESTNET_ISSUER || 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5',
+  mainnet: process.env.USDC_MAINNET_ISSUER || 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN',
+};
+
+const ACCEPTED_ASSETS = {
+  testnet: [{ code: 'USDC', issuer: USDC_ISSUERS.testnet }],
+  mainnet: [{ code: 'USDC', issuer: USDC_ISSUERS.mainnet }],
+};
+
+function getAcceptedAssets(network = STELLAR_NETWORK) {
+  return ACCEPTED_ASSETS[network] || [];
+}
+
+/**
+ * Returns the allowlisted asset for the active network, or null when the
+ * requested code/issuer pair is not approved for settlement.
+ */
+function resolveAcceptedAsset(assetCode, assetIssuer, network = STELLAR_NETWORK) {
+  if (!assetCode) return null;
+  const code = String(assetCode).toUpperCase();
+  const issuer = assetIssuer ? String(assetIssuer) : null;
+  return (
+    getAcceptedAssets(network).find((a) => a.code === code && a.issuer === issuer) || null
+  );
+}
+
 module.exports = {
   StellarSdk,
   STELLAR_NETWORK,
@@ -103,4 +132,8 @@ module.exports = {
   server,
   sorobanServer,
   validateStellarConfig,
+  USDC_ISSUERS,
+  ACCEPTED_ASSETS,
+  getAcceptedAssets,
+  resolveAcceptedAsset,
 };
