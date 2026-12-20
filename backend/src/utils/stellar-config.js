@@ -19,6 +19,22 @@ if (STELLAR_NETWORK === 'mainnet' && process.env.STELLAR_MAINNET_CONFIRMED !== '
   );
 }
 
+// Testnet faucet (Friendbot). The destination is fixed to the canonical testnet
+// Friendbot endpoint and can never be overridden by user-supplied input.
+const TESTNET_FRIENDBOT_URL = 'https://friendbot.stellar.org';
+
+// The faucet is only available when the server is explicitly configured for
+// Stellar testnet AND the faucet has not been disabled.
+const testnetFaucetEnabled =
+  isTestnet && String(process.env.STELLAR_TESTNET_FAUCET_ENABLED || 'true').toLowerCase() !== 'false';
+
+if (!isTestnet && String(process.env.STELLAR_TESTNET_FAUCET_ENABLED || '').toLowerCase() === 'true') {
+  throw new Error(
+    '[stellar-config] STELLAR_TESTNET_FAUCET_ENABLED=true is not allowed on mainnet. ' +
+      'Disable the testnet faucet in production.'
+  );
+}
+
 const horizonUrl =
   process.env.STELLAR_HORIZON_URL ||
   (isTestnet ? 'https://horizon-testnet.stellar.org' : 'https://horizon.stellar.org');
@@ -78,6 +94,8 @@ function validateStellarConfig() {
 module.exports = {
   StellarSdk,
   STELLAR_NETWORK,
+  TESTNET_FRIENDBOT_URL,
+  testnetFaucetEnabled,
   isTestnet,
   horizonUrl,
   sorobanRpcUrl,
