@@ -348,7 +348,11 @@ const UUID_V4_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9
 router.post('/', auth, requireEmailVerified, orderRateLimit, validate.order, async (req, res) => {
   if (req.user.role !== 'buyer') return err(res, 403, 'Only buyers can place orders', 'forbidden');
 
-  const { product_id, quantity, address_id, coupon_code, use_soroban_escrow, custom_price, weight, source_asset, bundle_id, source_asset_code, source_asset_issuer, max_source_amount } = req.body;
+  const { product_id, quantity, address_id, coupon_code, use_soroban_escrow, custom_price, weight, source_asset, bundle_id, source_asset_code, source_asset_issuer, max_source_amount, fulfillment_method, substitution_policy, substitution_product_id, delivery_window_id } = req.body;
+  const fulfillmentMethod = req.body.fulfillment_method || 'delivery';
+  if (!['pickup', 'delivery'].includes(fulfillmentMethod)) return err(res, 400, 'fulfillment_method must be pickup or delivery', 'validation_error');
+  const substitutionPolicy = req.body.substitution_policy || 'none';
+  if (!['none', 'contact', 'approved'].includes(substitutionPolicy)) return err(res, 400, 'Invalid substitution policy', 'validation_error');
 
   // Resolve path-payment asset from flat fields (preferred) or legacy nested object
   const _sourceAssetCode = source_asset_code || (source_asset && source_asset.code);
@@ -394,6 +398,21 @@ router.post('/', auth, requireEmailVerified, orderRateLimit, validate.order, asy
   );
   const product = prodRows[0];
   if (!product) return err(res, 404, 'Product not found', 'not_found');
+  const { rows: settingsRows } = await db.query('SELECT * FROM farmer_fulfillment_settings WHERE farmer_id = $1', [product.farmer_id]);
+  const settings = settingsRows[0] || { pickup_enabled: false, delivery_enabled: true, delivery_fee: 0 };
+  const pickupEnabled = settings.pickup_enabled === true || settings.pickup_enabled === 1;
+  const deliveryEnabled = settings.delivery_enabled !== false && settings.delivery_enabled !== 0;
+  if (fulfillmentMethod === 'pickup' && !pickupEnabled) return err(res, 409, 'This farmer does not offer pickup', 'fulfillment_unavailable');
+  if (fulfillmentMethod === 'delivery' && !deliveryEnabled) return err(res, 409, 'This farmer does not offer delivery', 'fulfillment_unavailable');
+  const deliveryFee = fulfillmentMethod === 'delivery' ? Number(settings.delivery_fee || 0) : 0;
+  if (substitutionPolicy === 'approved') {
+    if (!substitution_product_id) return err(res, 400, 'Choose the approved replacement product', 'replacement_required');
+    const { rows: replacements } = await db.query('SELECT id FROM products WHERE id = $1 AND farmer_id = $2 AND active = true', [substitution_product_id, product.farmer_id]);
+    if (!replacements.length) return err(res, 400, 'Replacement must be an active product from this farmer', 'invalid_replacement');
+  } else if (substitution_product_id) {
+    return err(res, 400, 'A replacement product is only valid with the approved policy', 'invalid_replacement');
+  }
+  if (delivery_window_id && fulfillmentMethod !== 'delivery') return err(res, 400, 'Delivery windows are only available for delivery orders', 'invalid_delivery_window');
   if (String(product.farmer_id) === String(req.user.id))
     return err(res, 403, 'You cannot order your own product', 'self_purchase_not_allowed');
   if (product.active === false || product.active === 0)
@@ -535,7 +554,7 @@ router.post('/', auth, requireEmailVerified, orderRateLimit, validate.order, asy
     logger.warn('[orders] Bundle discount lookup failed', { error: error.message });
   }
 
-  const totalPrice = parseFloat((subtotal - discount - bundleDiscount).toFixed(7));
+  const totalPrice = parseFloat((subtotal - discount - bundleDiscount + deliveryFee).toFixed(7));
   if (totalPrice <= 0)
     return err(res, 422, 'Coupon discount must leave a positive order total', 'zero_order_total');
 
@@ -570,6 +589,18 @@ router.post('/', auth, requireEmailVerified, orderRateLimit, validate.order, asy
       return res.status(402).json({ success: false, message: 'Insufficient XLM balance', code: 'insufficient_balance' });
   }
 
+  let reservedWindowId = null;
+  if (delivery_window_id) {
+    const { rows: windowRows } = await db.query(
+      `UPDATE delivery_windows SET reserved_count = reserved_count + 1
+       WHERE id = $1 AND farmer_id = $2 AND active = true AND starts_at > CURRENT_TIMESTAMP
+         AND cutoff_at > CURRENT_TIMESTAMP AND reserved_count < capacity
+       RETURNING id`, [delivery_window_id, product.farmer_id]
+    );
+    if (!windowRows.length) return err(res, 409, 'The selected delivery window is full or closed', 'delivery_window_unavailable');
+    reservedWindowId = windowRows[0].id;
+  }
+
   const { rows: reservedRows, rowCount: stockReserved } = await db.query(
     `UPDATE products
      SET quantity = quantity - $1
@@ -582,19 +613,23 @@ router.post('/', auth, requireEmailVerified, orderRateLimit, validate.order, asy
      RETURNING quantity`,
     [quantity, product_id]
   );
-  if (!stockReserved) return err(res, 409, 'Insufficient stock or product no longer available', 'out_of_stock');
+  if (!stockReserved) {
+    if (reservedWindowId) await db.query('UPDATE delivery_windows SET reserved_count = reserved_count - 1 WHERE id = $1 AND reserved_count > 0', [reservedWindowId]);
+    return err(res, 409, 'Insufficient stock or product no longer available', 'out_of_stock');
+  }
   if (reservedRows[0]) broadcastStockUpdate(product_id, reservedRows[0].quantity);
 
   let orderRows;
   try {
     ({ rows: orderRows } = await db.query(
-      `INSERT INTO orders (buyer_id, product_id, quantity, total_price, custom_price, status, address_id)
-       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-      [req.user.id, product_id, quantity, totalPrice, custom_price || null, 'pending', address_id || null]
+      `INSERT INTO orders (buyer_id, product_id, quantity, total_price, custom_price, status, address_id, fulfillment_method, delivery_fee, delivery_window_id, substitution_policy, substitution_product_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
+      [req.user.id, product_id, quantity, totalPrice, custom_price || null, 'pending', address_id || null, fulfillmentMethod, deliveryFee, reservedWindowId, substitutionPolicy, substitution_product_id || null]
     ));
   } catch (error) {
     try {
       await restoreProductStock(product_id, quantity);
+      if (reservedWindowId) await db.query('UPDATE delivery_windows SET reserved_count = reserved_count - 1 WHERE id = $1 AND reserved_count > 0', [reservedWindowId]);
     } catch (restoreError) {
       logger.error('[orders] Failed to restore stock after order insert failure', {
         productId: product_id,
@@ -615,6 +650,7 @@ router.post('/', auth, requireEmailVerified, orderRateLimit, validate.order, asy
       await db.query('UPDATE orders SET status = $1 WHERE id = $2', ['failed', orderId]);
       try {
         await restoreProductStock(product_id, quantity);
+        if (reservedWindowId) await db.query('UPDATE delivery_windows SET reserved_count = reserved_count - 1 WHERE id = $1 AND reserved_count > 0', [reservedWindowId]);
       } catch (restoreError) {
         logger.error('[orders] Failed to restore stock after SEP-0007 setup failure', {
           productId: product_id,
@@ -652,6 +688,8 @@ router.post('/', auth, requireEmailVerified, orderRateLimit, validate.order, asy
     couponUseId = await reserveCoupon(appliedCoupon.id, req.user.id);
     if (couponUseId == null) {
       await db.query('UPDATE orders SET status = $1 WHERE id = $2', ['failed', orderId]);
+      await restoreProductStock(product_id, quantity);
+      if (reservedWindowId) await db.query('UPDATE delivery_windows SET reserved_count = reserved_count - 1 WHERE id = $1 AND reserved_count > 0', [reservedWindowId]);
       return err(res, 409, 'Coupon usage limit reached', 'coupon_exhausted');
     }
   }
@@ -824,10 +862,12 @@ router.post('/', auth, requireEmailVerified, orderRateLimit, validate.order, asy
       // Path payment orders must not be persisted on failure — delete the pending row
       await db.query('DELETE FROM orders WHERE id = $1', [orderId]);
       await restoreProductStock(product_id, quantity);
+      if (reservedWindowId) await db.query('UPDATE delivery_windows SET reserved_count = reserved_count - 1 WHERE id = $1 AND reserved_count > 0', [reservedWindowId]);
       return res.status(402).json({ success: false, code: 'no_payment_path', message: e.message || 'Path payment could not be completed' });
     }
     await db.query('UPDATE orders SET status = $1 WHERE id = $2', ['failed', orderId]);
     await restoreProductStock(product_id, quantity);
+    if (reservedWindowId) await db.query('UPDATE delivery_windows SET reserved_count = reserved_count - 1 WHERE id = $1 AND reserved_count > 0', [reservedWindowId]);
 
     if (e.code === 'account_not_found') {
       return res.status(402).json({ success: false, message: 'Please fund your wallet before purchasing', code: 'unfunded_account', orderId });
@@ -859,13 +899,17 @@ router.get('/', auth, async (req, res) => {
             hb.batch_code as harvest_batch_code, hb.harvest_date as harvest_batch_date, hb.notes as harvest_batch_notes,
             a.label as address_label, a.street as address_street, a.city as address_city,
             a.country as address_country, a.postal_code as address_postal_code,
-            rr.status as return_status, rr.reason as return_reason, rr.reject_reason, rr.refund_tx_hash
+            rr.status as return_status, rr.reason as return_reason, rr.reject_reason, rr.refund_tx_hash,
+            dw.starts_at as delivery_window_starts_at, dw.ends_at as delivery_window_ends_at,
+            sp.name as substitution_product_name
      FROM orders o
      JOIN products p ON o.product_id = p.id
      JOIN users u ON p.farmer_id = u.id
      LEFT JOIN harvest_batches hb ON hb.id = p.batch_id
      LEFT JOIN addresses a ON o.address_id = a.id
      LEFT JOIN return_requests rr ON rr.order_id = o.id
+     LEFT JOIN delivery_windows dw ON dw.id = o.delivery_window_id
+     LEFT JOIN products sp ON sp.id = o.substitution_product_id
      ${where}
      ORDER BY o.created_at DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
     [...params, limit, offset]
@@ -910,13 +954,17 @@ router.get('/sales', auth, async (req, res) => {
             hb.batch_code as harvest_batch_code, hb.harvest_date as harvest_batch_date, hb.notes as harvest_batch_notes,
             a.label as address_label, a.street as address_street, a.city as address_city,
             a.country as address_country, a.postal_code as address_postal_code,
-            rr.status as return_status, rr.reason as return_reason, rr.reject_reason, rr.refund_tx_hash
+            rr.status as return_status, rr.reason as return_reason, rr.reject_reason, rr.refund_tx_hash,
+            dw.starts_at as delivery_window_starts_at, dw.ends_at as delivery_window_ends_at,
+            sp.name as substitution_product_name
      FROM orders o
      JOIN products p ON o.product_id = p.id
      JOIN users u ON o.buyer_id = u.id
      LEFT JOIN harvest_batches hb ON hb.id = p.batch_id
      LEFT JOIN addresses a ON o.address_id = a.id
      LEFT JOIN return_requests rr ON rr.order_id = o.id
+     LEFT JOIN delivery_windows dw ON dw.id = o.delivery_window_id
+     LEFT JOIN products sp ON sp.id = o.substitution_product_id
      WHERE p.farmer_id = $1
      ORDER BY o.created_at DESC
      LIMIT $2 OFFSET $3`,

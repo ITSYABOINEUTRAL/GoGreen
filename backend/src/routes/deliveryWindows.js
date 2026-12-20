@@ -5,10 +5,10 @@ const auth = require('../middleware/auth');
 const { err } = require('../middleware/error');
 
 router.get('/settings', auth, async (req, res) => {
-  if (req.user.role !== 'farmer') return err(res, 403, 'Only farmers can manage fulfillment settings', 'forbidden');
-  let { rows } = await db.query('SELECT * FROM farmer_fulfillment_settings WHERE farmer_id=$1', [req.user.id]);
-  if (!rows[0]) ({ rows } = await db.query('INSERT INTO farmer_fulfillment_settings (farmer_id) VALUES ($1) RETURNING *', [req.user.id]));
-  res.json({ success: true, data: rows[0] });
+  const farmerId = req.user.role === 'farmer' ? req.user.id : Number.parseInt(req.query.farmer_id, 10);
+  if (!Number.isInteger(Number(farmerId)) || Number(farmerId) < 1) return err(res, 400, 'farmer_id is required', 'validation_error');
+  const { rows } = await db.query('SELECT * FROM farmer_fulfillment_settings WHERE farmer_id=$1', [farmerId]);
+  return res.json({ success: true, data: rows[0] || { farmer_id: Number(farmerId), pickup_enabled: false, delivery_enabled: true, delivery_fee: 0, pickup_instructions: '' } });
 });
 
 router.put('/settings', auth, async (req, res) => {

@@ -14,6 +14,7 @@ import StarRating from '../components/StarRating';
 import FlashSaleCountdown from '../components/FlashSaleCountdown';
 import ShareButtons from '../components/ShareButtons';
 import PriceHistoryChart from '../components/PriceHistoryChart';
+import FulfillmentSettingsEditor from '../components/FulfillmentSettingsEditor';
 import { Helmet } from 'react-helmet-async';
 import { useTranslation } from 'react-i18next';
 
@@ -126,6 +127,12 @@ export default function ProductDetail() {
   const { isFavorited, toggleFavorite } = useFavorites();
   const navigate = useNavigate();
   const [product, setProduct] = useState(null);
+  const [fulfillmentSettings, setFulfillmentSettings] = useState({ pickup_enabled: false, delivery_enabled: true, delivery_fee: 0, pickup_instructions: '' });
+  const [deliveryWindows, setDeliveryWindows] = useState([]);
+  const [fulfillmentMethod, setFulfillmentMethod] = useState('delivery');
+  const [deliveryWindowId, setDeliveryWindowId] = useState('');
+  const [substitutionPolicy, setSubstitutionPolicy] = useState('none');
+  const [substitutionProductId, setSubstitutionProductId] = useState('');
   const [productNotFound, setProductNotFound] = useState(false);
   const [productLoading, setProductLoading] = useState(true);
   const [reviews, setReviews] = useState([]);
@@ -141,6 +148,9 @@ export default function ProductDetail() {
   const [useEscrow, setUseEscrow] = useState(false);
   const [alertSet, setAlertSet] = useState(false);
   const [alertLoading, setAlertLoading] = useState(false);
+  const [priceAlert, setPriceAlert] = useState(null);
+  const [priceTarget, setPriceTarget] = useState('');
+  const [priceAlertError, setPriceAlertError] = useState('');
   const [images, setImages] = useState([]);
    const [activeImg, setActiveImg] = useState(0);
    const [paidOrders, setPaidOrders] = useState([]);
@@ -307,6 +317,12 @@ export default function ProductDetail() {
         return;
       }
       setProduct(p);
+      api.getFulfillmentSettings(p.farmer_id).then((result) => {
+        const settings = result.data || { pickup_enabled: false, delivery_enabled: true, delivery_fee: 0 };
+        setFulfillmentSettings(settings);
+        if (!settings.delivery_enabled && settings.pickup_enabled) setFulfillmentMethod('pickup');
+      }).catch(() => {});
+      api.getDeliveryWindows(p.farmer_id).then((result) => setDeliveryWindows(result.data || [])).catch(() => setDeliveryWindows([]));
       setQty(p.min_order_quantity || 1);
       if (p.pricing_model === 'pwyw') setCustomPrice(String(p.min_price));
       else if (p.pricing_model === 'donation') setCustomPrice('1.00');
@@ -587,6 +603,65 @@ export default function ProductDetail() {
     setAlertLoading(false);
   }
 
+  useEffect(() => {
+    if (!user || user.role !== 'buyer' || !id) return;
+    api.getProductPriceAlerts().then((result) => {
+      const match = (result.data || []).find((alert) => Number(alert.product_id) === Number(id));
+      setPriceAlert(match || null);
+      if (match) setPriceTarget(String(match.target_price));
+    }).catch(() => {});
+  }, [id, user?.id, user?.role]);
+
+  async function savePriceAlert() {
+    const target = Number(priceTarget);
+    if (!Number.isFinite(target) || target <= 0) {
+      setPriceAlertError('Enter a target price above zero.');
+      return;
+    }
+    setAlertLoading(true);
+    setPriceAlertError('');
+    try {
+      const result = priceAlert
+        ? await api.updateProductPriceAlert(priceAlert.id, { target_price: target, active: true })
+        : await api.saveProductPriceAlert({ product_id: Number(id), target_price: target });
+      setPriceAlert(result.data);
+      setPriceTarget(String(result.data.target_price));
+    } catch (e) {
+      setPriceAlertError(e.message || 'Could not save your price alert.');
+    } finally {
+      setAlertLoading(false);
+    }
+  }
+
+  async function togglePriceAlert() {
+    if (!priceAlert) return;
+    setAlertLoading(true);
+    setPriceAlertError('');
+    try {
+      const result = await api.updateProductPriceAlert(priceAlert.id, { active: !priceAlert.active });
+      setPriceAlert(result.data);
+    } catch (e) {
+      setPriceAlertError(e.message || 'Could not update your price alert.');
+    } finally {
+      setAlertLoading(false);
+    }
+  }
+
+  async function deletePriceAlert() {
+    if (!priceAlert) return;
+    setAlertLoading(true);
+    setPriceAlertError('');
+    try {
+      await api.deleteProductPriceAlert(priceAlert.id);
+      setPriceAlert(null);
+      setPriceTarget('');
+    } catch (e) {
+      setPriceAlertError(e.message || 'Could not delete your price alert.');
+    } finally {
+      setAlertLoading(false);
+    }
+  }
+
   async function handleJoinWaitlist() {
     if (!user) return navigate('/login');
     if (!selectedAddressId) return setWaitlistError('Please select a delivery address');
@@ -657,6 +732,10 @@ export default function ProductDetail() {
     if (sourceAsset && !pathEstimate) return setError('Waiting for path estimate...');
     const orderBody = {
       product_id: product.id,
+      fulfillment_method: fulfillmentMethod,
+      delivery_window_id: deliveryWindowId ? Number(deliveryWindowId) : undefined,
+      substitution_policy: substitutionPolicy,
+      substitution_product_id: substitutionPolicy === 'approved' && substitutionProductId ? Number(substitutionProductId) : undefined,
       quantity: qty,
       address_id: selectedAddressId || undefined,
       use_soroban_escrow: useEscrow,
@@ -695,6 +774,10 @@ export default function ProductDetail() {
 
     const orderBody = {
       product_id: product.id,
+      fulfillment_method: fulfillmentMethod,
+      delivery_window_id: deliveryWindowId ? Number(deliveryWindowId) : undefined,
+      substitution_policy: substitutionPolicy,
+      substitution_product_id: substitutionPolicy === 'approved' && substitutionProductId ? Number(substitutionProductId) : undefined,
       quantity: qty,
       address_id: selectedAddressId || undefined,
       coupon_code: couponResult ? couponCode.trim() : undefined,
@@ -1188,6 +1271,20 @@ export default function ProductDetail() {
         })()}
 
         <PriceHistoryChart data={priceHistory} />
+        {user?.role === 'buyer' && (
+          <section aria-label="Product price alert" style={{ margin: '18px 0', padding: 16, border: '1px solid #dce8df', borderRadius: 10 }}>
+            <h3 style={{ marginTop: 0 }}>Product price alert</h3>
+            <p>Get one notification when the price reaches your target. The alert rearms after the price rises above it.</p>
+            <label>Target price (XLM) <input aria-label="Target price (XLM)" type="number" min="0.0000001" step="any" value={priceTarget} onChange={(event) => setPriceTarget(event.target.value)} /></label>
+            <button type="button" onClick={savePriceAlert} disabled={alertLoading}>{priceAlert ? 'Save target' : 'Create alert'}</button>
+            {priceAlert && <>
+              <span style={{ marginLeft: 10 }}>{priceAlert.active ? 'Active' : 'Paused'}</span>
+              <button type="button" onClick={togglePriceAlert} disabled={alertLoading}>{priceAlert.active ? 'Pause' : 'Resume'}</button>
+              <button type="button" onClick={deletePriceAlert} disabled={alertLoading}>Delete</button>
+            </>}
+            {priceAlertError && <div role="alert" style={s.err}>{priceAlertError}</div>}
+          </section>
+        )}
         {usd(unitPrice) && (
           <div style={{ fontSize: 13, color: '#666', marginBottom: 4 }}>
             {usd(unitPrice)} {t('productDetail.perUnit', { unit: product.unit })} <span style={{ fontSize: 11, color: '#666' }}>{t('productDetail.approxRate')}</span>
@@ -1229,6 +1326,26 @@ export default function ProductDetail() {
             </span>
           )}
         </div>
+        {user?.role === 'buyer' && (
+          <section aria-label="Delivery and substitution preferences" style={{ margin: '14px 0', padding: 12, background: '#f8fdf9', border: '1px solid #dce8df', borderRadius: 8 }}>
+            <h3 style={{ marginTop: 0, fontSize: 16 }}>Fulfillment and substitution</h3>
+            <label>Fulfillment method <select aria-label="Fulfillment method" value={fulfillmentMethod} onChange={(event) => setFulfillmentMethod(event.target.value)}>
+              {fulfillmentSettings.delivery_enabled && <option value="delivery">Delivery {Number(fulfillmentSettings.delivery_fee || 0) > 0 ? `(+${Number(fulfillmentSettings.delivery_fee).toFixed(2)} XLM)` : ''}</option>}
+              {fulfillmentSettings.pickup_enabled && <option value="pickup">Pickup</option>}
+            </select></label>
+            {fulfillmentMethod === 'pickup' && fulfillmentSettings.pickup_instructions && <p>{fulfillmentSettings.pickup_instructions}</p>}
+            {fulfillmentMethod === 'delivery' && deliveryWindows.length > 0 && <label style={{ display: 'block', marginTop: 8 }}>Delivery window <select aria-label="Delivery window" value={deliveryWindowId} onChange={(event) => setDeliveryWindowId(event.target.value)}>
+              <option value="">Choose an available time</option>
+              {deliveryWindows.map((window) => <option key={window.id} value={window.id}>{new Date(window.starts_at).toLocaleString()} – {new Date(window.ends_at).toLocaleTimeString()} ({window.remaining} spots)</option>)}
+            </select></label>}
+            <label style={{ display: 'block', marginTop: 8 }}>If unavailable <select aria-label="Substitution preference" value={substitutionPolicy} onChange={(event) => setSubstitutionPolicy(event.target.value)}>
+              <option value="none">No substitution</option><option value="contact">Contact me for approval</option><option value="approved">Use a replacement I approve</option>
+            </select></label>
+            {substitutionPolicy === 'approved' && <label style={{ display: 'block', marginTop: 8 }}>Approved replacement product ID <input aria-label="Approved replacement product ID" type="number" min="1" value={substitutionProductId} onChange={(event) => setSubstitutionProductId(event.target.value)} /></label>}
+          </section>
+        )}
+        {user?.role === 'farmer' && String(user.id) === String(product.farmer_id) && <FulfillmentSettingsEditor />}
+
         {user?.role === 'buyer' && currentStock === 0 && (
           <button
             type="button"

@@ -131,6 +131,10 @@ module.exports = {
     source_asset_code: z.string().optional(),
     source_asset_issuer: z.string().optional(),
     max_source_amount: z.coerce.number().positive('max_source_amount must be a positive number').optional(),
+    fulfillment_method: z.enum(['pickup', 'delivery']).optional(),
+    substitution_policy: z.enum(['none', 'contact', 'approved']).optional(),
+    substitution_product_id: z.coerce.number().int().positive().optional(),
+    delivery_window_id: z.coerce.number().int().positive().optional(),
     bundle_id: z.coerce.number().int().positive('bundle_id must be a positive integer').optional(),
   }).refine(data => {
     // Either product_id (single product) or bundle_id (bundle) must be provided
