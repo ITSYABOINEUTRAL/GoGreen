@@ -165,6 +165,27 @@ async function getTransactions(publicKey, { cursor, limit = 20 } = {}) {
 }
 
 /**
+ * Builds the compact, privacy-safe Stellar memo for a marketplace order.
+ * Format: `order:<id>` — contains only the numeric order id, never buyer data.
+ * @param {number|string} orderId
+ * @returns {string}
+ */
+function buildOrderMemo(orderId) {
+  return `order:${orderId}`;
+}
+
+/**
+ * Parses an order memo back into its order id, or null when it is not an order memo.
+ * @param {string} memo
+ * @returns {number|null}
+ */
+function parseOrderMemo(memo) {
+  if (typeof memo !== 'string') return null;
+  const match = /^order:(\d+)$/.exec(memo.trim());
+  return match ? Number(match[1]) : null;
+}
+
+/**
  * Find recent native-XLM payments matching one of the expected SEP-0007 order memos.
  * @param {string} destination
  * @param {Array<{ memo: string, amount: number|string }>} expectedPayments
@@ -525,6 +546,8 @@ module.exports = {
   wrapWithFeeBump,
   sendPayment,
   getTransactions,
+  buildOrderMemo,
+  parseOrderMemo,
   findIncomingPaymentsByMemo,
   generatePaymentLink,
   getPlatformFeeInfo,
