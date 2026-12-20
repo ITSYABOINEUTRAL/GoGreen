@@ -98,6 +98,11 @@ const JOBS = [
     run: () => require('./activityMonitor').runActivityMonitor(),
   },
   {
+    name: 'inventory-reservation-expiry',
+    intervalMs: 60 * 1000,
+    run: () => require('../routes/cart').releaseExpiredReservations(),
+  },
+  {
     name: 'contract-monitor',
     intervalMs: 5 * MINUTE,
     runOnStart: true,

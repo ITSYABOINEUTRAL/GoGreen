@@ -26,6 +26,7 @@ const Compare = lazy(() => import('./pages/Compare'));
 const ProductDetail = lazy(() => import('./pages/ProductDetail'));
 const Wallet = lazy(() => import('./pages/Wallet'));
 const Orders = lazy(() => import('./pages/Orders'));
+const Cart = lazy(() => import('./pages/Cart'));
 const Subscriptions = lazy(() => import('./pages/Subscriptions'));
 const FarmerProfile = lazy(() => import('./pages/FarmerProfile'));
 const AdminDashboard = lazy(() => import('./pages/AdminDashboard'));
@@ -102,6 +103,7 @@ export function AppContent() {
             <Route path="/dashboard" element={<PrivateRoute role="farmer"><Dashboard /></PrivateRoute>} />
             <Route path="/wallet" element={<PrivateRoute><Wallet /></PrivateRoute>} />
             <Route path="/orders" element={<PrivateRoute><Orders /></PrivateRoute>} />
+            <Route path="/cart" element={<PrivateRoute role="buyer"><Cart /></PrivateRoute>} />
             <Route path="/subscriptions" element={<PrivateRoute role="buyer"><Subscriptions /></PrivateRoute>} />
             <Route path="/admin" element={<PrivateRoute role="admin"><AdminDashboard /></PrivateRoute>} />
             <Route path="/farmer/:id" element={<FarmerProfile />} />

@@ -304,6 +304,11 @@ export const api = {
   getCurrentUser: () => request('/auth/me'),
 
   getProducts: (filters = {}) => request(`/products${toQs(filters)}`),
+  getCart: () => request('/cart'),
+  setCartItem: (productId, quantity) => request(`/cart/items/${productId}`, { method: 'PUT', body: { quantity } }),
+  removeCartItem: (productId) => request(`/cart/items/${productId}`, { method: 'DELETE' }),
+  reserveCartInventory: (items, reservation_id) => request('/cart/reservations', { method: 'POST', body: { items, reservation_id } }),
+  releaseCartReservation: (reservationId) => request(`/cart/reservations/${reservationId}`, { method: 'DELETE' }),
   getCategories: () => request('/products/categories'),
   getProduct: (id, options) => request(`/products/${id}`, options),
   createProduct: (body) => request('/products', { method: 'POST', body }),

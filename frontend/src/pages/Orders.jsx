@@ -589,6 +589,7 @@ export default function Orders() {
                   >
                     <div>
                       <div style={s.name}>{o.product_name}</div>
+                      {o.checkout_group_id && <div style={s.meta}>Checkout group: {o.checkout_group_id}</div>}
                       <div style={s.meta}>
                         {o.quantity} {o.unit} &nbsp;·&nbsp; from {o.farmer_name}
                       </div>
