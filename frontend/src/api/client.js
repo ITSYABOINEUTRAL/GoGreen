@@ -438,6 +438,9 @@ export const api = {
   removeFavorite: (productId) => request(`/favorites/${productId}`, { method: 'DELETE' }),
   getFavorites: (params = {}) => request(`/favorites${toQs(params)}`),
   checkFavorite: (productId) => request(`/favorites/check/${productId}`),
+  getSavedSearches: () => request('/saved-searches'),
+  createSavedSearch: (name, filters) => request('/saved-searches', { method: 'POST', body: { name, filters } }),
+  deleteSavedSearch: (id) => request(`/saved-searches/${id}`, { method: 'DELETE' }),
 
   setStockAlert: (productId) => request(`/products/${productId}/alert`, { method: 'POST' }),
   removeStockAlert: (productId) => request(`/products/${productId}/alert`, { method: 'DELETE' }),

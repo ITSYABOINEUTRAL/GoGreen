@@ -401,6 +401,7 @@ registerRoute('/', '/farmers', require('./farmers'));
 registerRoute('/', '/rates', require('./rates'));
 registerRoute('/', '/recommendations', require('./recommendations'));
 registerRoute('/', '/favorites', require('./favorites'));
+registerRoute('/', '/saved-searches', require('./savedSearches'));
 registerRoute('/', '/addresses', require('./addresses'));
 registerRoute('/', '/messages', require('./messages'));
 registerRoute('/', '/notifications', require('./notifications'));
