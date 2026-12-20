@@ -58,3 +58,21 @@ Rules:
 - A unit reserved by an order is taken from the oldest batch first. When stock is restored
   after a failed order, units go back to the newest batch first. Sold units stay
   on the allocation, so releasing a batch keeps the link for traceability.
+
+## Low-stock alerts (#356)
+
+Every listing has a `low_stock_threshold` (default 5). Farmers set or change it
+from the **Low-stock alerts** panel, which calls `PATCH /api/products/:id`.
+A threshold of `0` turns alerts off for that listing.
+
+| Event | Result |
+| --- | --- |
+| Stock falls to or below the threshold | one alert (email, plus a push notification when subscribed); `low_stock_alerted` is set |
+| Stock changes again while still below it | no alert, because `low_stock_alerted` is set |
+| Stock is raised above the threshold (restock, edit, bulk edit) | `low_stock_alerted` is cleared, so the next fall alerts again |
+| Alerts are turned off | any pending flag is cleared |
+
+The flag is claimed with a conditional `UPDATE`, so two requests that cross the
+line at once still send a single alert. Orders and payment confirmation already
+alerted; the new paths (edit, restock, bulk edit) use the shared
+`utils/lowStock.js`.

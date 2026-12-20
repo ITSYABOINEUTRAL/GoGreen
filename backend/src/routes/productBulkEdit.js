@@ -19,6 +19,7 @@ const auth = require('../middleware/auth');
 const cache = require('../cache');
 const { err } = require('../middleware/error');
 const { broadcastStockUpdate } = require('../utils/stockUpdates');
+const { evaluateLowStock } = require('../utils/lowStock');
 
 const MAX_ROWS = 100;
 const MAX_QUANTITY = 1000000;
@@ -150,7 +151,10 @@ router.post('/bulk-edit', auth, async (req, res) => {
         results.push({ ...row, result: 'rejected', reason: 'Stock changed while saving; review and try again', before: plan.before });
       } else {
         results.push({ ...row, result: 'ok', before: plan.before, after: applied });
-        if (change.stock) broadcastStockUpdate(id, applied.quantity);
+        if (change.stock) {
+          broadcastStockUpdate(id, applied.quantity);
+          await evaluateLowStock(id);
+        }
       }
     } catch (e) {
       results.push({ ...row, result: 'rejected', reason: 'Could not save this listing', before: plan.before });

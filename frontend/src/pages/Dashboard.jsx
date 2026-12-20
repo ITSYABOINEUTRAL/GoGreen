@@ -15,6 +15,7 @@ import WaitlistAnalyticsPanel from '../components/dashboard/WaitlistAnalyticsPan
 import BulkPricePanel from '../components/dashboard/BulkPricePanel';
 import BulkEditPanel from '../components/dashboard/BulkEditPanel';
 import BatchAllocationPanel from '../components/dashboard/BatchAllocationPanel';
+import LowStockSettings from '../components/dashboard/LowStockSettings';
 import CouponManager from '../components/dashboard/CouponManager';
 import CreatorEarningsPanel from '../components/dashboard/CreatorEarningsPanel';
 import OrderManagementPanel from '../components/dashboard/OrderManagementPanel';
@@ -965,6 +966,9 @@ export default function Dashboard() {
 
       {/* Harvest batch allocations */}
       <BatchAllocationPanel products={products} harvestBatches={harvestBatches} onChanged={load} />
+
+      {/* Low-stock alert thresholds */}
+      <LowStockSettings products={products} onUpdated={load} />
 
       <div style={s.grid}>
         <ProductForm harvestBatches={harvestBatches} onProductAdded={load} />
