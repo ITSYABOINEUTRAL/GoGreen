@@ -19,6 +19,7 @@ import RecentlyCompared from "../components/RecentlyCompared";
 import Pagination from "../components/Pagination";
 import { useTranslation } from "react-i18next";
 import { buildSrcSet } from "../utils/imageUtils";
+import { availabilityBadge } from "../utils/availability";
 
 const MapView = lazy(() => import("../components/MapView"));
 
@@ -449,7 +450,8 @@ export default function Marketplace() {
       data = Array.isArray(res.data) ? res.data : Array.isArray(res) ? res : [];
       totalPages = 1;
     } else {
-      const params = { page: p, limit: PAGE_SIZE };
+      // include_windowed: also list upcoming and ended seasonal listings, labelled by state.
+      const params = { page: p, limit: PAGE_SIZE, include_windowed: 'true' };
       if (f.category) params.category = f.category;
       if (f.minPrice) params.minPrice = f.minPrice;
       if (f.maxPrice && f.maxPrice < MAX_PRICE) params.maxPrice = f.maxPrice;
@@ -1244,12 +1246,17 @@ export default function Marketplace() {
                     : ""}
                 </div>
               ) : null}
-              {(p.available_from || p.available_until) && (
-                <div style={{ fontSize: 11, color: '#555', background: '#f0faf4', border: '1px solid #b7e4c7', borderRadius: 4, padding: '2px 7px', marginBottom: 6, display: 'inline-block' }}>
-                  🗓{p.available_from ? ` From ${new Date(p.available_from).toLocaleDateString()}` : ''}
-                  {p.available_until ? ` Until ${new Date(p.available_until).toLocaleDateString()}` : ''}
-                </div>
-              )}
+              {(() => {
+                const badge = availabilityBadge(p);
+                return badge ? (
+                  <div
+                    data-testid={`availability-${badge.state}`}
+                    style={{ ...badge.style, fontSize: 11, fontWeight: 600, borderRadius: 4, padding: '2px 7px', marginBottom: 6, display: 'inline-block' }}
+                  >
+                    🗓 {badge.label}
+                  </div>
+                ) : null;
+              })()}
               <div style={s.name}>{p.name}</div>
               <div style={s.desc}>{p.description || "Fresh from the farm"}</div>
               {p.flash_sale_price &&

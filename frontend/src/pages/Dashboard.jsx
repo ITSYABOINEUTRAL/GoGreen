@@ -13,6 +13,7 @@ import FlashSaleManager from '../components/dashboard/FlashSaleManager';
 import AuctionManager from '../components/dashboard/AuctionManager';
 import WaitlistAnalyticsPanel from '../components/dashboard/WaitlistAnalyticsPanel';
 import BulkPricePanel from '../components/dashboard/BulkPricePanel';
+import AvailabilityEditor from '../components/dashboard/AvailabilityEditor';
 import CouponManager from '../components/dashboard/CouponManager';
 import CreatorEarningsPanel from '../components/dashboard/CreatorEarningsPanel';
 import OrderManagementPanel from '../components/dashboard/OrderManagementPanel';
@@ -957,6 +958,9 @@ export default function Dashboard() {
 
       {/* Bulk Price Update */}
       <BulkPricePanel products={products} onUpdated={load} />
+
+      {/* Seasonal availability windows */}
+      <AvailabilityEditor products={products} onUpdated={load} />
 
       <div style={s.grid}>
         <ProductForm harvestBatches={harvestBatches} onProductAdded={load} />
