@@ -25,3 +25,17 @@ The server computes the state (`utils/availability.js`) and returns it as
   opens, `422 product_not_yet_available` unless the listing is a pre-order; after
   it closes, `410 product_unavailable`. The stock reservation repeats the same
   rule in SQL, so a stale client cannot slip an order through.
+
+# Inventory adjustment ledger (#350)
+
+Every change to `products.quantity` is recorded in the append-only
+`inventory_adjustments` table by a database trigger (migration 051), so orders,
+returns, restocks, edits and bulk changes are all covered. Each row has the
+change (`delta`), the stock after it, a reason and a source (`system` or
+`manual`).
+
+- `POST /api/products/:id/adjust-stock` `{ delta, reason }`: manual correction.
+  A reason is required, stock cannot go below zero, and only the owning farmer
+  can adjust a listing.
+- `GET /api/products/:id/adjustments?page&limit`: paginated history, newest
+  first, owner only. The dashboard shows it in the **Inventory ledger** panel.

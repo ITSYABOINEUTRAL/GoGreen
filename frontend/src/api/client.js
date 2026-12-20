@@ -452,6 +452,9 @@ export const api = {
   bulkUpdatePrices: (updates, adjustment_percent) =>
     request('/products/bulk-price', { method: 'PATCH', body: { updates, adjustment_percent } }),
 
+  adjustStock: (id, body) => request(`/products/${id}/adjust-stock`, { method: 'POST', body }),
+  getInventoryAdjustments: (id, page = 1) => request(`/products/${id}/adjustments?page=${page}`),
+
   getAnalytics: () => request('/analytics/farmer'),
   getForecast: () => request('/analytics/farmer/forecast'),
   getWaitlistAnalytics: () => request('/analytics/farmer/waitlist'),
