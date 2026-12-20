@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import ImageCropModal from '../ImageCropModal';
 import { api } from '../../api/client';
 import { useXlmRate } from '../../utils/useXlmRate';
@@ -57,6 +57,46 @@ export default function ProductForm({ harvestBatches, onProductAdded }) {
   const [form, setForm] = useState({ ...EMPTY_FORM });
   const [msg, setMsg] = useState(null);
   const [formErrors, setFormErrors] = useState({});
+
+  // Drafts: the form is autosaved privately and can be resumed after a refresh.
+  const [draftId, setDraftId] = useState(null);
+  const [drafts, setDrafts] = useState([]);
+  const [draftStatus, setDraftStatus] = useState('');
+  const draftBusy = useRef(false);
+
+  useEffect(() => {
+    api.getProductDrafts().then((res) => setDrafts(res.data || [])).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!form.name.trim() && !form.description.trim()) return undefined;
+    const timer = setTimeout(async () => {
+      if (draftBusy.current) return;
+      draftBusy.current = true;
+      try {
+        if (draftId) await api.saveProductDraft(draftId, form);
+        else setDraftId((await api.createProductDraft(form)).data.id);
+        setDraftStatus('Draft saved');
+      } catch {
+        setDraftStatus('Draft not saved');
+      } finally {
+        draftBusy.current = false;
+      }
+    }, 1500);
+    return () => clearTimeout(timer);
+  }, [form, draftId]);
+
+  function resumeDraft(d) {
+    setForm({ ...EMPTY_FORM, ...d.data });
+    setDraftId(d.id);
+    setDrafts((list) => list.filter((x) => x.id !== d.id));
+  }
+
+  async function discardDraft(id) {
+    await api.deleteProductDraft(id).catch(() => {});
+    setDrafts((list) => list.filter((x) => x.id !== id));
+    if (id === draftId) { setDraftId(null); setForm({ ...EMPTY_FORM }); setDraftStatus(''); }
+  }
 
   const [batchForm, setBatchForm] = useState({ batch_code: '', harvest_date: '', notes: '' });
   const [batchMsg, setBatchMsg] = useState(null);
@@ -222,6 +262,7 @@ export default function ProductForm({ harvestBatches, onProductAdded }) {
         available_until: form.available_until || undefined,
         batch_id: Number.isFinite(batchId) ? batchId : undefined,
       });
+      if (draftId) { await api.deleteProductDraft(draftId).catch(() => {}); setDraftId(null); setDraftStatus(''); }
       setMsg({ type: 'ok', text: t('dashboard.productListedOk') });
       setForm({ ...EMPTY_FORM });
       removeImage();
@@ -235,6 +276,19 @@ export default function ProductForm({ harvestBatches, onProductAdded }) {
     <div style={{ background: '#fff', borderRadius: 12, padding: 24, boxShadow: '0 1px 8px #0001' }}>
       <h3 style={{ marginBottom: 16, color: '#333' }}>Add New Product</h3>
       {msg && <div style={{ ...s.msg, background: msg.type === 'ok' ? '#d8f3dc' : '#fee', color: msg.type === 'ok' ? '#2d6a4f' : '#c0392b' }}>{msg.text}</div>}
+      {drafts.length > 0 && (
+        <div style={{ ...s.msg, background: '#fff3cd', color: '#856404' }} role="status">
+          You have {drafts.length} unpublished draft(s):
+          {drafts.map((d) => (
+            <div key={d.id} style={{ marginTop: 6 }}>
+              {d.data.name || 'Untitled draft'}{' '}
+              <button type="button" style={s.removeImg} onClick={() => resumeDraft(d)}>Resume</button>{' '}
+              <button type="button" style={s.removeImg} onClick={() => discardDraft(d.id)}>Delete</button>
+            </div>
+          ))}
+        </div>
+      )}
+      {draftStatus && <div style={{ fontSize: 12, color: '#666', marginBottom: 6 }}>{draftStatus}{draftId ? ' (publish with List product, or ' : ''}{draftId && <button type="button" style={{ ...s.removeImg, marginBottom: 0 }} onClick={() => discardDraft(draftId)}>discard</button>}{draftId ? ')' : ''}</div>}
       <form onSubmit={handleAdd} aria-label="Add product">
         {[['name', 'Product Name', 'prod-name'], ['price', 'Price (XLM)', 'prod-price'], ['quantity', 'Quantity', 'prod-qty'], ['unit', 'Unit (kg, bunch, etc.)', 'prod-unit']].map(([key, label, id]) => (
           <div key={key}>
