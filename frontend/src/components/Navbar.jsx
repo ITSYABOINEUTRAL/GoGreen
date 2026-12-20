@@ -174,6 +174,7 @@ export default function Navbar() {
             {user.role === 'farmer' && <NavLink to="/dashboard" style={navLinkStyle} onClick={closeDrawer}>Dashboard</NavLink>}
             {user.role === 'farmer' && <NavLink to="/harvest-calendar" style={navLinkStyle} onClick={closeDrawer}>Harvest calendar</NavLink>}
             {user.role === 'farmer' && <NavLink to="/listing-report" style={navLinkStyle} onClick={closeDrawer}>Listing report</NavLink>}
+            <NavLink to="/team" style={navLinkStyle} onClick={closeDrawer}>Team</NavLink>
             {user.role === 'buyer' && <NavLink to="/orders" style={navLinkStyle} onClick={closeDrawer}>Orders</NavLink>}
             {user.role === 'buyer' && <NavLink to="/subscriptions" style={navLinkStyle} onClick={closeDrawer}>Subscriptions</NavLink>}
             {user.role === 'buyer' && <NavLink to="/addresses" style={navLinkStyle} onClick={closeDrawer}>Addresses</NavLink>}

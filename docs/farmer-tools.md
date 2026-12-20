@@ -53,3 +53,43 @@ range.
 - **Collection.** `POST /api/listing-events` takes `{ type, events: [{ product_id, event_id }] }`
   (up to 50 events). It is public and anonymous, accepts only existing
   listings and replies `202`.
+
+## Staff roles for farm accounts (`/team`)
+
+A farm owner can invite helpers who sign in with **their own account**.
+
+**Roles** (an invitation carries one or more):
+
+| Role | Allowed |
+|---|---|
+| `listings` | Create, edit and delete listings, batches, availability calendar entries and harvest plans. |
+| `fulfillment` | List the farm's orders and sales and update order status. |
+| `reports` | Read-only: sales, farmer analytics and the listing performance report. |
+
+**Owner only, always:** payouts and the wallet, staff and role administration,
+account settings and anything not in the table above.
+
+**Invitation lifecycle**
+1. The owner creates an invitation with the person's email and roles
+   (`POST /api/farm-team/invitations`). The one-time link
+   (`/team?token=...`) is returned to the owner; only its hash is stored, and
+   no email is sent by the app, so the owner shares it.
+2. The invited person signs in with the account that has that email and opens
+   the link (`POST /api/farm-team/accept`). A different account is refused.
+3. The owner can change roles (`PATCH /api/farm-team/:id`) or remove the
+   person or withdraw the invitation (`DELETE /api/farm-team/:id`). Removal
+   takes effect on the next request. A removed person can be invited again.
+
+**How permissions are enforced.** Staff send `X-Farm-Id: <owner id>` with each
+request. The auth middleware checks that the caller is an **active member** of
+that farm and that one of their roles allows that exact method and path
+(`backend/src/services/farmAccess.js`). If so, the request runs as the owner's
+farmer identity; if not it is refused with `403`. Paths that are not listed
+for any role are refused for staff, which is what keeps payouts and
+membership administration with the owner. The UI hides what a role cannot do,
+but the server decides.
+
+**Activity history.** Every successful change a staff member makes (anything
+other than GET) is recorded with the acting staff account, method, path and
+time. The owner sees it under *Staff activity* (`GET /api/farm-team/activity`).
+At most 25 staff per farm.

@@ -215,6 +215,22 @@ function endSession() {
 // needing a specific endpoint wrapper that happens to forward
 // { timeoutMs, signal } through.
 
+// Farm staff work "as" a farm by sending X-Farm-Id. Only the paths a staff
+// role can ever use get the header; the server decides what is allowed.
+const FARM_SCOPED_PREFIXES = ['/products', '/batches', '/calendar', '/harvest-plans', '/orders', '/analytics', '/listing-report'];
+const FARM_KEY = 'gogreen:actingFarmId';
+
+export function getActingFarmId() {
+  try { return sessionStorage.getItem(FARM_KEY); } catch { return null; }
+}
+
+export function setActingFarmId(id) {
+  try {
+    if (id) sessionStorage.setItem(FARM_KEY, String(id));
+    else sessionStorage.removeItem(FARM_KEY);
+  } catch { /* storage unavailable: stay as the account owner */ }
+}
+
 export async function request(path, options = {}, retry = true, csrfRetry = true) {
   const method = (options.method || 'GET').toUpperCase();
   const needsCsrf = MUTATING.includes(method) && !CSRF_EXEMPT.includes(path);
@@ -230,6 +246,10 @@ export async function request(path, options = {}, retry = true, csrfRetry = true
     if (!isFormData) headers['Content-Type'] = 'application/json';
     if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
     if (csrfToken) headers['X-CSRF-Token'] = csrfToken;
+    const actingFarm = getActingFarmId();
+    if (actingFarm && FARM_SCOPED_PREFIXES.some((p) => path === p || path.startsWith(p + '/') || path.startsWith(p + '?'))) {
+      headers['X-Farm-Id'] = actingFarm;
+    }
     Object.assign(headers, options.headers || {});
 
     const res = await fetch(`${BASE}${path}`, {
@@ -545,6 +565,15 @@ export const api = {
     request(`/contracts/${contractId}/simulate`, { method: 'POST', body: { method, args } }),
   getBudget: () => request('/wallet/budget'),
   setBudget: (monthly_budget) => request('/wallet/budget', { method: 'PATCH', body: { monthly_budget } }),
+
+  // Farm staff
+  getFarmTeam: () => request('/farm-team'),
+  inviteFarmStaff: (email, roles) => request('/farm-team/invitations', { method: 'POST', body: { email, roles } }),
+  updateFarmStaff: (id, roles) => request(`/farm-team/${id}`, { method: 'PATCH', body: { roles } }),
+  removeFarmStaff: (id) => request(`/farm-team/${id}`, { method: 'DELETE' }),
+  getFarmActivity: () => request('/farm-team/activity'),
+  getMyFarmMemberships: () => request('/farm-team/memberships'),
+  acceptFarmInvitation: (token) => request('/farm-team/accept', { method: 'POST', body: { token } }),
 
   getListingReport: (params = {}) => request(`/listing-report${toQs(params)}`),
 

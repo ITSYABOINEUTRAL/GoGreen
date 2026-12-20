@@ -376,6 +376,7 @@ registerRoute('/', '/products', require('./flashSales'));
 registerRoute('/', '/products/:id/calendar', require('./calendar'));
 registerRoute('/', '/calendar', require('./calendar'));
 registerRoute('/', '/harvest-plans', require('./harvestPlans'));
+registerRoute('/', '/farm-team', require('./farmTeam'));
 const listingReportRoutes = require('./listingReport');
 registerRoute('/', '/listing-events', listingReportRoutes.eventsRouter);
 registerRoute('/', '/listing-report', listingReportRoutes.reportRouter);
