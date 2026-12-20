@@ -76,6 +76,21 @@ router.post('/', auth, async (req, res) => {
   }
 });
 
+// PATCH /api/batches/:id/status — mark a batch active, recalled or withdrawn
+router.patch('/:id/status', auth, async (req, res) => {
+  if (!requireFarmer(req, res)) return;
+  const status = req.body.status;
+  if (!['active', 'recalled', 'withdrawn'].includes(status)) {
+    return err(res, 400, "status must be 'active', 'recalled' or 'withdrawn'", 'validation_error');
+  }
+  const { rowCount } = await db.query(
+    'UPDATE harvest_batches SET status = $1 WHERE id = $2 AND farmer_id = $3',
+    [status, req.params.id, req.user.id],
+  );
+  if (!rowCount) return err(res, 404, 'Batch not found or not yours', 'not_found');
+  res.json({ success: true, data: { id: Number(req.params.id), status } });
+});
+
 // GET /api/batches/:batchId/verify — public, no auth required
 router.get('/:batchId/verify', async (req, res) => {
   const { batchId } = req.params;

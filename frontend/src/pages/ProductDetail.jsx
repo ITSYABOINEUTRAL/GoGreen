@@ -48,6 +48,7 @@ import { usePaymentLink } from '../hooks/usePaymentLink';
 import { addRecentlyViewed } from '../utils/recentlyViewed';
 import { useNetwork } from '../context/NetworkContext';
 import { availabilityState, availabilityBadge, canOrderNow } from '../utils/availability';
+import BatchTrace from '../components/BatchTrace';
 
 const s = {
   page: { maxWidth: 640, margin: "40px auto", padding: 16 },
@@ -1275,6 +1276,8 @@ export default function ProductDetail() {
             </div>
           );
         })()}
+
+        <BatchTrace productId={product.id} />
 
         {product.pricing_type === 'weight' ? (
           <div style={{ marginBottom: 20 }}>

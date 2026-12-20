@@ -125,6 +125,8 @@ const SPA_ENDPOINTS = [
   ['post', '/products/{id}/adjust-stock', 'adjustStock'],
   ['get', '/products/{id}/adjustments', 'getInventoryAdjustments'],
   ['get', '/products/categories', 'getCategories'],
+  ['get', '/products/{id}/trace', 'getProductTrace'],
+  ['patch', '/batches/{id}/status', 'setBatchStatus'],
   ['post', '/products/import', 'importProductsPreview'],
   ['post', '/products/import/confirm', 'importProductsConfirm'],
   ['get', '/products/mine/list', 'getMyProducts'],

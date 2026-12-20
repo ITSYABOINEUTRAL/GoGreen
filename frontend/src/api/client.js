@@ -311,6 +311,8 @@ export const api = {
   getHarvestBatches: () => request('/batches'),
   getBatchesByFarmer: (farmerId) => request(`/batches?farmer_id=${farmerId}`),
   createHarvestBatch: (body) => request('/batches', { method: 'POST', body }),
+  setBatchStatus: (id, status) => request(`/batches/${id}/status`, { method: 'PATCH', body: { status } }),
+  getProductTrace: (id) => request(`/products/${id}/trace`),
   restockProduct: (id, quantity) => request(`/products/${id}/restock`, { method: 'PATCH', body: { quantity } }),
   deleteProduct: (id) => request(`/products/${id}`, { method: 'DELETE' }),
   updateProduct: (id, body) => request(`/products/${id}`, { method: 'PATCH', body }),

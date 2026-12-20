@@ -927,6 +927,33 @@ router.get('/:id/stock-stream', async (req, res) => {
  *           application/json:
  *             schema: { $ref: '#/components/schemas/Error' }
  */
+// GET /api/products/:id/trace — buyer-facing provenance for the product's batch.
+// A response allowlist: only the farm name, harvest date, location, an opaque
+// batch reference (the batch UUID) and the batch state. Internal batch ids,
+// certification documents, notes and farmer contact data are never returned.
+router.get('/:id/trace', async (req, res) => {
+  const { rows } = await db.query(
+    `SELECT hb.uuid, hb.harvest_date, hb.location, hb.status, u.name AS farm_name
+     FROM products p
+     JOIN harvest_batches hb ON hb.id = p.batch_id
+     JOIN users u ON u.id = p.farmer_id
+     WHERE p.id = $1`,
+    [req.params.id],
+  );
+  if (!rows[0]) return err(res, 404, 'No trace record for this product', 'not_found');
+  const b = rows[0];
+  res.json({
+    success: true,
+    data: {
+      farm_name: b.farm_name,
+      harvest_date: b.harvest_date,
+      location: b.location || null,
+      batch_ref: b.uuid,
+      state: b.status || 'active',
+    },
+  });
+});
+
 // GET /api/products/:id/batches — public traceability endpoint
 router.get('/:id/batches', async (req, res) => {
   const productId = parseInt(req.params.id, 10);
