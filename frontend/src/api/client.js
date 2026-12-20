@@ -452,6 +452,12 @@ export const api = {
   bulkUpdatePrices: (updates, adjustment_percent) =>
     request('/products/bulk-price', { method: 'PATCH', body: { updates, adjustment_percent } }),
 
+  bulkEditListings: (body) => request('/products/bulk-edit', { method: 'POST', body }),
+  getListingHistory: (params = {}) => {
+    const qs = new URLSearchParams(params).toString();
+    return request(`/products/history${qs ? `?${qs}` : ''}`);
+  },
+
   getAnalytics: () => request('/analytics/farmer'),
   getForecast: () => request('/analytics/farmer/forecast'),
   getWaitlistAnalytics: () => request('/analytics/farmer/waitlist'),

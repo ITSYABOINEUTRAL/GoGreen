@@ -122,6 +122,8 @@ const SPA_ENDPOINTS = [
   ['post', '/products', 'createProduct'],
   ['post', '/products/bulk', 'uploadProductsCsv'],
   ['patch', '/products/bulk-price', 'bulkUpdatePrices'],
+  ['post', '/products/bulk-edit', 'bulkEditListings'],
+  ['get', '/products/history', 'getListingHistory'],
   ['get', '/products/categories', 'getCategories'],
   ['post', '/products/import', 'importProductsPreview'],
   ['post', '/products/import/confirm', 'importProductsConfirm'],
