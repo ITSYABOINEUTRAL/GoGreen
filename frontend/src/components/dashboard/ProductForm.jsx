@@ -1,5 +1,6 @@
 import React, { useState, useRef } from 'react';
 import ImageCropModal from '../ImageCropModal';
+import ListingPreview from './ListingPreview';
 import { api } from '../../api/client';
 import { useXlmRate } from '../../utils/useXlmRate';
 import { useTranslation } from 'react-i18next';
@@ -58,6 +59,7 @@ export default function ProductForm({ harvestBatches, onProductAdded }) {
   const [msg, setMsg] = useState(null);
   const [formErrors, setFormErrors] = useState({});
 
+  const [showPreview, setShowPreview] = useState(false);
   const [batchForm, setBatchForm] = useState({ batch_code: '', harvest_date: '', notes: '' });
   const [batchMsg, setBatchMsg] = useState(null);
 
@@ -473,6 +475,16 @@ export default function ProductForm({ harvestBatches, onProductAdded }) {
         )}
         <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp" style={{ display: 'none' }} onChange={handleFileChange} />
         {imageErr && <div style={s.imgErr}>{imageErr}</div>}
+
+        <button
+          type="button"
+          style={{ ...s.btn, width: '100%', marginTop: 8, background: '#fff', color: '#2d6a4f', border: '1px solid #2d6a4f' }}
+          onClick={() => setShowPreview(v => !v)}
+          aria-expanded={showPreview}
+        >
+          {showPreview ? 'Hide buyer preview' : 'Preview as a buyer'}
+        </button>
+        {showPreview && <ListingPreview form={form} imageSrc={previewUrl || imageUrl} />}
 
         <button style={{ ...s.btn, width: '100%', marginTop: 8 }} type="submit" disabled={uploading || Object.keys(formErrors).length > 0}>
           {uploading ? t('dashboard.uploading') : t('dashboard.listProduct')}
