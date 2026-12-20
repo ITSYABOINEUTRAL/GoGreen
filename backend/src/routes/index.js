@@ -375,6 +375,7 @@ registerRoute('/', '/products', require('./productVideos'));
 registerRoute('/', '/products', require('./flashSales'));
 registerRoute('/', '/products/:id/calendar', require('./calendar'));
 registerRoute('/', '/calendar', require('./calendar'));
+registerRoute('/', '/harvest-plans', require('./harvestPlans'));
 registerRoute('/', '/products', require('./productShare'));
 registerRoute('/', '/products/market', require('./market'));
 registerRoute('/', '/auth', require('./emailVerification'));

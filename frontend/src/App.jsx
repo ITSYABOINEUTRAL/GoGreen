@@ -21,6 +21,7 @@ import { getLocaleDirection } from './i18n';
 const LoginPage = lazy(() => import('./pages/Auth').then(m => ({ default: m.LoginPage })));
 const RegisterPage = lazy(() => import('./pages/Auth').then(m => ({ default: m.RegisterPage })));
 const Dashboard = lazy(() => import('./pages/Dashboard'));
+const HarvestCalendar = lazy(() => import('./pages/HarvestCalendar'));
 const Marketplace = lazy(() => import('./pages/Marketplace'));
 const Compare = lazy(() => import('./pages/Compare'));
 const ProductDetail = lazy(() => import('./pages/ProductDetail'));
@@ -100,6 +101,7 @@ export function AppContent() {
             <Route path="/compare" element={<Compare />} />
             <Route path="/product/:id" element={<ProductDetail />} />
             <Route path="/dashboard" element={<PrivateRoute role="farmer"><Dashboard /></PrivateRoute>} />
+            <Route path="/harvest-calendar" element={<PrivateRoute role="farmer"><HarvestCalendar /></PrivateRoute>} />
             <Route path="/wallet" element={<PrivateRoute><Wallet /></PrivateRoute>} />
             <Route path="/orders" element={<PrivateRoute><Orders /></PrivateRoute>} />
             <Route path="/subscriptions" element={<PrivateRoute role="buyer"><Subscriptions /></PrivateRoute>} />

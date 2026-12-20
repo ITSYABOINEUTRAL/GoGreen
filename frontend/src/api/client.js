@@ -545,6 +545,16 @@ export const api = {
     request(`/contracts/${contractId}/simulate`, { method: 'POST', body: { method, args } }),
   getBudget: () => request('/wallet/budget'),
   setBudget: (monthly_budget) => request('/wallet/budget', { method: 'PATCH', body: { monthly_budget } }),
+
+  // Harvest plans (forecasts, separate from sellable stock)
+  getHarvestPlans: (filters = {}) => request(`/harvest-plans${toQs(filters)}`),
+  createHarvestPlan: (body) => request('/harvest-plans', { method: 'POST', body }),
+  updateHarvestPlan: (id, body) => request(`/harvest-plans/${id}`, { method: 'PATCH', body }),
+  cancelHarvestPlan: (id) => request(`/harvest-plans/${id}`, { method: 'DELETE' }),
+  confirmHarvest: (id, confirmed_quantity) =>
+    request(`/harvest-plans/${id}/confirm`, { method: 'POST', body: { confirmed_quantity } }),
+  createDraftListingFromPlan: (id, price) =>
+    request(`/harvest-plans/${id}/draft-listing`, { method: 'POST', body: { price } }),
   withdrawFunds: (destination, amount) => request('/wallet/withdraw', { method: 'POST', body: { destination, amount } }),
   getContractEvents: (contractId, params = {}) => request(`/contracts/${contractId}/events${toQs(params)}`),
 
