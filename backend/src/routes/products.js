@@ -14,6 +14,7 @@ const AutomaticOrderProcessor = require('../services/AutomaticOrderProcessor');
 const WaitlistService = require('../services/WaitlistService');
 const logger = require('../logger');
 const { stockClients, broadcastStockUpdate } = require('../utils/stockUpdates');
+const batchAllocations = require('../utils/batchAllocations');
 
 
 const VALID_ALLERGENS = ['gluten', 'nuts', 'dairy', 'eggs', 'soy', 'shellfish'];
@@ -207,12 +208,18 @@ router.get('/:id', async (req, res) => {
     return err(res, 404, 'Product not yet available', 'not_yet_available');
   }
 
+  const supply = product.batch_tracked
+    ? await batchAllocations.listingSummary(product.id)
+    : { hasAllocations: false, sellable: 0 };
+
   res.json({
     success: true,
     data: {
       ...product,
       avg_rating: product.avg_rating ?? 0,
       review_count: product.review_count ?? 0,
+      // Units still held by the listing's harvest batches; null when it has none.
+      batch_sellable_quantity: supply.hasAllocations ? supply.sellable : null,
     },
   });
 });

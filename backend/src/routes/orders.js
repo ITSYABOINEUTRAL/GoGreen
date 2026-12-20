@@ -44,6 +44,7 @@ const {
 const { getTierPrice, reserveCoupon, releaseCoupon } = require('./coupons');
 const { checkGeoFence, checkCoordinateGeoFence } = require('../utils/geocheck');
 const { broadcastStockUpdate } = require('../utils/stockUpdates');
+const batchAllocations = require('../utils/batchAllocations');
 const { couponNowExpression } = require('../utils/couponTime');
 const { decryptUserSecretKey } = require('../utils/crypto');
 
@@ -73,12 +74,19 @@ async function getEffectiveUnitPrice(product, productId, quantity) {
   return getTierPrice(productId, quantity);
 }
 
-async function restoreProductStock(productId, quantity) {
+async function restoreProductStock(productId, quantity, batchTracked = false) {
   const { rows } = await db.query(
     'UPDATE products SET quantity = quantity + $1 WHERE id = $2 RETURNING quantity',
     [quantity, productId]
   );
   if (rows[0]) broadcastStockUpdate(productId, rows[0].quantity);
+  if (batchTracked) {
+    try {
+      await batchAllocations.restore(productId, quantity);
+    } catch (e) {
+      logger.error('[orders] Failed to restore batch allocation', { productId, error: e.message });
+    }
+  }
 }
 
 // GET /api/orders/fee-preview
@@ -570,6 +578,14 @@ router.post('/', auth, requireEmailVerified, orderRateLimit, validate.order, asy
       return res.status(402).json({ success: false, message: 'Insufficient XLM balance', code: 'insufficient_balance' });
   }
 
+  // A listing supplied by harvest batches can only sell what its batches hold.
+  if (product.batch_tracked) {
+    const batchSupply = await batchAllocations.listingSummary(product_id);
+    if (batchSupply.hasAllocations && quantity > batchSupply.sellable) {
+      return err(res, 409, `Only ${batchSupply.sellable} unit(s) are available from the harvest batches for this listing`, 'batch_stock_exceeded');
+    }
+  }
+
   const { rows: reservedRows, rowCount: stockReserved } = await db.query(
     `UPDATE products
      SET quantity = quantity - $1
@@ -584,6 +600,13 @@ router.post('/', auth, requireEmailVerified, orderRateLimit, validate.order, asy
   );
   if (!stockReserved) return err(res, 409, 'Insufficient stock or product no longer available', 'out_of_stock');
   if (reservedRows[0]) broadcastStockUpdate(product_id, reservedRows[0].quantity);
+  if (product.batch_tracked) {
+    try {
+      await batchAllocations.consume(product_id, quantity);
+    } catch (e) {
+      logger.error('[orders] Failed to record batch allocation sale', { productId: product_id, error: e.message });
+    }
+  }
 
   let orderRows;
   try {
@@ -594,7 +617,7 @@ router.post('/', auth, requireEmailVerified, orderRateLimit, validate.order, asy
     ));
   } catch (error) {
     try {
-      await restoreProductStock(product_id, quantity);
+      await restoreProductStock(product_id, quantity, !!product.batch_tracked);
     } catch (restoreError) {
       logger.error('[orders] Failed to restore stock after order insert failure', {
         productId: product_id,
@@ -614,7 +637,7 @@ router.post('/', auth, requireEmailVerified, orderRateLimit, validate.order, asy
     } catch (error) {
       await db.query('UPDATE orders SET status = $1 WHERE id = $2', ['failed', orderId]);
       try {
-        await restoreProductStock(product_id, quantity);
+        await restoreProductStock(product_id, quantity, !!product.batch_tracked);
       } catch (restoreError) {
         logger.error('[orders] Failed to restore stock after SEP-0007 setup failure', {
           productId: product_id,
@@ -823,11 +846,11 @@ router.post('/', auth, requireEmailVerified, orderRateLimit, validate.order, asy
     if (usePathPayment) {
       // Path payment orders must not be persisted on failure — delete the pending row
       await db.query('DELETE FROM orders WHERE id = $1', [orderId]);
-      await restoreProductStock(product_id, quantity);
+      await restoreProductStock(product_id, quantity, !!product.batch_tracked);
       return res.status(402).json({ success: false, code: 'no_payment_path', message: e.message || 'Path payment could not be completed' });
     }
     await db.query('UPDATE orders SET status = $1 WHERE id = $2', ['failed', orderId]);
-    await restoreProductStock(product_id, quantity);
+    await restoreProductStock(product_id, quantity, !!product.batch_tracked);
 
     if (e.code === 'account_not_found') {
       return res.status(402).json({ success: false, message: 'Please fund your wallet before purchasing', code: 'unfunded_account', orderId });

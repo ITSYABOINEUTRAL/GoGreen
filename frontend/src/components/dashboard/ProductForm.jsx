@@ -60,7 +60,8 @@ export default function ProductForm({ harvestBatches, onProductAdded }) {
   const [formErrors, setFormErrors] = useState({});
 
   const [showPreview, setShowPreview] = useState(false);
-  const [batchForm, setBatchForm] = useState({ batch_code: '', harvest_date: '', notes: '' });
+  const [batchForm, setBatchForm] = useState({ batch_code: '', harvest_date: '', notes: '', quantity: '' });
+  const [batchUnits, setBatchUnits] = useState('');
   const [batchMsg, setBatchMsg] = useState(null);
 
   const [imageFile, setImageFile] = useState(null);
@@ -149,8 +150,13 @@ export default function ProductForm({ harvestBatches, onProductAdded }) {
       return;
     }
     try {
-      await api.createHarvestBatch({ batch_code: code, harvest_date: date, notes: batchForm.notes.trim() || undefined });
-      setBatchForm({ batch_code: '', harvest_date: '', notes: '' });
+      await api.createHarvestBatch({
+        batch_code: code,
+        harvest_date: date,
+        notes: batchForm.notes.trim() || undefined,
+        quantity: batchForm.quantity !== '' ? parseInt(batchForm.quantity, 10) : undefined,
+      });
+      setBatchForm({ batch_code: '', harvest_date: '', notes: '', quantity: '' });
       setBatchMsg({ type: 'ok', text: 'Harvest batch created.' });
       onProductAdded?.();
     } catch (err) {
@@ -204,7 +210,7 @@ export default function ProductForm({ harvestBatches, onProductAdded }) {
 
       const batchId = form.batch_id ? parseInt(form.batch_id, 10) : undefined;
 
-      await api.createProduct({
+      const created = await api.createProduct({
         ...form,
         price: parseFloat(form.price),
         quantity: parseInt(form.quantity),
@@ -224,7 +230,16 @@ export default function ProductForm({ harvestBatches, onProductAdded }) {
         available_until: form.available_until || undefined,
         batch_id: Number.isFinite(batchId) ? batchId : undefined,
       });
-      setMsg({ type: 'ok', text: t('dashboard.productListedOk') });
+      let allocationNote = '';
+      if (Number.isFinite(batchId) && batchUnits !== '' && created?.id) {
+        try {
+          await api.setBatchAllocation({ product_id: created.id, batch_id: batchId, quantity: parseInt(batchUnits, 10) });
+        } catch (allocErr) {
+          allocationNote = ` The listing was created, but the batch allocation failed: ${allocErr.message}`;
+        }
+      }
+      setMsg({ type: 'ok', text: t('dashboard.productListedOk') + allocationNote });
+      setBatchUnits('');
       setForm({ ...EMPTY_FORM });
       removeImage();
       onProductAdded?.();
@@ -274,9 +289,16 @@ export default function ProductForm({ harvestBatches, onProductAdded }) {
         <select id="pf-batch" aria-label="Harvest batch" style={s.input} value={form.batch_id} onChange={e => setForm({ ...form, batch_id: e.target.value })}>
           <option value="">No batch</option>
           {harvestBatches.map(b => (
-            <option key={b.id} value={b.id}>{b.batch_code} — {b.harvest_date}</option>
+            <option key={b.id} value={b.id}>{b.batch_code} — {b.harvest_date}{b.quantity != null ? ` (${b.quantity - (b.allocated_quantity || 0)} free)` : ''}</option>
           ))}
         </select>
+
+        {form.batch_id && (
+          <>
+            <label style={s.label} htmlFor="pf-batch-units">Units supplied by this batch (optional)</label>
+            <input id="pf-batch-units" aria-label="Units supplied by this batch" style={s.input} type="number" min="1" step="1" value={batchUnits} onChange={e => setBatchUnits(e.target.value)} placeholder="Set the batch quantity first" />
+          </>
+        )}
 
         {batchMsg && (
           <div style={{ ...s.msg, marginBottom: 12, background: batchMsg.type === 'ok' ? '#d8f3dc' : '#fee', color: batchMsg.type === 'ok' ? '#2d6a4f' : '#c0392b' }}>
@@ -293,6 +315,10 @@ export default function ProductForm({ harvestBatches, onProductAdded }) {
           <div>
             <label style={s.label} htmlFor="pf-batch-harvest-date">Harvest date</label>
             <input id="pf-batch-harvest-date" aria-label="Harvest date" style={s.input} type="date" value={batchForm.harvest_date} onChange={e => setBatchForm(f => ({ ...f, harvest_date: e.target.value }))} />
+          </div>
+          <div>
+            <label style={s.label} htmlFor="pf-batch-quantity">Units harvested (optional)</label>
+            <input id="pf-batch-quantity" aria-label="Units harvested" style={s.input} type="number" min="0" step="1" value={batchForm.quantity} onChange={e => setBatchForm(f => ({ ...f, quantity: e.target.value }))} />
           </div>
           <div style={{ gridColumn: '1 / -1' }}>
             <label style={s.label} htmlFor="pf-batch-notes">Notes (optional)</label>

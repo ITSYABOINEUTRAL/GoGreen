@@ -422,6 +422,7 @@ registerRoute('/', '/admin/reviews', reviewRoutes.adminRouter);
 registerRoute('/', '/products', reviewRoutes.productRouter);
 registerRoute('/', '/network', require('./network'));
 registerRoute('/', '/batches', require('./batches'));
+registerRoute('/', '/batch-allocations', require('./batchAllocations'));
 registerRoute('/', '/products', require('./productVideos'));
 registerRoute('/', '/wallet', require('./walletBudget'));
 registerRoute('/', '/products/market', require('./market'));

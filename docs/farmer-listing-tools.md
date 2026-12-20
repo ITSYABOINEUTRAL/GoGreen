@@ -31,3 +31,30 @@ Rules, applied per listing:
 Each saved listing writes its new quantity and a `listing_history` row in one
 transaction. Read the history with `GET /api/products/history` (optional
 `product_id` and `limit`).
+
+## Harvest batch allocations (#355)
+
+A batch can record how many units it yielded (`harvest_batches.quantity`, set
+when the batch is created or with `PATCH /api/batches/:id/quantity`). A farmer
+then sets aside units of it for a listing:
+
+| Call | Purpose |
+| --- | --- |
+| `GET /api/batch-allocations?product_id=N` | allocations and the listing's sellable quantity |
+| `PUT /api/batch-allocations` | `{ product_id, batch_id, quantity }`: create or resize an allocation |
+| `DELETE /api/batch-allocations/:productId/:batchId` | release the unsold units |
+
+Rules:
+
+- The listing and the batch must both belong to the caller.
+- An allocation cannot exceed the batch's unallocated quantity (`quantity` minus
+  everything allocated to any listing) and cannot be lowered below what was sold.
+- The listing's sellable quantity from batches is the sum of
+  `quantity - sold_quantity` over its allocations. `GET /api/products/:id`
+  returns it as `batch_sellable_quantity`, or `null` for a listing with no
+  allocations.
+- When a listing has allocations, an order cannot exceed that sellable quantity
+  (`409 batch_stock_exceeded`). A listing without allocations behaves as before.
+- A unit reserved by an order is taken from the oldest batch first. When stock is restored
+  after a failed order, units go back to the newest batch first. Sold units stay
+  on the allocation, so releasing a batch keeps the link for traceability.
