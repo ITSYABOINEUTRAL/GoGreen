@@ -2,6 +2,7 @@ import React, { useEffect, useState, useCallback, useRef, lazy, Suspense } from 
 import { useNavigate } from "react-router-dom";
 import { Helmet } from "react-helmet-async";
 import { api } from "../api/client";
+import { trackImpressions } from "../utils/listingEvents";
 import { useAuth } from "../context/AuthContext";
 import { useFavorites } from "../context/FavoritesContext";
 import { useCompare } from "../context/CompareContext";
@@ -371,6 +372,8 @@ function filtersKey(f) {
 export default function Marketplace() {
   const { t, i18n } = useTranslation();
   const [products, setProducts] = useState([]);
+  // Anonymous impression counts for the farmers' performance report.
+  useEffect(() => { trackImpressions(products.map((p) => p.id)); }, [products]);
   const [auctions, setAuctions] = useState([]);
   const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [loading, setLoading] = useState(false);

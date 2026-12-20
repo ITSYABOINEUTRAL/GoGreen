@@ -26,3 +26,30 @@ Farmers plan upcoming harvests without affecting what buyers can purchase.
 
 All routes require a farmer account and only ever read or change the caller's
 own plans.
+
+## Listing performance report (`/listing-report`)
+
+A private report of how each of a farmer's listings is doing over a date
+range.
+
+| Metric | Definition |
+|---|---|
+| Impressions | Times the listing was shown in marketplace results. |
+| Views | Times the listing's detail page was opened. |
+| Cart additions | Orders placed for the listing. GoGreen has no separate cart, so placing an order is the add-to-cart step. |
+| Completed orders | Those orders that were paid (status `paid`, `processing`, `shipped` or `delivered`). |
+
+- **Date range.** `GET /api/listing-report?from=YYYY-MM-DD&to=YYYY-MM-DD`.
+  Both days are inclusive and are UTC calendar days (from 00:00:00 on `from` to
+  23:59:59 on `to`). The default is the last 30 days; the maximum is one year.
+- **Scope and privacy.** Only the signed-in farmer's own listings are
+  returned, as counts. No buyer, user or network identifier is returned, and
+  the event table (`listing_events`, migration `047`) stores none.
+- **No double counting.** The browser sends one random event id per listing
+  and type for the session, and the server keeps one row per
+  (listing, type, event id). A page refresh, a retried request or a double
+  submit stores the event once. Orders are counted from the orders table, so a
+  retry cannot add to them.
+- **Collection.** `POST /api/listing-events` takes `{ type, events: [{ product_id, event_id }] }`
+  (up to 50 events). It is public and anonymous, accepts only existing
+  listings and replies `202`.

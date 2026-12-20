@@ -546,6 +546,8 @@ export const api = {
   getBudget: () => request('/wallet/budget'),
   setBudget: (monthly_budget) => request('/wallet/budget', { method: 'PATCH', body: { monthly_budget } }),
 
+  getListingReport: (params = {}) => request(`/listing-report${toQs(params)}`),
+
   // Harvest plans (forecasts, separate from sellable stock)
   getHarvestPlans: (filters = {}) => request(`/harvest-plans${toQs(filters)}`),
   createHarvestPlan: (body) => request('/harvest-plans', { method: 'POST', body }),
