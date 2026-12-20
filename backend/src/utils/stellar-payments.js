@@ -22,7 +22,7 @@ async function wrapWithFeeBump(innerTx, feeAccountSecret) {
  * @returns {Promise<string>} Transaction hash
  * @throws {{ code: 'account_not_found' }} if the sender account is not funded
  */
-async function sendPayment({ senderSecret, receiverPublicKey, amount, memo, requestId }) {
+async function sendPayment({ senderSecret, receiverPublicKey, amount, memo, requestId, idempotencyKey }) {
   const senderKeypair = StellarSdk.Keypair.fromSecret(senderSecret);
   let senderAccount;
   try {
@@ -81,15 +81,53 @@ async function sendPayment({ senderSecret, receiverPublicKey, amount, memo, requ
     txToSubmit = await wrapWithFeeBump(transaction, feeAccountSecret);
   }
 
-  const result = await server.submitTransaction(txToSubmit);
+  let result;
+  try {
+    result = await server.submitTransaction(txToSubmit);
+  } catch (error) {
+    // Classify the failure so callers can tell a definite rejection (safe to
+    // retry with a fresh attempt) from an uncertain outcome (must reconcile).
+    const status = error?.response?.status;
+    const resultCodes = error?.response?.data?.extras?.result_codes;
+    const definite =
+      status === 400 ||
+      (resultCodes && (resultCodes.transaction || resultCodes.operations));
+    const err = new Error(error.message || 'Stellar payment submission failed');
+    err.code = definite ? 'payment_rejected' : 'payment_uncertain';
+    err.definite = Boolean(definite);
+    err.idempotencyKey = idempotencyKey || null;
+    err.txHash = transaction.hash().toString('hex');
+    err.resultCodes = resultCodes || null;
+    throw err;
+  }
   logger.info('stellar_payment_submitted', {
     requestId: requestId || null,
+    idempotencyKey: idempotencyKey || null,
     txHash: result.hash,
     from: senderKeypair.publicKey(),
     to: receiverPublicKey,
     amount,
   });
   return result.hash;
+}
+
+/**
+ * Reconciles an uncertain payment submission by looking the transaction up on
+ * the network. Returns the hash when the payment landed, or null when the
+ * network has no record of it (so a fresh attempt may be made).
+ * @param {string} txHash
+ * @returns {Promise<string|null>}
+ */
+async function reconcilePayment(txHash) {
+  if (!txHash) return null;
+  try {
+    const tx = await server.transactions().transaction(txHash).call();
+    if (tx && tx.successful) return tx.hash;
+    return null;
+  } catch (error) {
+    if (error?.response?.status === 404) return null;
+    throw error;
+  }
 }
 
 /**
