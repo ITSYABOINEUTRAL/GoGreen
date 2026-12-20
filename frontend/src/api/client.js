@@ -294,6 +294,10 @@ function toQs(params = {}) {
 }
 
 export const api = {
+  getProductPriceAlerts: () => request('/product-price-alerts'),
+  saveProductPriceAlert: (body) => request('/product-price-alerts', { method: 'POST', body }),
+  updateProductPriceAlert: (id, body) => request(`/product-price-alerts/${id}`, { method: 'PATCH', body }),
+  deleteProductPriceAlert: (id) => request(`/product-price-alerts/${id}`, { method: 'DELETE' }),
   getNetwork: () => request('/network'),
   register: (body) => request('/auth/register', { method: 'POST', body }),
   login: (body) => request('/auth/login', { method: 'POST', body }),

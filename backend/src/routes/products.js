@@ -489,6 +489,7 @@ router.patch('/:id', auth, async (req, res) => {
 
   if (updates.price !== undefined) {
     await db.query('INSERT INTO price_history (product_id, price) VALUES ($1, $2)', [req.params.id, updates.price]);
+    await require('./productPriceAlerts').evaluatePriceCrossing(Number(req.params.id), updates.price);
   }
 
   await cache.delByPattern('products:*');

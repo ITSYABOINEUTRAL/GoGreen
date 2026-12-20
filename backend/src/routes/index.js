@@ -412,6 +412,7 @@ registerRoute('/', '/streams', require('./streams'));
 registerRoute('/', '/products/bulk', require('./bulkUpload'));
 registerRoute('/', '/coupons', require('./coupons'));
 registerRoute('/', '/alerts', require('./alerts'));
+registerRoute('/', '/product-price-alerts', require('./productPriceAlerts'));
 registerRoute('/', '/bundles', require('./bundles'));
 registerRoute('/', '/farmers', require('./bundleDiscounts'));
 registerRoute('/', '/products/import', require('./productImport'));
