@@ -1,0 +1,7 @@
+CREATE TABLE IF NOT EXISTS farmer_fulfillment_settings (
+ farmer_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+ pickup_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+ delivery_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+ delivery_fee NUMERIC NOT NULL DEFAULT 0 CHECK(delivery_fee >= 0),
+ pickup_instructions TEXT
+);

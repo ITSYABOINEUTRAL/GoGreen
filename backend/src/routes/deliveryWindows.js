@@ -4,6 +4,24 @@ const db = require('../db/schema');
 const auth = require('../middleware/auth');
 const { err } = require('../middleware/error');
 
+router.get('/settings', auth, async (req, res) => {
+  if (req.user.role !== 'farmer') return err(res, 403, 'Only farmers can manage fulfillment settings', 'forbidden');
+  let { rows } = await db.query('SELECT * FROM farmer_fulfillment_settings WHERE farmer_id=$1', [req.user.id]);
+  if (!rows[0]) ({ rows } = await db.query('INSERT INTO farmer_fulfillment_settings (farmer_id) VALUES ($1) RETURNING *', [req.user.id]));
+  res.json({ success: true, data: rows[0] });
+});
+
+router.put('/settings', auth, async (req, res) => {
+  if (req.user.role !== 'farmer') return err(res, 403, 'Only farmers can manage fulfillment settings', 'forbidden');
+  const pickup = !!req.body.pickup_enabled, delivery = !!req.body.delivery_enabled;
+  const fee = Number(req.body.delivery_fee ?? 0);
+  if ((!pickup && !delivery) || !Number.isFinite(fee) || fee < 0) return err(res, 400, 'Enable pickup or delivery and provide a non-negative delivery fee', 'validation_error');
+  const { rows } = await db.query(`INSERT INTO farmer_fulfillment_settings (farmer_id,pickup_enabled,delivery_enabled,delivery_fee,pickup_instructions)
+    VALUES ($1,$2,$3,$4,$5) ON CONFLICT (farmer_id) DO UPDATE SET pickup_enabled=EXCLUDED.pickup_enabled, delivery_enabled=EXCLUDED.delivery_enabled, delivery_fee=EXCLUDED.delivery_fee, pickup_instructions=EXCLUDED.pickup_instructions RETURNING *`,
+    [req.user.id, db.isPostgres ? pickup : Number(pickup), db.isPostgres ? delivery : Number(delivery), fee, String(req.body.pickup_instructions || '').slice(0, 500)]);
+  res.json({ success: true, data: rows[0] });
+});
+
 router.get('/', async (req, res) => {
   const farmerId = Number.parseInt(req.query.farmer_id, 10);
   if (!Number.isInteger(farmerId)) return err(res, 400, 'farmer_id is required', 'validation_error');
