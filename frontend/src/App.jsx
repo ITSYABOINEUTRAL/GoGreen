@@ -23,6 +23,7 @@ const RegisterPage = lazy(() => import('./pages/Auth').then(m => ({ default: m.R
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 const HarvestCalendar = lazy(() => import('./pages/HarvestCalendar'));
 const ListingReport = lazy(() => import('./pages/ListingReport'));
+const Reconciliation = lazy(() => import('./pages/Reconciliation'));
 const Team = lazy(() => import('./pages/Team'));
 const Marketplace = lazy(() => import('./pages/Marketplace'));
 const Compare = lazy(() => import('./pages/Compare'));
@@ -105,6 +106,7 @@ export function AppContent() {
             <Route path="/dashboard" element={<PrivateRoute role="farmer"><Dashboard /></PrivateRoute>} />
             <Route path="/team" element={<PrivateRoute><Team /></PrivateRoute>} />
             <Route path="/listing-report" element={<PrivateRoute role="farmer"><ListingReport /></PrivateRoute>} />
+            <Route path="/reconciliation" element={<PrivateRoute role="farmer"><Reconciliation /></PrivateRoute>} />
             <Route path="/harvest-calendar" element={<PrivateRoute role="farmer"><HarvestCalendar /></PrivateRoute>} />
             <Route path="/wallet" element={<PrivateRoute><Wallet /></PrivateRoute>} />
             <Route path="/orders" element={<PrivateRoute><Orders /></PrivateRoute>} />

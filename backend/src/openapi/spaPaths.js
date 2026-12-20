@@ -99,6 +99,7 @@ const SPA_ENDPOINTS = [
   ['get', '/favorites/check/{productId}', 'checkFavorite'],
   ['delete', '/favorites/{productId}', 'removeFavorite'],
   ['get', '/market/xlm-usdc', 'getMarketRate'],
+  ['get', '/reconciliation', 'getReconciliation'],
   ['get', '/messages/unread-count', 'getUnreadMessageCount'],
   ['get', '/network', 'getNetwork'],
   ['delete', '/notifications/subscribe', 'unsubscribePush'],

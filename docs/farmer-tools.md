@@ -93,3 +93,23 @@ but the server decides.
 other than GET) is recorded with the acting staff account, method, path and
 time. The owner sees it under *Staff activity* (`GET /api/farm-team/activity`).
 At most 25 staff per farm.
+
+## Revenue and order reconciliation (#360)
+
+`GET /api/reconciliation?from=YYYY-MM-DD&to=YYYY-MM-DD&tz=Area/City` (add `&format=csv`
+for a file). The **Reconciliation** page in the farmer menu shows it with a CSV button.
+
+- **Rows:** one per completed (paid, processing, shipped, delivered) or refunded order of
+  your own listings. Pending and failed orders are excluded.
+- **Dates:** an order is in the period when its creation time, in the chosen time zone, is
+  on a calendar day from `from` to `to`, both included. The zone and range are in the
+  response and on the first line of the CSV.
+- **Amounts:** gross = order total; fee = the platform fee for that total
+  (`PLATFORM_FEE_PERCENT`, 0 if not set); refund = the whole total of a refunded order;
+  net = gross - fee - refund. This system records no partial adjustments, so
+  `adjustments` is always 0.
+- **Payout status:** `refunded`; `in escrow` while escrow is funded; otherwise
+  `paid directly`, because the buyer's payment goes straight to the farmer's wallet.
+- **Trace:** each row has the order id (linking to the order) and the Stellar transaction hash.
+- **Access:** the query is scoped to the signed-in farmer's listings, so another farmer's
+  orders can never appear.

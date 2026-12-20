@@ -380,6 +380,7 @@ registerRoute('/', '/farm-team', require('./farmTeam'));
 const listingReportRoutes = require('./listingReport');
 registerRoute('/', '/listing-events', listingReportRoutes.eventsRouter);
 registerRoute('/', '/listing-report', listingReportRoutes.reportRouter);
+registerRoute('/', '/reconciliation', require('./reconciliation'));
 registerRoute('/', '/products', require('./productShare'));
 registerRoute('/', '/products/market', require('./market'));
 registerRoute('/', '/auth', require('./emailVerification'));

@@ -576,6 +576,19 @@ export const api = {
   acceptFarmInvitation: (token) => request('/farm-team/accept', { method: 'POST', body: { token } }),
 
   getListingReport: (params = {}) => request(`/listing-report${toQs(params)}`),
+  getReconciliation: (params = {}) => request(`/reconciliation${toQs(params)}`),
+  downloadReconciliationCsv: async (params = {}) => {
+    const headers = {};
+    if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+    const res = await fetch(`${BASE}/reconciliation${toQs({ ...params, format: 'csv' })}`, { credentials: 'include', headers });
+    if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.message || d.error || 'Download failed'); }
+    const url = URL.createObjectURL(await res.blob());
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `reconciliation-${params.from}-to-${params.to}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  },
 
   // Harvest plans (forecasts, separate from sellable stock)
   getHarvestPlans: (filters = {}) => request(`/harvest-plans${toQs(filters)}`),
