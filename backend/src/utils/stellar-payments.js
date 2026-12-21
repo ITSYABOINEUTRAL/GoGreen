@@ -300,6 +300,47 @@ function getPathPaymentSendMax(sourceAmount, slippagePercent = 0.5) {
 }
 
 /**
+ * Builds a time-bounded path-payment quote for a buyer.
+ * The quote is what the buyer reviews before signing: send amount, expected
+ * receive amount, maximum send amount (slippage bound) and expiry.
+ * @param {{ sourceAssetCode: string, sourceAssetIssuer?: string, destAmount: number|string, slippagePct?: number, ttlSeconds?: number }} params
+ * @returns {Promise<object>} quote
+ */
+async function getPathPaymentQuote({ sourceAssetCode, sourceAssetIssuer, destAmount, slippagePct, ttlSeconds }) {
+  const slippage = Number.isFinite(Number(slippagePct))
+    ? Number(slippagePct)
+    : parseFloat(process.env.PATH_PAYMENT_SLIPPAGE_PCT ?? '0.5');
+  const ttl = Number.isFinite(Number(ttlSeconds))
+    ? Number(ttlSeconds)
+    : parseInt(process.env.PATH_PAYMENT_QUOTE_TTL_SECONDS ?? '30', 10);
+  const estimate = await getPathPaymentEstimate({ sourceAssetCode, sourceAssetIssuer, destAmount });
+  const sendAmount = parseFloat(Number(estimate.sourceAmount).toFixed(7));
+  const sendMax = getPathPaymentSendMax(sendAmount, slippage);
+  const expiresAt = new Date(Date.now() + ttl * 1000).toISOString();
+  return {
+    source_asset: sourceAssetCode,
+    source_asset_issuer: sourceAssetIssuer || null,
+    dest_asset: 'XLM',
+    send_amount: sendAmount,
+    dest_amount: parseFloat(Number(destAmount).toFixed(7)),
+    send_max: sendMax,
+    slippage_pct: slippage,
+    path: estimate.path,
+    expires_at: expiresAt,
+  };
+}
+
+/**
+ * Returns true when a quote's expiry timestamp is in the past.
+ * @param {string|number|Date} expiresAt
+ */
+function isQuoteExpired(expiresAt) {
+  if (!expiresAt) return true;
+  const ms = expiresAt instanceof Date ? expiresAt.getTime() : Date.parse(expiresAt);
+  return !Number.isFinite(ms) || ms <= Date.now();
+}
+
+/**
  * Queries Horizon for the best path to receive `destAmount` XLM by spending `sourceAssetCode`.
  * @param {{ sourceAssetCode: string, sourceAssetIssuer?: string, destAmount: number|string }} params
  * @returns {Promise<{ sourceAmount: number, path: object[] }>}

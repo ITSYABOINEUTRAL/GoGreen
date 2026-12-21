@@ -23,6 +23,7 @@ const { claimBalance } = require('../utils/stellar-payments');
 const { err } = require('../middleware/error');
 const config = require('../config');
 const { decryptUserSecretKey } = require('../utils/crypto');
+const { getSupportedAssets, assetIdentity } = require('../utils/supported-assets');
 
 const BASE_RESERVE_XLM = 1;
 
