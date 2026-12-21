@@ -442,7 +442,7 @@ const UUID_V4_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9
 router.post('/', auth, requireEmailVerified, orderRateLimit, validate.order, async (req, res) => {
   if (req.user.role !== 'buyer') return err(res, 403, 'Only buyers can place orders', 'forbidden');
 
-  const { product_id, quantity, address_id, coupon_code, use_soroban_escrow, custom_price, weight, source_asset, bundle_id, source_asset_code, source_asset_issuer, max_source_amount } = req.body;
+  const { product_id, quantity, address_id, coupon_code, use_soroban_escrow, custom_price, weight, source_asset, bundle_id, source_asset_code, source_asset_issuer, max_source_amount, reservation_id, checkout_group_id } = req.body;
 
   // Resolve path-payment asset from flat fields (preferred) or legacy nested object
   const _sourceAssetCode = source_asset_code || (source_asset && source_asset.code);
@@ -511,7 +511,7 @@ router.post('/', auth, requireEmailVerified, orderRateLimit, validate.order, asy
     if (availableUntil < now)
       return err(res, 410, 'Product availability period has ended', 'product_unavailable');
   }
-  if (Number(product.quantity) < quantity)
+  if (!reservation_id && Number(product.quantity) < quantity)
     return err(res, 409, 'Insufficient stock for this product', 'out_of_stock');
 
   // Flash sale timing — server time is the source of truth
@@ -669,6 +669,7 @@ router.post('/', auth, requireEmailVerified, orderRateLimit, validate.order, asy
       return res.status(402).json({ success: false, message: 'Insufficient XLM balance', code: 'insufficient_balance' });
   }
 
+  let reservedRows = [];
   // A listing supplied by harvest batches can only sell what its batches hold.
   if (product.batch_tracked) {
     const batchSupply = await batchAllocations.listingSummary(product_id);
@@ -677,20 +678,38 @@ router.post('/', auth, requireEmailVerified, orderRateLimit, validate.order, asy
     }
   }
 
-  const { rows: reservedRows, rowCount: stockReserved } = await db.query(
-    `UPDATE products
-     SET quantity = quantity - $1
-     WHERE id = $2
-       AND quantity >= $1
-       AND active = true
-       AND (available_from IS NULL OR is_preorder = true OR available_from <= CURRENT_TIMESTAMP)
-       AND (available_until IS NULL OR available_until >= CURRENT_TIMESTAMP)
-       AND (best_before IS NULL OR best_before >= CURRENT_DATE)
-     RETURNING quantity`,
-    [quantity, product_id]
-  );
-  if (!stockReserved) return err(res, 409, 'Insufficient stock or product no longer available', 'out_of_stock');
-  if (reservedRows[0]) broadcastStockUpdate(product_id, reservedRows[0].quantity);
+  if (reservation_id) {
+    const reservationExpiryPredicate = db.isPostgres ? 'expires_at > CURRENT_TIMESTAMP' : 'datetime(expires_at) > CURRENT_TIMESTAMP';
+    const { rows: holdRows } = await db.query(
+      `SELECT id FROM inventory_reservations WHERE id = $1 AND buyer_id = $2 AND ${reservationExpiryPredicate}`,
+      [reservation_id, req.user.id]
+    );
+    if (!holdRows.length) return err(res, 409, 'Inventory reservation expired or is unavailable', 'reservation_expired');
+    const { rows: consumedRows } = await db.query(
+      `UPDATE inventory_reservation_items SET status = 'consumed'
+       WHERE reservation_id = $1 AND product_id = $2 AND quantity = $3 AND status = 'active'
+       RETURNING product_id`,
+      [reservation_id, product_id, quantity]
+    );
+    if (!consumedRows.length) return err(res, 409, 'Reservation does not include this product and quantity', 'reservation_mismatch');
+  } else {
+    const { rows, rowCount: stockReserved } = await db.query(
+      `UPDATE products
+       SET quantity = quantity - $1
+       WHERE id = $2
+         AND quantity >= $1
+         AND active = true
+         AND (available_from IS NULL OR is_preorder = true OR available_from <= CURRENT_TIMESTAMP)
+         AND (available_until IS NULL OR available_until >= CURRENT_TIMESTAMP)
+         AND (best_before IS NULL OR best_before >= CURRENT_DATE)
+       RETURNING quantity`,
+      [quantity, product_id]
+    );
+    reservedRows = rows;
+    if (!stockReserved) return err(res, 409, 'Insufficient stock or product no longer available', 'out_of_stock');
+    if (reservedRows[0]) broadcastStockUpdate(product_id, reservedRows[0].quantity);
+  }
+
   if (product.batch_tracked) {
     try {
       await batchAllocations.consume(product_id, quantity);
@@ -702,9 +721,9 @@ router.post('/', auth, requireEmailVerified, orderRateLimit, validate.order, asy
   let orderRows;
   try {
     ({ rows: orderRows } = await db.query(
-      `INSERT INTO orders (buyer_id, product_id, quantity, total_price, custom_price, status, address_id)
-       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-      [req.user.id, product_id, quantity, totalPrice, custom_price || null, 'pending', address_id || null]
+      `INSERT INTO orders (buyer_id, product_id, quantity, total_price, custom_price, status, address_id, checkout_group_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+      [req.user.id, product_id, quantity, totalPrice, custom_price || null, 'pending', address_id || null, checkout_group_id || null]
     ));
   } catch (error) {
     try {

@@ -140,6 +140,7 @@ export default function ProductDetail() {
   const [qty, setQty] = useState(1);
   const [weight, setWeight] = useState('');
   const [loading, setLoading] = useState(false);
+  const [cartMessage, setCartMessage] = useState('');
   const [result, setResult] = useState(null);
    const [error, setError] = useState('');
    const { usd } = useXlmRate();
@@ -694,6 +695,22 @@ export default function ProductDetail() {
       if (e?.code === 'quote_changed') setQuoteKey((k) => k + 1); // show the new total for confirmation
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function handleAddToCart() {
+    if (!user) return navigate('/login');
+    if (user.role !== 'buyer') return setError('Only buyers can add products to a cart.');
+    if (product.pricing_type === 'weight' || product.pricing_model === 'pwyw' || product.pricing_model === 'donation') {
+      return setError('This listing needs a custom price or weight and cannot be added to the standard cart yet.');
+    }
+    try {
+      const current = await api.getCart();
+      const existing = current.items?.find((item) => Number(item.product_id) === Number(product.id));
+      await api.setCartItem(product.id, Math.min(99, Number(existing?.cart_quantity || 0) + qty));
+      setCartMessage('Added to your cart.');
+    } catch (e) {
+      setError(e.message || 'Could not add this product to your cart.');
     }
   }
 
@@ -1621,6 +1638,12 @@ export default function ProductDetail() {
               {loading && <div className="spinner-sm" style={{ width: 16, height: 16, border: '2px solid rgba(255,255,255,0.3)', borderTopColor: '#fff', borderRadius: '50%', animation: 'spin 0.6s linear infinite' }} />}
               {loading ? t('productDetail.processing') : `${useEscrow ? t('productDetail.payToEscrow') : t('productDetail.buyNow')} · ${sourceAsset && pathEstimate ? `~${pathEstimate.sourceAmount.toFixed(4)} ${pathEstimate.sourceCode}` : `${total} XLM`}`}
             </button>
+            {user?.role === 'buyer' && (
+              <button type="button" style={{ ...s.btn, marginTop: 10, background: '#457b58' }} onClick={handleAddToCart} disabled={loading || qty < 1}>
+                Add to cart
+              </button>
+            )}
+            {cartMessage && <div role="status" style={{ color: '#2d6a4f', marginTop: 8 }}>{cartMessage}</div>}
             {user?.role === 'buyer' && (
               <button style={{ ...s.btn, background: '#1e40af', marginBottom: 12 }} onClick={handleWalletPay} disabled={walletLoading || currentStock === 0}>
                 {walletLoading ? '...' : `💳 Pay with Stellar Wallet · ${total} XLM`}
