@@ -26,8 +26,7 @@ export default function DisputeEvidenceForm({ disputeId, orderId, partyRole, onS
     }
 
     const refs = evidenceRefs
-      .split("
-")
+      .split(/\r?\n/)
       .map((r) => r.trim())
       .filter(Boolean);
 
