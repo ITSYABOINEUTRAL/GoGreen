@@ -1,5 +1,5 @@
 const config = require('../config');
-const { StellarSdk, server, networkPassphrase } = require('./stellar-config');
+const { StellarSdk, server, networkPassphrase, STELLAR_NETWORK } = require('./stellar-config');
 const { getBalance } = require('./stellar-accounts');
 const logger = require('../logger');
 
@@ -276,6 +276,49 @@ function generatePaymentLink({ destination, amount, assetCode, assetIssuer, memo
     ...(memo ? { memo, memo_type: 'text' } : {}),
   });
   return `web+stellar:pay?${params.toString()}`;
+}
+
+/**
+ * Builds an unsigned XLM payment transaction for an external wallet to sign.
+ * The server never sees a secret key: it only returns the XDR envelope plus the
+ * human-readable payment details the buyer must review before signing.
+ * @param {{ sourcePublicKey: string, destination: string, amount: number|string, memo?: string }} params
+ * @returns {Promise<{ xdr: string, network: string, networkPassphrase: string, destination: string, amount: string, memo: string|null, assetCode: string }>}
+ */
+async function buildUnsignedPaymentTransaction({ sourcePublicKey, destination, amount, memo }) {
+  const sourceAccount = await server.loadAccount(sourcePublicKey);
+  const builder = new StellarSdk.TransactionBuilder(sourceAccount, {
+    fee: StellarSdk.BASE_FEE,
+    networkPassphrase,
+  }).addOperation(
+    StellarSdk.Operation.payment({
+      destination,
+      asset: StellarSdk.Asset.native(),
+      amount: String(amount),
+    })
+  );
+  if (memo) builder.addMemo(StellarSdk.Memo.text(memo));
+  const transaction = builder.setTimeout(30 * 60).build();
+  return {
+    xdr: transaction.toXDR(),
+    network: STELLAR_NETWORK,
+    networkPassphrase,
+    destination,
+    amount: String(amount),
+    memo: memo || null,
+    assetCode: 'XLM',
+  };
+}
+
+/**
+ * Submits a transaction envelope that was signed by an external wallet.
+ * @param {string} signedXdr
+ * @returns {Promise<{ hash: string, successful: boolean }>}
+ */
+async function submitSignedTransaction(signedXdr) {
+  const transaction = StellarSdk.TransactionBuilder.fromXDR(signedXdr, networkPassphrase);
+  const result = await server.submitTransaction(transaction);
+  return { hash: result.hash, successful: result.successful !== false };
 }
 
 /**
@@ -629,6 +672,8 @@ module.exports = {
   parseOrderMemo,
   findIncomingPaymentsByMemo,
   generatePaymentLink,
+  buildUnsignedPaymentTransaction,
+  submitSignedTransaction,
   getPlatformFeeInfo,
   getPathPaymentSendMax,
   getPathPaymentEstimate,

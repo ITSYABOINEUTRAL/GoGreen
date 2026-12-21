@@ -1,11 +1,20 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { api } from '../api/client';
 
+// Trusted mapping from configured network name to explorer destination.
+// Unknown/unsupported networks are intentionally absent so no misleading link
+// is ever rendered.
+const EXPLORER_NETWORKS = {
+  mainnet: { path: 'public', label: 'Mainnet' },
+  testnet: { path: 'testnet', label: 'Testnet' },
+};
+
 const NetworkContext = createContext({
   network: null,
   loading: false,
   error: null,
   explorerUrl: () => null,
+  explorerNetworkLabel: null,
   refresh: () => {},
 });
 
@@ -39,13 +48,24 @@ export function NetworkProvider({ children }) {
     return cancel;
   }, [fetchNetwork]);
 
+  const explorerNetwork = EXPLORER_NETWORKS[network] || null;
+
   const explorerUrl = (type, id) => {
-    if (network === null) return null;
-    return `https://stellar.expert/explorer/${network === 'mainnet' ? 'public' : 'testnet'}/${type}/${encodeURIComponent(id)}`;
+    if (!explorerNetwork || !type || !id) return null;
+    return `https://stellar.expert/explorer/${explorerNetwork.path}/${type}/${encodeURIComponent(id)}`;
   };
 
   return (
-    <NetworkContext.Provider value={{ network, loading, error, explorerUrl, refresh: fetchNetwork }}>
+    <NetworkContext.Provider
+      value={{
+        network,
+        loading,
+        error,
+        explorerUrl,
+        explorerNetworkLabel: explorerNetwork ? explorerNetwork.label : null,
+        refresh: fetchNetwork,
+      }}
+    >
       {children}
     </NetworkContext.Provider>
   );
