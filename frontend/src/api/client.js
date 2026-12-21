@@ -215,6 +215,22 @@ function endSession() {
 // needing a specific endpoint wrapper that happens to forward
 // { timeoutMs, signal } through.
 
+// Farm staff work "as" a farm by sending X-Farm-Id. Only the paths a staff
+// role can ever use get the header; the server decides what is allowed.
+const FARM_SCOPED_PREFIXES = ['/products', '/batches', '/calendar', '/harvest-plans', '/orders', '/analytics', '/listing-report'];
+const FARM_KEY = 'gogreen:actingFarmId';
+
+export function getActingFarmId() {
+  try { return sessionStorage.getItem(FARM_KEY); } catch { return null; }
+}
+
+export function setActingFarmId(id) {
+  try {
+    if (id) sessionStorage.setItem(FARM_KEY, String(id));
+    else sessionStorage.removeItem(FARM_KEY);
+  } catch { /* storage unavailable: stay as the account owner */ }
+}
+
 export async function request(path, options = {}, retry = true, csrfRetry = true) {
   const method = (options.method || 'GET').toUpperCase();
   const needsCsrf = MUTATING.includes(method) && !CSRF_EXEMPT.includes(path);
@@ -230,6 +246,10 @@ export async function request(path, options = {}, retry = true, csrfRetry = true
     if (!isFormData) headers['Content-Type'] = 'application/json';
     if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
     if (csrfToken) headers['X-CSRF-Token'] = csrfToken;
+    const actingFarm = getActingFarmId();
+    if (actingFarm && FARM_SCOPED_PREFIXES.some((p) => path === p || path.startsWith(p + '/') || path.startsWith(p + '?'))) {
+      headers['X-Farm-Id'] = actingFarm;
+    }
     Object.assign(headers, options.headers || {});
 
     const res = await fetch(`${BASE}${path}`, {
@@ -317,6 +337,10 @@ export const api = {
   deleteProductDraft: (id) => request(`/product-drafts/${id}`, { method: 'DELETE' }),
   setBatchStatus: (id, status) => request(`/batches/${id}/status`, { method: 'PATCH', body: { status } }),
   getProductTrace: (id) => request(`/products/${id}/trace`),
+  setBatchQuantity: (id, quantity) => request(`/batches/${id}/quantity`, { method: 'PATCH', body: { quantity } }),
+  getBatchAllocations: (productId) => request(`/batch-allocations?product_id=${productId}`),
+  setBatchAllocation: (body) => request('/batch-allocations', { method: 'PUT', body }),
+  releaseBatchAllocation: (productId, batchId) => request(`/batch-allocations/${productId}/${batchId}`, { method: 'DELETE' }),
   restockProduct: (id, quantity) => request(`/products/${id}/restock`, { method: 'PATCH', body: { quantity } }),
   deleteProduct: (id) => request(`/products/${id}`, { method: 'DELETE' }),
   updateProduct: (id, body) => request(`/products/${id}`, { method: 'PATCH', body }),
@@ -460,6 +484,11 @@ export const api = {
 
   adjustStock: (id, body) => request(`/products/${id}/adjust-stock`, { method: 'POST', body }),
   getInventoryAdjustments: (id, page = 1) => request(`/products/${id}/adjustments?page=${page}`),
+  bulkEditListings: (body) => request('/products/bulk-edit', { method: 'POST', body }),
+  getListingHistory: (params = {}) => {
+    const qs = new URLSearchParams(params).toString();
+    return request(`/products/history${qs ? `?${qs}` : ''}`);
+  },
 
   getAnalytics: () => request('/analytics/farmer'),
   getForecast: () => request('/analytics/farmer/forecast'),
@@ -554,6 +583,40 @@ export const api = {
     request(`/contracts/${contractId}/simulate`, { method: 'POST', body: { method, args } }),
   getBudget: () => request('/wallet/budget'),
   setBudget: (monthly_budget) => request('/wallet/budget', { method: 'PATCH', body: { monthly_budget } }),
+
+  // Farm staff
+  getFarmTeam: () => request('/farm-team'),
+  inviteFarmStaff: (email, roles) => request('/farm-team/invitations', { method: 'POST', body: { email, roles } }),
+  updateFarmStaff: (id, roles) => request(`/farm-team/${id}`, { method: 'PATCH', body: { roles } }),
+  removeFarmStaff: (id) => request(`/farm-team/${id}`, { method: 'DELETE' }),
+  getFarmActivity: () => request('/farm-team/activity'),
+  getMyFarmMemberships: () => request('/farm-team/memberships'),
+  acceptFarmInvitation: (token) => request('/farm-team/accept', { method: 'POST', body: { token } }),
+
+  getListingReport: (params = {}) => request(`/listing-report${toQs(params)}`),
+  getReconciliation: (params = {}) => request(`/reconciliation${toQs(params)}`),
+  downloadReconciliationCsv: async (params = {}) => {
+    const headers = {};
+    if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+    const res = await fetch(`${BASE}/reconciliation${toQs({ ...params, format: 'csv' })}`, { credentials: 'include', headers });
+    if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.message || d.error || 'Download failed'); }
+    const url = URL.createObjectURL(await res.blob());
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `reconciliation-${params.from}-to-${params.to}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  },
+
+  // Harvest plans (forecasts, separate from sellable stock)
+  getHarvestPlans: (filters = {}) => request(`/harvest-plans${toQs(filters)}`),
+  createHarvestPlan: (body) => request('/harvest-plans', { method: 'POST', body }),
+  updateHarvestPlan: (id, body) => request(`/harvest-plans/${id}`, { method: 'PATCH', body }),
+  cancelHarvestPlan: (id) => request(`/harvest-plans/${id}`, { method: 'DELETE' }),
+  confirmHarvest: (id, confirmed_quantity) =>
+    request(`/harvest-plans/${id}/confirm`, { method: 'POST', body: { confirmed_quantity } }),
+  createDraftListingFromPlan: (id, price) =>
+    request(`/harvest-plans/${id}/draft-listing`, { method: 'POST', body: { price } }),
   withdrawFunds: (destination, amount) => request('/wallet/withdraw', { method: 'POST', body: { destination, amount } }),
   getContractEvents: (contractId, params = {}) => request(`/contracts/${contractId}/events${toQs(params)}`),
 

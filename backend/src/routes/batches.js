@@ -31,7 +31,8 @@ router.get('/', auth, async (req, res) => {
   }
 
   const { rows } = await db.query(
-    `SELECT id, uuid, farmer_id, batch_code, harvest_date, location, certifications, notes, qr_code_url, created_at
+    `SELECT id, uuid, farmer_id, batch_code, harvest_date, location, certifications, notes, qr_code_url, created_at, quantity,
+            COALESCE((SELECT SUM(a.quantity) FROM batch_allocations a WHERE a.batch_id = harvest_batches.id), 0) AS allocated_quantity
      FROM harvest_batches
      WHERE farmer_id = $1
      ORDER BY harvest_date DESC, created_at DESC`,
@@ -50,6 +51,14 @@ router.post('/', auth, async (req, res) => {
   const location = req.body.location != null ? sanitizeText(String(req.body.location)) : null;
   const certifications = req.body.certifications != null ? sanitizeText(String(req.body.certifications)) : null;
 
+  let batchQuantity = null;
+  if (req.body.quantity !== undefined && req.body.quantity !== null && req.body.quantity !== '') {
+    batchQuantity = Number(req.body.quantity);
+    if (!Number.isInteger(batchQuantity) || batchQuantity < 0) {
+      return err(res, 400, 'quantity must be a non-negative whole number', 'validation_error');
+    }
+  }
+
   if (!batchCode) return err(res, 400, 'batch_code is required', 'validation_error');
   if (!harvestDate || !/^\d{4}-\d{2}-\d{2}$/.test(harvestDate)) {
     return err(res, 400, 'harvest_date is required as YYYY-MM-DD', 'validation_error');
@@ -62,10 +71,10 @@ router.post('/', auth, async (req, res) => {
 
   try {
     const { rows } = await db.query(
-      `INSERT INTO harvest_batches (uuid, farmer_id, batch_code, harvest_date, location, certifications, notes, qr_code_url)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-       RETURNING id, uuid, farmer_id, batch_code, harvest_date, location, certifications, notes, qr_code_url, created_at`,
-      [batchUuid, req.user.id, batchCode, harvestDate, location, certifications, notes, qrCodeUrl],
+      `INSERT INTO harvest_batches (uuid, farmer_id, batch_code, harvest_date, location, certifications, notes, qr_code_url, quantity)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+       RETURNING id, uuid, farmer_id, batch_code, harvest_date, location, certifications, notes, qr_code_url, created_at, quantity`,
+      [batchUuid, req.user.id, batchCode, harvestDate, location, certifications, notes, qrCodeUrl, batchQuantity],
     );
     res.status(201).json({ success: true, data: rows[0] });
   } catch (e) {
@@ -89,6 +98,27 @@ router.patch('/:id/status', auth, async (req, res) => {
   );
   if (!rowCount) return err(res, 404, 'Batch not found or not yours', 'not_found');
   res.json({ success: true, data: { id: Number(req.params.id), status } });
+});
+
+// PATCH /api/batches/:id/quantity — set how many units the batch yielded
+router.patch('/:id/quantity', auth, async (req, res) => {
+  if (!requireFarmer(req, res)) return;
+  const id = parseInt(req.params.id, 10);
+  const quantity = Number(req.body.quantity);
+  if (!Number.isInteger(id) || id < 1) return err(res, 400, 'Invalid batch id', 'validation_error');
+  if (!Number.isInteger(quantity) || quantity < 0) return err(res, 400, 'quantity must be a non-negative whole number', 'validation_error');
+
+  const { rows } = await db.query(
+    `SELECT COALESCE((SELECT SUM(a.quantity) FROM batch_allocations a WHERE a.batch_id = hb.id), 0) AS allocated
+     FROM harvest_batches hb WHERE hb.id = $1 AND hb.farmer_id = $2`,
+    [id, req.user.id],
+  );
+  if (!rows[0]) return err(res, 404, 'Batch not found or not yours', 'not_found');
+  if (quantity < Number(rows[0].allocated)) {
+    return err(res, 409, `${rows[0].allocated} unit(s) are already allocated to listings`, 'below_allocated');
+  }
+  await db.query('UPDATE harvest_batches SET quantity = $1 WHERE id = $2', [quantity, id]);
+  res.json({ success: true, data: { id, quantity } });
 });
 
 // GET /api/batches/:batchId/verify — public, no auth required

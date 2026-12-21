@@ -1,0 +1,13 @@
+-- Append-only record of changes farmers make to their listings in bulk.
+CREATE TABLE IF NOT EXISTS listing_history (
+  id         SERIAL PRIMARY KEY,
+  product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+  farmer_id  INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  actor_id   INTEGER NOT NULL REFERENCES users(id),
+  action     TEXT NOT NULL,
+  details    TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_listing_history_product ON listing_history (product_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_listing_history_farmer ON listing_history (farmer_id, created_at);

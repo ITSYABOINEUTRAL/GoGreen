@@ -15,6 +15,8 @@ const AutomaticOrderProcessor = require('../services/AutomaticOrderProcessor');
 const WaitlistService = require('../services/WaitlistService');
 const logger = require('../logger');
 const { stockClients, broadcastStockUpdate } = require('../utils/stockUpdates');
+const batchAllocations = require('../utils/batchAllocations');
+const { evaluateLowStock } = require('../utils/lowStock');
 
 
 const VALID_ALLERGENS = ['gluten', 'nuts', 'dairy', 'eggs', 'soy', 'shellfish'];
@@ -81,6 +83,8 @@ async function listProducts(req, res) {
     : '';
 
   if (available === 'true') conditions.push('p.quantity > 0');
+  // Paused listings (active = false) are hidden from buyers.
+  conditions.push(db.isPostgres ? 'p.active = TRUE' : 'p.active = 1');
   conditions.push(`(p.best_before IS NULL OR p.best_before >= CURRENT_DATE)`);
   const now = db.isPostgres ? 'NOW()' : "datetime('now')";
   // By default only listings inside their window are returned. Buyers browsing
@@ -209,6 +213,10 @@ router.get('/:id', async (req, res) => {
   // (availability_state), so buyers can see when it will be available.
   // Ordering is still refused until it opens unless it is a pre-order.
 
+  const supply = product.batch_tracked
+    ? await batchAllocations.listingSummary(product.id)
+    : { hasAllocations: false, sellable: 0 };
+
   res.json({
     success: true,
     data: {
@@ -216,6 +224,8 @@ router.get('/:id', async (req, res) => {
       avg_rating: product.avg_rating ?? 0,
       review_count: product.review_count ?? 0,
       availability_state: availabilityState(product),
+      // Units still held by the listing's harvest batches; null when it has none.
+      batch_sellable_quantity: supply.hasAllocations ? supply.sellable : null,
     },
   });
 });
@@ -515,6 +525,15 @@ router.patch('/:id', auth, async (req, res) => {
     }
   }
 
+  // Lowering the quantity, or raising the threshold, can cross the alert line.
+  // A threshold of 0 turns alerts off.
+  if (
+    (updates.quantity !== undefined || updates.low_stock_threshold !== undefined) &&
+    newThreshold > 0 && newQty <= newThreshold && !product.low_stock_alerted
+  ) {
+    await evaluateLowStock(req.params.id);
+  }
+
   await cache.delByPattern('products:*');
   res.json({ success: true, message: 'Product updated' });
 });
@@ -581,7 +600,14 @@ async function restockProduct(req, res) {
     if (!product) return err(res, 404, 'Product not found or not yours', 'not_found');
 
     const wasOutOfStock = product.quantity === 0;
-    await db.query('UPDATE products SET quantity = quantity + $1 WHERE id = $2', [quantity, req.params.id]);
+    // Restocking above the threshold re-arms the next low-stock alert.
+    await db.query(
+      `UPDATE products
+       SET quantity = quantity + $1,
+           low_stock_alerted = CASE WHEN quantity + $1 > COALESCE(low_stock_threshold, 0) THEN 0 ELSE low_stock_alerted END
+       WHERE id = $2`,
+      [quantity, req.params.id]
+    );
     await cache.delByPattern('products:*');
 
     let waitlistResults = null;
