@@ -406,6 +406,12 @@ export const api = {
   getOrders: (params = {}) => request(`/orders${toQs(params)}`),
   getSales: (params = {}) => request(`/orders/sales${toQs(params)}`),
   updateOrderStatus: (id, status) => request(`/orders/${id}/status`, { method: 'PATCH', body: { status } }),
+  cancelOrder: (id) => request(`/orders/${id}/cancel`, { method: 'POST' }),
+  updateFulfilledQuantity: (id, fulfilled_quantity) => request(`/orders/${id}/fulfillment`, { method: 'PATCH', body: { fulfilled_quantity } }),
+  createFulfillmentEvent: (id, body) => request(`/orders/${id}/fulfillment-events`, { method: 'POST', body }),
+  getFulfillmentEvents: (id) => request(`/orders/${id}/fulfillment-events`),
+  getCart: () => request('/cart'),
+  setCartItem: (productId, quantity) => request(`/cart/items/${productId}`, { method: 'PUT', body: { quantity } }),
 
   fundEscrow: (orderId) => request(`/orders/${orderId}/escrow`, { method: 'POST' }),
   claimEscrow: (orderId) => request(`/orders/${orderId}/claim`, { method: 'POST' }),

@@ -1078,6 +1078,92 @@ router.get('/:id/status', auth, async (req, res) => {
   res.json({ success: true, ...rows[0] });
 });
 
+router.post('/:id/cancel', auth, async (req, res) => {
+  if (req.user.role !== 'buyer') return err(res, 403, 'Buyers only', 'forbidden');
+  const result = await db.withTransaction(async (tx) => {
+    const { rows } = await tx.query(
+      `UPDATE orders SET buyer_cancelled = 1
+       WHERE id = $1 AND buyer_id = $2 AND status = 'pending' AND buyer_cancelled = 0
+       RETURNING id, product_id, quantity`, [req.params.id, req.user.id]
+    );
+    if (!rows[0]) {
+      const { rows: existing } = await tx.query('SELECT status FROM orders WHERE id = $1 AND buyer_id = $2', [req.params.id, req.user.id]);
+      if (!existing[0]) return { kind: 'missing' };
+      if (['paid', 'processing', 'shipped', 'delivered'].includes(existing[0].status)) return { kind: 'paid' };
+      return { kind: 'conflict' };
+    }
+    const cancelled = rows[0];
+    const { rows: stock } = await tx.query(
+      'UPDATE products SET quantity = quantity + $1 WHERE id = $2 RETURNING quantity',
+      [cancelled.quantity, cancelled.product_id]
+    );
+    return { kind: 'cancelled', orderId: cancelled.id, productId: cancelled.product_id, quantity: stock[0]?.quantity };
+  });
+  if (result.kind === 'missing') return err(res, 404, 'Order not found', 'not_found');
+  if (result.kind === 'paid') return err(res, 409, 'Paid orders must use the return or refund flow', 'use_return_flow');
+  if (result.kind !== 'cancelled') return err(res, 409, 'Order cannot be cancelled', 'invalid_order_state');
+  if (result.quantity != null) broadcastStockUpdate(result.productId, result.quantity);
+  res.json({ success: true, orderId: result.orderId, cancelled: true });
+});
+
+router.patch('/:id/fulfillment', auth, async (req, res) => {
+  if (req.user.role !== 'farmer') return err(res, 403, 'Farmers only', 'forbidden');
+  const quantity = Number(req.body?.fulfilled_quantity);
+  if (!Number.isInteger(quantity) || quantity < 0) return err(res, 400, 'fulfilled_quantity must be a non-negative integer', 'validation_error');
+  const { rows } = await db.query(
+    `UPDATE orders AS o SET fulfilled_quantity = $1
+     WHERE o.id = $2 AND o.status IN ('paid','processing','shipped','delivered')
+       AND EXISTS (SELECT 1 FROM products p WHERE p.id = o.product_id AND p.farmer_id = $3)
+       AND $1 <= o.quantity RETURNING o.id, o.quantity, o.fulfilled_quantity`,
+    [quantity, req.params.id, req.user.id]
+  );
+  if (!rows[0]) return err(res, 404, 'Order not found or quantity exceeds ordered amount', 'not_found');
+  res.json({ success: true, data: { ...rows[0], remaining_quantity: rows[0].quantity - rows[0].fulfilled_quantity } });
+});
+
+// Farmer fulfillment updates and participant-only chronological shipment history.
+router.post('/:id/fulfillment-events', auth, async (req, res) => {
+  if (req.user.role !== 'farmer') return err(res, 403, 'Farmers only', 'forbidden');
+  const { type, carrier_reference, note } = req.body || {};
+  const allowedTypes = ['preparing', 'dispatched', 'handed_off'];
+  if (!allowedTypes.includes(type)) return err(res, 400, 'Invalid fulfillment event type', 'validation_error');
+  if (carrier_reference != null && (typeof carrier_reference !== 'string' || carrier_reference.length > 160)) {
+    return err(res, 400, 'Carrier reference is too long', 'validation_error');
+  }
+  if (note != null && (typeof note !== 'string' || note.length > 1000)) {
+    return err(res, 400, 'Event note is too long', 'validation_error');
+  }
+  const { rows } = await db.query(
+    `SELECT o.id, o.status FROM orders o JOIN products p ON p.id = o.product_id
+     WHERE o.id = $1 AND p.farmer_id = $2`, [req.params.id, req.user.id]
+  );
+  const order = rows[0];
+  if (!order) return err(res, 404, 'Order not found or not yours', 'not_found');
+  const allowed = { paid: ['preparing'], processing: ['preparing', 'dispatched'], shipped: ['dispatched', 'handed_off'] };
+  if (!allowed[order.status]?.includes(type)) return err(res, 409, 'Event is not valid for the current order status', 'invalid_order_state');
+  const { rows: inserted } = await db.query(
+    `INSERT INTO fulfillment_events (order_id, actor_id, event_type, carrier_reference, note)
+     VALUES ($1, $2, $3, $4, $5) RETURNING id, event_type, carrier_reference, note, created_at`,
+    [order.id, req.user.id, type, carrier_reference || null, note || null]
+  );
+  res.status(201).json({ success: true, data: inserted[0] });
+});
+
+router.get('/:id/fulfillment-events', auth, async (req, res) => {
+  const { rows: orders } = await db.query(
+    `SELECT o.id FROM orders o JOIN products p ON p.id = o.product_id
+     WHERE o.id = $1 AND (o.buyer_id = $2 OR p.farmer_id = $2)`,
+    [req.params.id, req.user.id]
+  );
+  if (!orders[0]) return err(res, 404, 'Order not found', 'not_found');
+  const { rows } = await db.query(
+    `SELECT e.id, e.event_type, e.carrier_reference, e.note, e.created_at, u.name AS actor_name
+     FROM fulfillment_events e JOIN users u ON u.id = e.actor_id
+     WHERE e.order_id = $1 ORDER BY e.created_at ASC, e.id ASC`, [req.params.id]
+  );
+  res.json({ success: true, data: rows });
+});
+
 router.patch('/:id/status', auth, validate.updateOrderStatus, async (req, res) => {
   if (req.user.role !== 'farmer') return err(res, 403, 'Farmers only', 'forbidden');
   const { status } = req.body;
