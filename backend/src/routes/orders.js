@@ -442,7 +442,7 @@ const UUID_V4_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9
 router.post('/', auth, requireEmailVerified, orderRateLimit, validate.order, async (req, res) => {
   if (req.user.role !== 'buyer') return err(res, 403, 'Only buyers can place orders', 'forbidden');
 
-  const { product_id, quantity, address_id, coupon_code, use_soroban_escrow, custom_price, weight, source_asset, bundle_id, source_asset_code, source_asset_issuer, max_source_amount, reservation_id, checkout_group_id } = req.body;
+  const { product_id, variant_id, quantity, address_id, coupon_code, use_soroban_escrow, custom_price, weight, source_asset, bundle_id, source_asset_code, source_asset_issuer, max_source_amount, reservation_id, checkout_group_id } = req.body;
 
   // Resolve path-payment asset from flat fields (preferred) or legacy nested object
   const _sourceAssetCode = source_asset_code || (source_asset && source_asset.code);
@@ -488,6 +488,19 @@ router.post('/', auth, requireEmailVerified, orderRateLimit, validate.order, asy
   );
   const product = prodRows[0];
   if (!product) return err(res, 404, 'Product not found', 'not_found');
+  let selectedVariant = null;
+  if (variant_id) {
+    const { rows: variantRows } = await db.query('SELECT * FROM product_variants WHERE id = $1 AND product_id = $2 AND active = true', [variant_id, product_id]);
+    selectedVariant = variantRows[0];
+    if (!selectedVariant) return err(res, 404, 'Product variant not found or inactive', 'variant_unavailable');
+    product.price = Number(selectedVariant.price);
+    product.quantity = Number(selectedVariant.quantity);
+    product.unit = selectedVariant.unit;
+  } else {
+    const { rows: variantRows } = await db.query('SELECT id FROM product_variants WHERE product_id = $1 AND active = true LIMIT 1', [product_id]);
+    if (variantRows.length) return err(res, 400, 'Choose a product variant before ordering', 'variant_required');
+  }
+  if (reservation_id && selectedVariant) return err(res, 400, 'Cart reservations do not support product variants', 'variant_reservation_unsupported');
   if (String(product.farmer_id) === String(req.user.id))
     return err(res, 403, 'You cannot order your own product', 'self_purchase_not_allowed');
   if (product.active === false || product.active === 0)
@@ -693,7 +706,13 @@ router.post('/', auth, requireEmailVerified, orderRateLimit, validate.order, asy
     );
     if (!consumedRows.length) return err(res, 409, 'Reservation does not include this product and quantity', 'reservation_mismatch');
   } else {
-    const { rows, rowCount: stockReserved } = await db.query(
+    const stockResult = selectedVariant
+      ? await db.query(
+        `UPDATE product_variants SET quantity = quantity - $1
+         WHERE id = $2 AND quantity >= $1 AND active = true RETURNING quantity`,
+        [quantity, selectedVariant.id]
+      )
+      : await db.query(
       `UPDATE products
        SET quantity = quantity - $1
        WHERE id = $2
@@ -705,9 +724,10 @@ router.post('/', auth, requireEmailVerified, orderRateLimit, validate.order, asy
        RETURNING quantity`,
       [quantity, product_id]
     );
+    const { rows, rowCount: stockReserved } = stockResult;
     reservedRows = rows;
     if (!stockReserved) return err(res, 409, 'Insufficient stock or product no longer available', 'out_of_stock');
-    if (reservedRows[0]) broadcastStockUpdate(product_id, reservedRows[0].quantity);
+    if (reservedRows[0] && !selectedVariant) broadcastStockUpdate(product_id, reservedRows[0].quantity);
   }
 
   if (product.batch_tracked) {
@@ -718,16 +738,31 @@ router.post('/', auth, requireEmailVerified, orderRateLimit, validate.order, asy
     }
   }
 
+  const restoreReservedStock = async () => {
+    if (selectedVariant) {
+      await db.query('UPDATE product_variants SET quantity = quantity + $1 WHERE id = $2', [quantity, selectedVariant.id]);
+      if (product.batch_tracked) {
+        try {
+          await batchAllocations.restore(product_id, quantity);
+        } catch (e) {
+          logger.error('[orders] Failed to restore batch allocation', { productId: product_id, error: e.message });
+        }
+      }
+      return;
+    }
+    await restoreProductStock(product_id, quantity, !!product.batch_tracked);
+  };
+
   let orderRows;
   try {
     ({ rows: orderRows } = await db.query(
-      `INSERT INTO orders (buyer_id, product_id, quantity, total_price, custom_price, status, address_id, checkout_group_id)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
-      [req.user.id, product_id, quantity, totalPrice, custom_price || null, 'pending', address_id || null, checkout_group_id || null]
+      `INSERT INTO orders (buyer_id, product_id, quantity, total_price, custom_price, status, address_id, product_variant_id, variant_name_snapshot, variant_unit_price, checkout_group_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
+      [req.user.id, product_id, quantity, totalPrice, custom_price || null, 'pending', address_id || null, selectedVariant?.id || null, selectedVariant?.name || null, selectedVariant?.price || null, checkout_group_id || null]
     ));
   } catch (error) {
     try {
-      await restoreProductStock(product_id, quantity, !!product.batch_tracked);
+      await restoreReservedStock();
     } catch (restoreError) {
       logger.error('[orders] Failed to restore stock after order insert failure', {
         productId: product_id,
@@ -747,7 +782,7 @@ router.post('/', auth, requireEmailVerified, orderRateLimit, validate.order, asy
     } catch (error) {
       await db.query('UPDATE orders SET status = $1 WHERE id = $2', ['failed', orderId]);
       try {
-        await restoreProductStock(product_id, quantity, !!product.batch_tracked);
+        await restoreReservedStock();
       } catch (restoreError) {
         logger.error('[orders] Failed to restore stock after SEP-0007 setup failure', {
           productId: product_id,
@@ -956,11 +991,11 @@ router.post('/', auth, requireEmailVerified, orderRateLimit, validate.order, asy
     if (usePathPayment) {
       // Path payment orders must not be persisted on failure — delete the pending row
       await db.query('DELETE FROM orders WHERE id = $1', [orderId]);
-      await restoreProductStock(product_id, quantity, !!product.batch_tracked);
+      await restoreReservedStock();
       return res.status(402).json({ success: false, code: 'no_payment_path', message: e.message || 'Path payment could not be completed' });
     }
     await db.query('UPDATE orders SET status = $1 WHERE id = $2', ['failed', orderId]);
-    await restoreProductStock(product_id, quantity, !!product.batch_tracked);
+    await restoreReservedStock();
 
     if (e.code === 'account_not_found') {
       return res.status(402).json({ success: false, message: 'Please fund your wallet before purchasing', code: 'unfunded_account', orderId });

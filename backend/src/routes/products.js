@@ -16,6 +16,7 @@ const AutomaticOrderProcessor = require('../services/AutomaticOrderProcessor');
 const WaitlistService = require('../services/WaitlistService');
 const logger = require('../logger');
 const { stockClients, broadcastStockUpdate } = require('../utils/stockUpdates');
+const { UNITS, normalizeUnit, unitPrice } = require('../utils/produceUnits');
 const batchAllocations = require('../utils/batchAllocations');
 const { evaluateLowStock } = require('../utils/lowStock');
 
@@ -172,6 +173,7 @@ async function listProducts(req, res) {
     availability_state: availabilityState(p),
     image_url: rewriteImageUrl(p.image_url),
     farmer_avatar: rewriteImageUrl(p.farmer_avatar),
+    normalized_unit_price: unitPrice(p.price, 1, p.unit),
   }));
 
   const payload = { success: true, data: productsWithImages, total, page, limit, totalPages: Math.ceil(total / limit) };
@@ -279,6 +281,8 @@ router.post('/', auth, requireEmailVerified, validate.product, async (req, res) 
   } = req.body;
   const price = parseFloat(req.body.price);
   const quantity = parseInt(req.body.quantity, 10);
+  const normalizedUnit = normalizeUnit(unit || 'unit');
+  if (!Object.prototype.hasOwnProperty.call(UNITS, normalizedUnit)) return err(res, 400, 'Unsupported produce unit', 'invalid_unit');
 
   if (!name || !name.trim()) return err(res, 400, 'Product name is required', 'validation_error');
   if (Number.isNaN(price) || price <= 0) return err(res, 400, 'Price must be a positive number', 'validation_error');
@@ -316,7 +320,7 @@ router.post('/', auth, requireEmailVerified, validate.product, async (req, res) 
     'max_weight', 'min_order_quantity', 'pricing_model', 'min_price', 'low_stock_threshold',
   ];
   const values = [
-    req.user.id, name, description || '', category || 'other', price, quantity, unit || 'unit',
+    req.user.id, name, description || '', category || 'other', price, quantity, normalizedUnit,
     weight_kg ?? 1.0, image_url || null, nutrition ? JSON.stringify(nutrition) : null,
     available_from || null, available_until || null, preorderValue,
     preorder.isPreorder ? preorder.preorderDeliveryDate : null, allergenResult.allergens,
@@ -415,7 +419,10 @@ router.patch('/:id', auth, async (req, res) => {
 
   if (updates.name !== undefined) updates.name = sanitizeText(updates.name);
   if (updates.description !== undefined) updates.description = sanitizeText(updates.description);
-  if (updates.unit !== undefined) updates.unit = sanitizeText(updates.unit);
+  if (updates.unit !== undefined) {
+    updates.unit = normalizeUnit(sanitizeText(updates.unit));
+    if (!Object.prototype.hasOwnProperty.call(UNITS, updates.unit)) return err(res, 400, 'Unsupported produce unit', 'invalid_unit');
+  }
   if (updates.category !== undefined) updates.category = sanitizeText(updates.category);
   if (updates.price !== undefined) {
     updates.price = parseFloat(updates.price);

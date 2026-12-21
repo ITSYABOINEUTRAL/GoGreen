@@ -1,4 +1,5 @@
 const { z } = require('zod');
+const { UNITS, normalizeUnit } = require('../utils/produceUnits');
 
 const WEAK_PASSWORDS = new Set([
   'password',
@@ -71,7 +72,7 @@ module.exports = {
     name: z.string().min(1, 'name is required').trim(),
     price: z.coerce.number().positive('price must be a positive number'),
     quantity: z.coerce.number().int().positive('quantity must be a positive integer'),
-    unit: z.string().trim().optional(),
+    unit: z.string().trim().refine((value) => Object.prototype.hasOwnProperty.call(UNITS, normalizeUnit(value)), 'unit must be a supported produce unit').optional(),
     description: z.string().optional(),
     category: z.string().optional(),
     low_stock_threshold: z.coerce.number().int().nonnegative().optional(),
@@ -109,6 +110,7 @@ module.exports = {
 
   order: validate(z.object({
     product_id: z.coerce.number().int().positive('product_id must be a positive integer').optional(),
+    variant_id: z.coerce.number().int().positive().optional(),
     quantity: z.coerce
       .number()
       .int()

@@ -639,7 +639,7 @@ export default function Orders() {
                     onMouseLeave={() => setHovered(null)}
                   >
                     <div>
-                      <div style={s.name}>{o.product_name}</div>
+                      <div style={s.name}>{o.product_name}{o.variant_name_snapshot ? ` — ${o.variant_name_snapshot}` : ''}</div>
                       {o.checkout_group_id && <div style={s.meta}>Checkout group: {o.checkout_group_id}</div>}
                       <div style={s.meta}>
                         {o.quantity} {o.unit} &nbsp;·&nbsp; from {o.farmer_name}

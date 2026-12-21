@@ -1,0 +1,15 @@
+CREATE TABLE IF NOT EXISTS product_variants (
+  id SERIAL PRIMARY KEY,
+  product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  price NUMERIC NOT NULL CHECK (price > 0),
+  quantity INTEGER NOT NULL DEFAULT 0 CHECK (quantity >= 0),
+  unit TEXT NOT NULL DEFAULT 'unit',
+  active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_product_variants_product ON product_variants(product_id, active);
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS product_variant_id INTEGER REFERENCES product_variants(id);
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS variant_name_snapshot TEXT;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS variant_unit_price NUMERIC;
