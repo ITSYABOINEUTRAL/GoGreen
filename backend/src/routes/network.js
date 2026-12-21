@@ -80,7 +80,30 @@ async function signedFetch(url) {
 // GET /api/network/identity
 // ---------------------------------------------------------------------------
 router.get('/', (_req, res) => {
-  res.json({ network: process.env.STELLAR_NETWORK || 'testnet' });
+  // Derive the reported network from the same trusted config the Stellar
+  // client uses (stellar-config validates STELLAR_NETWORK and the mainnet
+  // confirmation guard). A mismatch or invalid config fails loudly instead of
+  // reporting an unverified network.
+  let config;
+  try {
+    config = require('../utils/stellar-config');
+  } catch (e) {
+    return res.status(500).json({
+      error: 'Stellar network configuration is invalid',
+      detail: e.message,
+    });
+  }
+  const network = config.isTestnet ? 'testnet' : 'mainnet';
+  const expectedPassphrase = config.isTestnet
+    ? config.StellarSdk.Networks.TESTNET
+    : config.StellarSdk.Networks.PUBLIC;
+  if (config.networkPassphrase !== expectedPassphrase) {
+    return res.status(500).json({
+      error: 'Stellar network configuration mismatch',
+      detail: `Configured network "${network}" does not match network passphrase.`,
+    });
+  }
+  res.json({ network, isTestnet: config.isTestnet, networkPassphrase: config.networkPassphrase });
 });
 
 router.get('/identity', (req, res) => {
