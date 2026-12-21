@@ -202,6 +202,161 @@ router.get('/farmer/forecast', async (req, res) => {
   res.json({ success: true, data: forecast });
 });
 
+// Minimum number of distinct farmers in a comparable group before its price
+// range is disclosed. Groups below this threshold are suppressed so that no
+// individual farmer's price can be inferred from the aggregate.
+const MIN_COMPARABLE_SAMPLE = 3;
+
+// Normalize a crop/category label so that "Tomatoes", "tomato" and " TOMATOES "
+// collapse into the same comparable group.
+function normalizeCrop(value) {
+  if (value == null) return 'other';
+  const base = String(value).trim().toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  if (!base) return 'other';
+  return base.endsWith('s') && base.length > 3 ? base.slice(0, -1) : base;
+}
+
+// Normalize a unit label ("KG", "kg ", "kgs") into a single comparable token.
+function normalizeUnit(value) {
+  if (value == null) return 'unit';
+  const base = String(value).trim().toLowerCase().replace(/[^a-z0-9]+/g, '');
+  if (!base) return 'unit';
+  return base.endsWith('s') && base.length > 2 ? base.slice(0, -1) : base;
+}
+
+// Normalize a region label (farmer location) into a comparable token.
+function normalizeRegion(value) {
+  if (value == null) return 'unknown';
+  const base = String(value).trim().toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  return base || 'unknown';
+}
+
+// GET /api/analytics/farmer/price-history
+// Farmer-facing price history: the farmer's own listing price changes over
+// time, plus aggregated comparable price ranges grouped by normalized crop,
+// unit, region and date window. Small groups are suppressed.
+router.get('/farmer/price-history', async (req, res) => {
+  if (req.user.role !== 'farmer') return err(res, 403, 'Farmers only', 'forbidden');
+
+  const farmerId = req.user.id;
+  const days = Math.min(Math.max(parseInt(req.query.days, 10) || 90, 1), 365);
+  const windowDays = Math.min(Math.max(parseInt(req.query.window, 10) || 30, 1), 365);
+
+  const cutoff = db.isPostgres
+    ? `NOW() - INTERVAL '${days} days'`
+    : `datetime('now', '-${days} days')`;
+
+  // 1. The farmer's own listing price changes over time.
+  const { rows: ownRows } = await db.query(
+    `SELECT ph.product_id,
+            p.name AS product_name,
+            p.unit AS unit,
+            ph.price,
+            ph.recorded_at
+     FROM price_history ph
+     JOIN products p ON p.id = ph.product_id
+     WHERE p.farmer_id = $1 AND ph.recorded_at >= ${cutoff}
+     ORDER BY ph.recorded_at ASC`,
+    [farmerId]
+  );
+
+  const ownByProduct = new Map();
+  for (const row of ownRows) {
+    if (!ownByProduct.has(row.product_id)) {
+      ownByProduct.set(row.product_id, {
+        product_id: row.product_id,
+        product_name: row.product_name,
+        unit: row.unit,
+        changes: [],
+      });
+    }
+    ownByProduct.get(row.product_id).changes.push({
+      price: Number(row.price),
+      recorded_at: row.recorded_at,
+    });
+  }
+
+  // 2. Comparable listings across all farmers, grouped by normalized crop,
+  //    unit, region and date window.
+  const { rows: comparableRows } = await db.query(
+    `SELECT p.id AS product_id,
+            p.farmer_id AS farmer_id,
+            p.name AS product_name,
+            p.category AS category,
+            p.price AS price,
+            p.unit AS unit,
+            u.location AS location,
+            p.created_at AS created_at
+     FROM products p
+     JOIN users u ON u.id = p.farmer_id
+     WHERE p.created_at >= ${cutoff}`,
+    []
+  );
+
+  const groups = new Map();
+  for (const row of comparableRows) {
+    const crop = normalizeCrop(row.category || row.product_name);
+    const unit = normalizeUnit(row.unit);
+    const region = normalizeRegion(row.location);
+    const created = new Date(row.created_at);
+    if (Number.isNaN(created.getTime())) continue;
+    const windowStart = new Date(
+      Math.floor(created.getTime() / (windowDays * 86400000)) * windowDays * 86400000
+    );
+    const windowEnd = new Date(windowStart.getTime() + windowDays * 86400000);
+    const key = `${crop}|${unit}|${region}|${windowStart.toISOString()}`;
+    if (!groups.has(key)) {
+      groups.set(key, {
+        crop,
+        unit,
+        region,
+        window_start: windowStart.toISOString(),
+        window_end: windowEnd.toISOString(),
+        prices: [],
+        farmers: new Set(),
+      });
+    }
+    const group = groups.get(key);
+    group.prices.push(Number(row.price));
+    group.farmers.add(row.farmer_id);
+  }
+
+  const comparable = [];
+  for (const group of groups.values()) {
+    const sampleSize = group.farmers.size;
+    // Suppress small groups so no individual farmer's price is exposed.
+    if (sampleSize < MIN_COMPARABLE_SAMPLE) continue;
+    const sorted = group.prices.slice().sort((a, b) => a - b);
+    comparable.push({
+      crop: group.crop,
+      unit: group.unit,
+      region: group.region,
+      window_start: group.window_start,
+      window_end: group.window_end,
+      sample_size: sampleSize,
+      listing_count: sorted.length,
+      min_price: sorted[0],
+      max_price: sorted[sorted.length - 1],
+      median_price: sorted[Math.floor(sorted.length / 2)],
+    });
+  }
+  comparable.sort((a, b) => (a.crop < b.crop ? -1 : a.crop > b.crop ? 1 : 0));
+
+  res.json({
+    success: true,
+    data: {
+      own_price_history: Array.from(ownByProduct.values()),
+      comparable_ranges: comparable,
+      meta: {
+        days,
+        window_days: windowDays,
+        min_sample_size: MIN_COMPARABLE_SAMPLE,
+        suppressed_groups: groups.size - comparable.length,
+      },
+    },
+  });
+});
+
 // GET /api/analytics/farmer/demand-heatmap - Geographic demand heatmap
 router.get('/farmer/demand-heatmap', async (req, res) => {
   if (req.user.role !== 'farmer') return err(res, 403, 'Farmers only', 'forbidden');
