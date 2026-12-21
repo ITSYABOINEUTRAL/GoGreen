@@ -90,6 +90,91 @@ async function restoreProductStock(productId, quantity, batchTracked = false) {
   }
 }
 
+// GET /api/orders/quote — itemized, server-calculated total for a prospective order.
+// Query: product_id, quantity, weight?, custom_price?, coupon_code?
+// There is no delivery charge in this system, so `delivery` is always 0. The
+// platform fee is taken out of the farmer's share, so it is shown but is not
+// added to what the buyer pays. POST /orders recomputes everything itself and
+// rejects a stale `expected_total` (409 quote_changed).
+async function computeQuote(userId, input) {
+  const productId = parseInt(input.product_id, 10);
+  const quantity = parseInt(input.quantity, 10);
+  if (!productId || !(quantity >= 1)) return { status: 400, error: 'product_id and a positive quantity are required', code: 'validation_error' };
+  const { rows } = await db.query('SELECT * FROM products WHERE id = $1', [productId]);
+  const product = rows[0];
+  if (!product) return { status: 404, error: 'Product not found', code: 'not_found' };
+
+  let unitPrice;
+  if (product.pricing_model === 'pwyw' || product.pricing_model === 'donation') {
+    unitPrice = parseFloat(input.custom_price);
+    if (!(unitPrice > 0)) return { status: 400, error: 'custom_price is required for this listing', code: 'validation_error' };
+  } else {
+    unitPrice = await getEffectiveUnitPrice(product, productId, quantity);
+  }
+  let multiplier = quantity;
+  if (product.pricing_type === 'weight') {
+    multiplier = parseFloat(input.weight);
+    if (!(multiplier > 0)) return { status: 400, error: 'weight is required for weight-based products', code: 'validation_error' };
+  }
+  const subtotal = parseFloat((unitPrice * multiplier).toFixed(7));
+
+  let discount = 0;
+  if (input.coupon_code) {
+    const { rows: cRows } = await db.query(
+      `SELECT * FROM coupons WHERE code = $1 AND farmer_id = $2 AND (expires_at IS NULL OR expires_at > ${couponNowExpression(db)}) AND (max_uses IS NULL OR used_count < max_uses)`,
+      [String(input.coupon_code).trim().toUpperCase(), product.farmer_id]
+    );
+    if (!cRows[0]) return { status: 400, error: 'Invalid or expired coupon', code: 'invalid_coupon' };
+    const c = cRows[0];
+    discount = c.discount_type === 'percent'
+      ? parseFloat((subtotal * c.discount_value / 100).toFixed(7))
+      : Math.min(parseFloat(c.discount_value), subtotal);
+  }
+
+  let bundleDiscount = 0;
+  try {
+    const { rows: pending } = await db.query(
+      `SELECT COUNT(DISTINCT product_id) as cnt FROM orders
+       WHERE buyer_id = $1 AND status IN ('paid', 'processing', 'shipped', 'delivered')
+         AND product_id <> $3 AND product_id IN (SELECT id FROM products WHERE farmer_id = $2)`,
+      [userId, product.farmer_id, productId]
+    );
+    const distinct = parseInt(pending[0]?.cnt || 0, 10) + 1;
+    if (distinct >= 2) {
+      const { rows: tiers } = await db.query(
+        'SELECT * FROM bundle_discounts WHERE farmer_id = $1 AND min_products <= $2 ORDER BY min_products DESC LIMIT 1',
+        [product.farmer_id, distinct]
+      );
+      if (tiers[0]) bundleDiscount = parseFloat((((subtotal - discount) * tiers[0].discount_percent) / 100).toFixed(7));
+    }
+  } catch (e) {
+    logger.warn('[orders] Bundle discount lookup failed for quote', { error: e.message });
+  }
+
+  const total = parseFloat((subtotal - discount - bundleDiscount).toFixed(7));
+  const fee = getPlatformFeeInfo(total);
+  return {
+    quote: {
+      product_id: productId,
+      quantity,
+      unit_price: unitPrice,
+      subtotal,
+      coupon_discount: discount,
+      bundle_discount: bundleDiscount,
+      delivery: 0,
+      platform_fee: { percent: fee.feePercent, amount: fee.feeAmount, paid_by: 'farmer' },
+      total,
+      currency: 'XLM',
+    },
+  };
+}
+
+router.get('/quote', auth, async (req, res) => {
+  const result = await computeQuote(req.user.id, req.query);
+  if (result.error) return err(res, result.status, result.error, result.code);
+  res.json({ success: true, data: result.quote });
+});
+
 // GET /api/orders/fee-preview
 router.get('/fee-preview', (req, res) => {
   const amount = parseFloat(req.query.amount);
@@ -548,6 +633,10 @@ router.post('/', auth, requireEmailVerified, orderRateLimit, validate.order, asy
   const totalPrice = parseFloat((subtotal - discount - bundleDiscount).toFixed(7));
   if (totalPrice <= 0)
     return err(res, 422, 'Coupon discount must leave a positive order total', 'zero_order_total');
+  // The buyer confirmed a quote; refuse if the real total has moved since.
+  if (req.body.expected_total != null && Math.abs(parseFloat(req.body.expected_total) - totalPrice) > 1e-7) {
+    return res.status(409).json({ success: false, code: 'quote_changed', message: 'The order total changed. Review the new total and confirm again.', total: totalPrice });
+  }
 
   const usePathPayment = !!(_sourceAssetCode && _sourceAssetCode !== 'XLM');
 

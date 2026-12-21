@@ -8,6 +8,7 @@ const validate = require('../middleware/validate');
 const upload = require('../middleware/upload');
 const { err } = require('../middleware/error');
 const { sanitizeText } = require('../utils/sanitize');
+const { checkGeoFence } = require('../utils/geocheck');
 const { availabilityState } = require('../utils/availability');
 const { rewriteImageUrl } = require('../utils/cdn');
 const { sendBackInStockEmail } = require('../utils/mailer');
@@ -106,15 +107,19 @@ async function listProducts(req, res) {
   let tsRankSelect = '';
   let tsOrderBy = null;
   if (q && q.trim()) {
+    // A query that equals a configured alias also matches that category's listings.
+    const aliasMatch = (n) => `p.category IN (SELECT category_slug FROM category_aliases WHERE LOWER(alias) = LOWER($${n}))`;
     if (db.isPostgres) {
-      conditions.push(`p.search_vector @@ plainto_tsquery('english', $${params.length + 1})`);
-      params.push(q.trim());
-      tsRankSelect = `, ts_rank(p.search_vector, plainto_tsquery('english', $${params.length})) as _ts_rank`;
+      const tsParam = params.length + 1;
+      conditions.push(`(p.search_vector @@ plainto_tsquery('english', $${tsParam}) OR ${aliasMatch(tsParam + 1)})`);
+      params.push(q.trim(), q.trim());
+      tsRankSelect = `, ts_rank(p.search_vector, plainto_tsquery('english', $${tsParam})) as _ts_rank`;
       tsOrderBy = '_ts_rank DESC';
     } else {
       const likeQ = `%${q.trim()}%`;
-      conditions.push(`(p.name LIKE $${params.length + 1} OR p.description LIKE $${params.length + 2})`);
-      params.push(likeQ, likeQ);
+      const base = params.length;
+      conditions.push(`(p.name LIKE $${base + 1} OR p.description LIKE $${base + 2} OR ${aliasMatch(base + 3)})`);
+      params.push(likeQ, likeQ, q.trim());
     }
   }
 
@@ -953,6 +958,25 @@ router.get('/:id/stock-stream', async (req, res) => {
  *           application/json:
  *             schema: { $ref: '#/components/schemas/Error' }
  */
+// GET /api/products/:id/region-availability — can this viewer order the listing?
+// Returns only a status and the farmer's published region codes. The order
+// service stays the final authority and still enforces the restriction.
+router.get('/:id/region-availability', optionalAuth, async (req, res) => {
+  const { rows } = await db.query('SELECT id, allowed_regions FROM products WHERE id = $1', [req.params.id]);
+  if (!rows[0]) return err(res, 404, 'Product not found', 'not_found');
+  let regions = [];
+  try { regions = rows[0].allowed_regions ? JSON.parse(rows[0].allowed_regions) : []; } catch { regions = []; }
+  if (!Array.isArray(regions) || regions.length === 0) {
+    return res.json({ success: true, data: { restricted: false, status: 'unrestricted', regions: [] } });
+  }
+  let buyer = null;
+  if (req.user) buyer = (await db.query('SELECT * FROM users WHERE id = $1', [req.user.id])).rows[0] || null;
+  const { allowed, country } = await checkGeoFence(rows[0], buyer, req.ip || req.socket?.remoteAddress || '');
+  // checkGeoFence fails open when the buyer's country is unknown.
+  const status = country ? (allowed ? 'available' : 'not_available') : 'unknown';
+  res.json({ success: true, data: { restricted: true, status, regions } });
+});
+
 // GET /api/products/:id/trace — buyer-facing provenance for the product's batch.
 // A response allowlist: only the farm name, harvest date, location, an opaque
 // batch reference (the batch UUID) and the batch state. Internal batch ids,

@@ -442,6 +442,7 @@ registerRoute('/', '/auctions', require('./auctions'));
 registerRoute('/', '/disputes', require('./disputes'));
 
 registerRoute('/', '/categories', require('./categories'));
+registerRoute('/', '/category-aliases', require('./categoryAliases'));
 
 // Readiness and detailed probes are available at the root and under both API versions.
 const healthRoutes = require('./health');

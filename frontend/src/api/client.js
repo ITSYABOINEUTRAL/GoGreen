@@ -331,6 +331,8 @@ export const api = {
   getHarvestBatches: () => request('/batches'),
   getBatchesByFarmer: (farmerId) => request(`/batches?farmer_id=${farmerId}`),
   createHarvestBatch: (body) => request('/batches', { method: 'POST', body }),
+  getCategoryAliases: (category) => request(`/category-aliases${category ? `?category=${encodeURIComponent(category)}` : ''}`),
+  getRegionAvailability: (id) => request(`/products/${id}/region-availability`),
   getProductDrafts: () => request('/product-drafts'),
   createProductDraft: (data) => request('/product-drafts', { method: 'POST', body: { data } }),
   saveProductDraft: (id, data) => request(`/product-drafts/${id}`, { method: 'PUT', body: { data } }),
@@ -482,6 +484,7 @@ export const api = {
   bulkUpdatePrices: (updates, adjustment_percent) =>
     request('/products/bulk-price', { method: 'PATCH', body: { updates, adjustment_percent } }),
 
+  getOrderQuote: (params) => request(`/orders/quote?${new URLSearchParams(params).toString()}`),
   adjustStock: (id, body) => request(`/products/${id}/adjust-stock`, { method: 'POST', body }),
   getInventoryAdjustments: (id, page = 1) => request(`/products/${id}/adjustments?page=${page}`),
   bulkEditListings: (body) => request('/products/bulk-edit', { method: 'POST', body }),
