@@ -13,8 +13,9 @@ router.post('/', auth, async (req, res, next) => {
 
     const order_id = req.params.orderId || req.body.order_id;
     const { reason } = req.body;
-    if (!order_id || !reason)
-      return res.status(400).json({ error: 'order_id and reason required' });
+    const requestedQuantity = Number(req.body.quantity ?? 1);
+    if (!order_id || !reason || !Number.isInteger(requestedQuantity) || requestedQuantity < 1)
+      return res.status(400).json({ error: 'order_id, reason, and a positive integer quantity are required' });
 
     const { rows: orderRows } = await db.query(
       'SELECT * FROM orders WHERE id = $1 AND buyer_id = $2',
@@ -24,6 +25,9 @@ router.post('/', auth, async (req, res, next) => {
     if (!order) return res.status(404).json({ error: 'Order not found', code: 'not_found' });
     if (order.status !== 'paid')
       return res.status(400).json({ error: 'Only paid orders can be returned' });
+    const returnableQuantity = Math.max(0, Number(order.quantity) - Number(order.fulfilled_quantity || 0));
+    if (requestedQuantity > returnableQuantity)
+      return res.status(400).json({ error: 'Return quantity exceeds unfulfilled order quantity', returnable_quantity: returnableQuantity });
 
     const { rows: existingRows } = await db.query(
       'SELECT id FROM returns WHERE order_id = $1',
@@ -33,8 +37,8 @@ router.post('/', auth, async (req, res, next) => {
       return res.status(409).json({ error: 'Return request already submitted for this order' });
 
     const { rows: inserted } = await db.query(
-      'INSERT INTO returns (order_id, buyer_id, reason) VALUES ($1, $2, $3) RETURNING id',
-      [order_id, req.user.id, sanitizeText(reason)]
+      'INSERT INTO returns (order_id, buyer_id, reason, return_quantity) VALUES ($1, $2, $3, $4) RETURNING id',
+      [order_id, req.user.id, sanitizeText(reason), requestedQuantity]
     );
 
     res.status(201).json({ id: inserted[0].id, message: 'Return request submitted' });
@@ -50,7 +54,8 @@ router.get('/', auth, async (req, res, next) => {
       return res.status(403).json({ error: 'Only buyers can view their returns' });
 
     const { rows } = await db.query(
-      `SELECT r.*, p.name AS product_name, o.total_price, o.shipping_cost, o.quantity
+      `SELECT r.*, p.name AS product_name, o.total_price, o.shipping_cost, o.quantity,
+              ROUND((o.total_price * r.return_quantity)::numeric / NULLIF(o.quantity, 0), 2) AS estimated_refund
        FROM returns r
        JOIN orders o ON r.order_id = o.id
        JOIN products p ON o.product_id = p.id

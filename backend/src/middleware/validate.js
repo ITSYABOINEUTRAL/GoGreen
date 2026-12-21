@@ -126,6 +126,7 @@ module.exports = {
     weight: z.coerce.number().positive('weight must be a positive number').optional(),
     custom_price: z.coerce.number().positive('custom_price must be a positive number').optional(),
     coupon_code: z.string().optional(),
+    expected_total: z.coerce.number().positive('expected_total must be a positive number').optional(),
     source_asset: z.object({
       code: z.string(),
       issuer: z.string().optional(),
@@ -133,6 +134,8 @@ module.exports = {
     source_asset_code: z.string().optional(),
     source_asset_issuer: z.string().optional(),
     max_source_amount: z.coerce.number().positive('max_source_amount must be a positive number').optional(),
+    reservation_id: z.string().uuid().optional(),
+    checkout_group_id: z.string().uuid().optional(),
     bundle_id: z.coerce.number().int().positive('bundle_id must be a positive integer').optional(),
   }).refine(data => {
     // Either product_id (single product) or bundle_id (bundle) must be provided

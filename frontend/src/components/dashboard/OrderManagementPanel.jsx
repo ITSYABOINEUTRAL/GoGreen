@@ -7,6 +7,7 @@
  */
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { api } from '../../api/client';
 
 const STATUS_COLOR = {
   pending: '#92400e',
@@ -42,6 +43,51 @@ const s = {
   },
   address: { fontSize: 12, color: '#666', marginTop: 4 },
 };
+
+function FarmerLineFulfillment({ order }) {
+  const [quantity, setQuantity] = useState(Number(order.fulfilled_quantity || 0));
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+  async function save() {
+    setBusy(true); setMessage('');
+    try {
+      const result = await api.updateFulfilledQuantity(order.id, Number(quantity));
+      setMessage(`${result.data.fulfilled_quantity} of ${result.data.quantity} units fulfilled.`);
+    } catch (error) { setMessage(error.message || 'Could not update fulfillment.'); }
+    finally { setBusy(false); }
+  }
+  return <div style={{ marginTop: 8 }}>
+    <label>Fulfilled units <input aria-label={`Fulfilled units for order ${order.id}`} type="number" min="0" max={order.quantity} value={quantity} onChange={(event) => setQuantity(event.target.value)} style={{ width: 70, marginLeft: 6 }} /></label>
+    <button type="button" onClick={save} disabled={busy || Number(quantity) > Number(order.quantity)} style={{ marginLeft: 6 }}>{busy ? 'Saving…' : 'Update'}</button>
+    <div style={{ fontSize: 12, color: '#666' }}>{Math.max(0, Number(order.quantity) - Number(quantity))} units remain pending.</div>
+    {message && <div role="status" style={{ fontSize: 12 }}>{message}</div>}
+  </div>;
+}
+
+function ShipmentEventForm({ order }) {
+  const [type, setType] = useState(order.status === 'shipped' ? 'handed_off' : 'preparing');
+  const [reference, setReference] = useState('');
+  const [note, setNote] = useState('');
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+  async function submit(event) {
+    event.preventDefault(); setBusy(true); setMessage('');
+    try {
+      await api.createFulfillmentEvent(order.id, { type, carrier_reference: reference || undefined, note: note || undefined });
+      setMessage('Shipment update added.'); setReference(''); setNote('');
+    } catch (error) { setMessage(error.message || 'Could not add shipment update.'); }
+    finally { setBusy(false); }
+  }
+  if (!['paid', 'processing', 'shipped'].includes(order.status)) return null;
+  const types = order.status === 'paid' ? ['preparing'] : order.status === 'processing' ? ['preparing', 'dispatched'] : ['dispatched', 'handed_off'];
+  return <form onSubmit={submit} style={{ marginTop: 8, display: 'grid', gap: 6, maxWidth: 440 }}>
+    <label>Shipment event <select value={type} onChange={(event) => setType(event.target.value)}>{types.map((value) => <option key={value} value={value}>{value.replace('_', ' ')}</option>)}</select></label>
+    <input aria-label="Carrier or pickup reference" maxLength={160} placeholder="Carrier reference (optional)" value={reference} onChange={(event) => setReference(event.target.value)} />
+    <input aria-label="Shipment note" maxLength={1000} placeholder="Note (optional)" value={note} onChange={(event) => setNote(event.target.value)} />
+    <button disabled={busy}>{busy ? 'Adding…' : 'Add shipment update'}</button>
+    {message && <span role="status">{message}</span>}
+  </form>;
+}
 
 /**
  * @param {object} props
@@ -169,6 +215,8 @@ export default function OrderManagementPanel({
                       📝 Memo: <span style={{ fontFamily: 'monospace' }}>{o.stellar_memo}</span>
                     </div>
                   )}
+                  <FarmerLineFulfillment order={o} />
+                  <ShipmentEventForm order={o} />
                   {m && (
                     <div
                       style={{

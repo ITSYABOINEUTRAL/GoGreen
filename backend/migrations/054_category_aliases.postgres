@@ -1,0 +1,9 @@
+-- Localized names for a crop category. Keyed by the stable category slug.
+CREATE TABLE IF NOT EXISTS category_aliases (
+  id            SERIAL PRIMARY KEY,
+  category_slug TEXT NOT NULL,
+  alias         TEXT NOT NULL,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (category_slug, alias)
+);
+CREATE INDEX IF NOT EXISTS idx_category_aliases_alias ON category_aliases (alias);

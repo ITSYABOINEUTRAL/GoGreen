@@ -24,7 +24,7 @@ router.get('/categories', (req, res, next) => {
   categoriesRouter(req, res, next);
 });
 
-// GET /api/products/search?q= — quick name/description search for pickers
+// GET /api/products/search?q= — name/description search; a query equal to a category alias also matches that category
 router.get('/search', async (req, res) => {
   const q = String(req.query.q || '').trim();
   if (!q) return res.json({ success: true, data: [] });
@@ -34,9 +34,10 @@ router.get('/search', async (req, res) => {
     `SELECT p.id, p.name, p.price, p.unit, p.quantity, p.image_url, u.name AS farmer_name
      FROM products p JOIN users u ON p.farmer_id = u.id
      WHERE p.name ${like} $1 OR p.description ${like} $2
+        OR p.category IN (SELECT category_slug FROM category_aliases WHERE LOWER(alias) = LOWER($4))
      ORDER BY p.name ASC
      LIMIT $3`,
-    [`%${q}%`, `%${q}%`, SEARCH_LIMIT]
+    [`%${q}%`, `%${q}%`, SEARCH_LIMIT, q]
   );
   res.json({
     success: true,

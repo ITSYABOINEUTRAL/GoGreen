@@ -2,6 +2,7 @@ import React, { useEffect, useState, useCallback, useRef, lazy, Suspense } from 
 import { useNavigate } from "react-router-dom";
 import { Helmet } from "react-helmet-async";
 import { api } from "../api/client";
+import { trackImpressions } from "../utils/listingEvents";
 import { useAuth } from "../context/AuthContext";
 import { useFavorites } from "../context/FavoritesContext";
 import { useCompare } from "../context/CompareContext";
@@ -21,6 +22,7 @@ import { useTranslation } from "react-i18next";
 import { buildSrcSet } from "../utils/imageUtils";
 import { parseMarketplaceUrl, serializeMarketplaceUrl } from "../utils/marketplaceUrlState";
 import { getNormalizedUnitPrice } from "../utils/produceUnits";
+import { availabilityBadge } from "../utils/availability";
 
 const MapView = lazy(() => import("../components/MapView"));
 
@@ -373,6 +375,8 @@ function filtersKey(f) {
 export default function Marketplace() {
   const { t, i18n } = useTranslation();
   const [products, setProducts] = useState([]);
+  // Anonymous impression counts for the farmers' performance report.
+  useEffect(() => { trackImpressions(products.map((p) => p.id)); }, [products]);
   const [auctions, setAuctions] = useState([]);
   const [filters, setFilters] = useState(() => ({ ...EMPTY_FILTERS, ...parseMarketplaceUrl(window.location.search) }));
   const [savedSearches, setSavedSearches] = useState([]);
@@ -477,7 +481,8 @@ export default function Marketplace() {
       data = Array.isArray(res.data) ? res.data : Array.isArray(res) ? res : [];
       totalPages = 1;
     } else {
-      const params = { page: p, limit: PAGE_SIZE };
+      // include_windowed: also list upcoming and ended seasonal listings, labelled by state.
+      const params = { page: p, limit: PAGE_SIZE, include_windowed: 'true' };
       if (f.category) params.category = f.category;
       if (f.minPrice) params.minPrice = f.minPrice;
       if (f.maxPrice && f.maxPrice < MAX_PRICE) params.maxPrice = f.maxPrice;
@@ -1293,6 +1298,22 @@ export default function Marketplace() {
                 <div style={{ fontSize: 11, color: '#555', background: '#f0faf4', border: '1px solid #b7e4c7', borderRadius: 4, padding: '2px 7px', marginBottom: 6, display: 'inline-block' }}>
                   🗓{p.available_from ? ` From ${new Date(p.available_from).toLocaleDateString()}` : ''}
                   {p.available_until ? ` Until ${new Date(p.available_until).toLocaleDateString()}` : ''}
+                </div>
+              )}
+              {(() => {
+                const badge = availabilityBadge(p);
+                return badge ? (
+                  <div
+                    data-testid={`availability-${badge.state}`}
+                    style={{ ...badge.style, fontSize: 11, fontWeight: 600, borderRadius: 4, padding: '2px 7px', marginBottom: 6, display: 'inline-block' }}
+                  >
+                    🗓 {badge.label}
+                  </div>
+                ) : null;
+              })()}
+              {p.allowed_regions && p.allowed_regions !== '[]' && (
+                <div style={{ ...s.badge, background: '#e0f2fe', color: '#075985' }} title="Only available in some regions">
+                  🌍 Region-restricted
                 </div>
               )}
               <div style={s.name}>{p.name}</div>
