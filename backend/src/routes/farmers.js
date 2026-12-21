@@ -113,6 +113,87 @@ router.patch('/me', auth, validate.farmerProfile, async (req, res) => {
   res.json({ success: true, data: rows[0] });
 });
 
+// GET /api/farmers/me/onboarding — guided onboarding checklist derived from persisted state
+router.get('/me/onboarding', auth, async (req, res) => {
+  if (req.user.role !== 'farmer')
+    return err(res, 403, 'Only farmers have an onboarding checklist', 'forbidden');
+
+  const { rows } = await db.query(
+    `SELECT name, bio, location, avatar_url, farm_address, latitude, longitude,
+            verification_status, stellar_public_key, webhook_url
+     FROM users WHERE id = $1`,
+    [req.user.id]
+  );
+  const user = rows[0];
+  if (!user) return err(res, 404, 'Farmer not found', 'not_found');
+
+  const { rows: listingRows } = await db.query(
+    'SELECT COUNT(*)::int AS count FROM products WHERE farmer_id = $1',
+    [req.user.id]
+  );
+  const listingCount = listingRows[0]?.count || 0;
+
+  const steps = [
+    {
+      key: 'profile',
+      title: 'Complete your farm profile',
+      description: 'Add a bio, location and farm address so buyers know who you are.',
+      link: '/settings/profile',
+      required: true,
+      completed: Boolean(user.bio && user.location && user.farm_address),
+    },
+    {
+      key: 'verification',
+      title: 'Submit verification documents',
+      description: 'Upload your farm documents for review.',
+      link: '/settings/verification',
+      required: true,
+      completed: user.verification_status === 'verified',
+    },
+    {
+      key: 'first_listing',
+      title: 'Create your first listing',
+      description: 'List at least one product for sale.',
+      link: '/dashboard/products/new',
+      required: true,
+      completed: listingCount > 0,
+    },
+    {
+      key: 'payout',
+      title: 'Set up payouts',
+      description: 'Connect a Stellar wallet to receive payments.',
+      link: '/settings/wallet',
+      required: true,
+      completed: Boolean(user.stellar_public_key),
+    },
+    {
+      key: 'fulfillment',
+      title: 'Configure fulfillment preferences',
+      description: 'Set your delivery regions and fulfillment details.',
+      link: '/settings/fulfillment',
+      required: false,
+      completed: Boolean(user.webhook_url),
+    },
+  ];
+
+  const requiredSteps = steps.filter((s) => s.required);
+  const completedRequired = requiredSteps.filter((s) => s.completed).length;
+
+  res.json({
+    success: true,
+    data: {
+      steps,
+      progress: {
+        completed: steps.filter((s) => s.completed).length,
+        total: steps.length,
+        requiredCompleted: completedRequired,
+        requiredTotal: requiredSteps.length,
+        complete: completedRequired === requiredSteps.length,
+      },
+    },
+  });
+});
+
 // POST /api/farmers/verify - Submit verification documents
 router.post('/verify', auth, async (req, res) => {
   if (req.user.role !== 'farmer') {

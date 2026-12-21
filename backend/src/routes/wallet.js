@@ -128,10 +128,16 @@ router.get('/transactions', auth, async (req, res) => {
 
     const cursor = req.query.cursor || undefined;
     const limit = Math.min(parseInt(req.query.limit ?? '20', 10) || 20, 200);
+    const filters = {
+      asset: req.query.asset || undefined,
+      direction: req.query.direction || undefined,
+      from: req.query.from || undefined,
+      to: req.query.to || undefined,
+    };
 
     const { records, next_cursor, prev_cursor } = await getTransactions(
       rows[0].stellar_public_key,
-      { cursor, limit }
+      { cursor, limit, filters }
     );
 
     // Enrich each tx with federation addresses (failures are silently ignored)
@@ -149,7 +155,35 @@ router.get('/transactions', auth, async (req, res) => {
       })
     );
 
-    res.json({ success: true, data: enriched, next_cursor, prev_cursor });
+    // GoGreen marketplace payment records (separate from network-sourced activity)
+    const orderRef = req.query.order_ref || req.query.orderRef || undefined;
+    const status = req.query.status || undefined;
+    const orderParams = [req.user.id];
+    let orderSql = 'SELECT id, status, total_amount, created_at FROM orders WHERE buyer_id = $1';
+    if (orderRef) {
+      orderParams.push(`%${orderRef}%`);
+      orderSql += ` AND CAST(id AS TEXT) ILIKE $${orderParams.length}`;
+    }
+    if (status) {
+      orderParams.push(status);
+      orderSql += ` AND status = $${orderParams.length}`;
+    }
+    orderSql += ' ORDER BY created_at DESC LIMIT 50';
+    let orders = [];
+    try {
+      const orderRes = await db.query(orderSql, orderParams);
+      orders = orderRes.rows || [];
+    } catch {
+      orders = [];
+    }
+
+    res.json({
+      success: true,
+      data: enriched,
+      next_cursor,
+      prev_cursor,
+      orders,
+    });
   } catch (e) {
     return err(res, 500, e.message, 'transactions_error');
   }

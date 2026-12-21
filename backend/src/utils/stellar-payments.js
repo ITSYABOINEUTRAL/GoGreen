@@ -136,28 +136,66 @@ async function reconcilePayment(txHash) {
  * @param {{ cursor?: string, limit?: number }} [opts]
  * @returns {Promise<{ records: object[], next_cursor: string|null, prev_cursor: string|null }>}
  */
-async function getTransactions(publicKey, { cursor, limit = 20 } = {}) {
+async function getTransactions(publicKey, { cursor, limit = 20, filters = {} } = {}) {
   try {
-    let call = server.payments().forAccount(publicKey).order('desc').limit(Math.min(limit, 200));
-    if (cursor) call = call.cursor(cursor);
-    const payments = await call.call();
-    const records = payments.records
-      .filter((p) => p.type === 'payment' && p.asset_type === 'native')
-      .map((p) => ({
-        id: p.id,
-        type: p.from === publicKey ? 'sent' : 'received',
-        amount: p.amount,
-        from: p.from,
-        to: p.to,
-        created_at: p.created_at,
-        transaction_hash: p.transaction_hash,
-      }));
-    const next_cursor = payments.records.length > 0
-      ? payments.records[payments.records.length - 1].paging_token
-      : null;
-    const prev_cursor = payments.records.length > 0
-      ? payments.records[0].paging_token
-      : null;
+    const { asset, direction, from, to } = filters;
+    const fromMs = from ? Date.parse(from) : null;
+    const toMs = to ? Date.parse(to) : null;
+    const pageSize = Math.min(limit, 200);
+    const maxPages = 10;
+
+    const records = [];
+    let next_cursor = null;
+    let prev_cursor = null;
+    let pageCursor = cursor;
+
+    for (let page = 0; page < maxPages && records.length < pageSize; page += 1) {
+      let call = server.payments().forAccount(publicKey).order('desc').limit(pageSize);
+      if (pageCursor) call = call.cursor(pageCursor);
+      const payments = await call.call();
+      const raw = payments.records || [];
+      if (raw.length === 0) break;
+
+      for (const p of raw) {
+        if (p.type !== 'payment') continue;
+        const isNative = p.asset_type === 'native';
+        const assetCode = isNative ? 'XLM' : p.asset_code;
+        if (asset && String(assetCode).toUpperCase() !== String(asset).toUpperCase()) continue;
+        const dir = p.from === publicKey ? 'sent' : 'received';
+        if (direction && direction !== dir) continue;
+        const createdMs = Date.parse(p.created_at);
+        if (fromMs && !Number.isNaN(fromMs) && createdMs < fromMs) continue;
+        if (toMs && !Number.isNaN(toMs) && createdMs > toMs) continue;
+        records.push({
+          id: p.id,
+          type: dir,
+          amount: p.amount,
+          asset: assetCode,
+          asset_type: p.asset_type,
+          from: p.from,
+          to: p.to,
+          created_at: p.created_at,
+          transaction_hash: p.transaction_hash,
+          paging_token: p.paging_token,
+        });
+        if (records.length >= pageSize) break;
+      }
+
+      const lastToken = raw[raw.length - 1].paging_token;
+      if (records.length >= pageSize) {
+        next_cursor = records[records.length - 1].paging_token;
+        prev_cursor = records[0].paging_token;
+        break;
+      }
+      if (raw.length < pageSize) break;
+      pageCursor = lastToken;
+      next_cursor = lastToken;
+    }
+
+    if (records.length > 0) {
+      prev_cursor = records[0].paging_token;
+      if (!next_cursor) next_cursor = records[records.length - 1].paging_token;
+    }
     return { records, next_cursor, prev_cursor };
   } catch {
     return { records: [], next_cursor: null, prev_cursor: null };
