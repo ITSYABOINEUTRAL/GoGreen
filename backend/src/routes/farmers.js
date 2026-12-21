@@ -9,7 +9,7 @@ const { webhookMiddleware } = require('../services/webhookVerify');
 const { rewriteImageUrl } = require('../utils/cdn');
 
 const PUBLIC_FIELDS =
-  'u.id, u.name, u.bio, u.location, u.avatar_url, u.created_at, u.latitude, u.longitude, u.farm_address, u.verification_status';
+  'u.id, u.name, u.bio, u.location, u.avatar_url, u.created_at, u.latitude, u.longitude, u.farm_address, u.verification_status, u.preparation_lead_time_hours, u.timezone';
 
 // GET /api/farmers/:id
 router.get('/:id', async (req, res) => {
@@ -113,6 +113,87 @@ router.patch('/me', auth, validate.farmerProfile, async (req, res) => {
   res.json({ success: true, data: rows[0] });
 });
 
+// GET /api/farmers/me/onboarding — guided onboarding checklist derived from persisted state
+router.get('/me/onboarding', auth, async (req, res) => {
+  if (req.user.role !== 'farmer')
+    return err(res, 403, 'Only farmers have an onboarding checklist', 'forbidden');
+
+  const { rows } = await db.query(
+    `SELECT name, bio, location, avatar_url, farm_address, latitude, longitude,
+            verification_status, stellar_public_key, webhook_url
+     FROM users WHERE id = $1`,
+    [req.user.id]
+  );
+  const user = rows[0];
+  if (!user) return err(res, 404, 'Farmer not found', 'not_found');
+
+  const { rows: listingRows } = await db.query(
+    'SELECT COUNT(*)::int AS count FROM products WHERE farmer_id = $1',
+    [req.user.id]
+  );
+  const listingCount = listingRows[0]?.count || 0;
+
+  const steps = [
+    {
+      key: 'profile',
+      title: 'Complete your farm profile',
+      description: 'Add a bio, location and farm address so buyers know who you are.',
+      link: '/settings/profile',
+      required: true,
+      completed: Boolean(user.bio && user.location && user.farm_address),
+    },
+    {
+      key: 'verification',
+      title: 'Submit verification documents',
+      description: 'Upload your farm documents for review.',
+      link: '/settings/verification',
+      required: true,
+      completed: user.verification_status === 'verified',
+    },
+    {
+      key: 'first_listing',
+      title: 'Create your first listing',
+      description: 'List at least one product for sale.',
+      link: '/dashboard/products/new',
+      required: true,
+      completed: listingCount > 0,
+    },
+    {
+      key: 'payout',
+      title: 'Set up payouts',
+      description: 'Connect a Stellar wallet to receive payments.',
+      link: '/settings/wallet',
+      required: true,
+      completed: Boolean(user.stellar_public_key),
+    },
+    {
+      key: 'fulfillment',
+      title: 'Configure fulfillment preferences',
+      description: 'Set your delivery regions and fulfillment details.',
+      link: '/settings/fulfillment',
+      required: false,
+      completed: Boolean(user.webhook_url),
+    },
+  ];
+
+  const requiredSteps = steps.filter((s) => s.required);
+  const completedRequired = requiredSteps.filter((s) => s.completed).length;
+
+  res.json({
+    success: true,
+    data: {
+      steps,
+      progress: {
+        completed: steps.filter((s) => s.completed).length,
+        total: steps.length,
+        requiredCompleted: completedRequired,
+        requiredTotal: requiredSteps.length,
+        complete: completedRequired === requiredSteps.length,
+      },
+    },
+  });
+});
+
 // POST /api/farmers/verify - Submit verification documents
 router.post('/verify', auth, async (req, res) => {
   if (req.user.role !== 'farmer') {
@@ -133,6 +214,95 @@ router.post('/verify', auth, async (req, res) => {
   );
 
   res.json({ success: true, message: 'Verification submitted for review' });
+});
+
+// Verification requirements a farmer must satisfy before the profile is ready for review.
+const VERIFICATION_REQUIREMENTS = [
+  { key: 'profile', label: 'Complete farmer profile', fields: ['name', 'bio', 'location', 'farm_address'] },
+  { key: 'documents', label: 'Submit verification documents', fields: [] },
+];
+
+const REQUIREMENT_STATUSES = ['pending', 'approved', 'declined', 'expired'];
+
+function normalizeRequirementStatus(status) {
+  if (status === 'verified' || status === 'approved') return 'approved';
+  if (status === 'declined' || status === 'rejected') return 'declined';
+  if (status === 'expired') return 'expired';
+  return 'pending';
+}
+
+function parseVerificationDocs(raw) {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+// GET /api/farmers/me/verification — farmer-facing verification progress view
+router.get('/me/verification', auth, async (req, res) => {
+  if (req.user.role !== 'farmer') {
+    return err(res, 403, 'Only farmers can view verification progress', 'forbidden');
+  }
+
+  const { rows } = await db.query(
+    `SELECT name, bio, location, farm_address, verification_status, verification_docs,
+            verification_reason, verification_reviewer_notes
+     FROM users WHERE id = $1`,
+    [req.user.id]
+  );
+  if (!rows[0]) return err(res, 404, 'Farmer not found', 'not_found');
+
+  const farmer = rows[0];
+  const docs = parseVerificationDocs(farmer.verification_docs);
+  const overallStatus = normalizeRequirementStatus(farmer.verification_status);
+
+  const requirements = VERIFICATION_REQUIREMENTS.map((req) => {
+    const missingFields = req.fields.filter((f) => !farmer[f]);
+    const satisfied = req.key === 'documents' ? docs.length > 0 : missingFields.length === 0;
+
+    let status;
+    if (!satisfied) status = 'pending';
+    else status = overallStatus;
+
+    const item = {
+      key: req.key,
+      label: req.label,
+      status,
+      satisfied,
+      missing_fields: missingFields,
+    };
+
+    if (status === 'declined') {
+      // Farmer-visible reason only; reviewer notes stay restricted.
+      item.reason = farmer.verification_reason || 'Your submission was declined. Please review and resubmit.';
+      item.next_action = 'resubmit';
+      item.resubmit_endpoint = 'POST /api/farmers/verify';
+    } else if (status === 'expired') {
+      item.reason = 'Your verification has expired. Please resubmit your documents.';
+      item.next_action = 'resubmit';
+      item.resubmit_endpoint = 'POST /api/farmers/verify';
+    } else if (status === 'approved') {
+      item.next_action = 'none';
+    } else {
+      item.next_action = satisfied ? 'await_review' : 'complete_requirement';
+    }
+
+    return item;
+  });
+
+  const readyForReview = requirements.every((r) => r.satisfied) && overallStatus === 'pending';
+
+  res.json({
+    success: true,
+    data: {
+      overall_status: overallStatus,
+      ready_for_review: readyForReview,
+      requirements,
+    },
+  });
 });
 
 // POST /api/farmers/webhook-secret/rotate — generate a new webhook secret

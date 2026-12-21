@@ -1193,6 +1193,112 @@ router.get('/sales', auth, async (req, res) => {
   res.json({ success: true, data, total, page, limit, totalPages: Math.ceil(total / limit) });
 });
 
+function escapeHtml(value) {
+  return String(value == null ? '' : value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function renderPackingSlip(order) {
+  const generatedAt = new Date().toISOString();
+  const reference = `ORD-${String(order.id).padStart(6, '0')}`;
+  const notes = order.harvest_batch_notes || order.fulfillment_notes || '';
+  const buyerLine = [order.buyer_name, order.address_street, order.address_city,
+    order.address_postal_code, order.address_country].filter(Boolean).map(escapeHtml).join(', ');
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Packing Slip ${escapeHtml(reference)}</title>
+<style>
+  @page { size: A4; margin: 12mm; }
+  * { box-sizing: border-box; }
+  body { font-family: Arial, Helvetica, sans-serif; color: #000; background: #fff; margin: 0; padding: 12mm; font-size: 12pt; }
+  h1 { font-size: 18pt; margin: 0 0 4mm; }
+  .meta { margin-bottom: 6mm; }
+  .meta div { margin-bottom: 1mm; }
+  table { width: 100%; border-collapse: collapse; margin-bottom: 6mm; }
+  th, td { border: 1px solid #000; padding: 2mm 3mm; text-align: left; vertical-align: top; }
+  th { font-weight: bold; }
+  .notes { border: 1px solid #000; padding: 3mm; white-space: pre-wrap; }
+  .notes h2 { font-size: 12pt; margin: 0 0 2mm; }
+  @media print {
+    body { padding: 0; }
+    .no-print { display: none; }
+  }
+</style>
+</head>
+<body>
+  <h1>Packing Slip</h1>
+  <div class="meta">
+    <div><strong>Order reference:</strong> ${escapeHtml(reference)}</div>
+    <div><strong>Generated:</strong> ${escapeHtml(generatedAt)}</div>
+    <div><strong>Ship to:</strong> ${buyerLine || 'N/A'}</div>
+  </div>
+  <table>
+    <thead>
+      <tr><th>Product</th><th>Quantity</th><th>Unit</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>${escapeHtml(order.product_name)}</td>
+        <td>${escapeHtml(order.quantity)}</td>
+        <td>${escapeHtml(order.unit || 'unit')}</td>
+      </tr>
+    </tbody>
+  </table>
+  <div class="notes">
+    <h2>Fulfillment notes</h2>
+    <div>${notes ? escapeHtml(notes) : 'None'}</div>
+  </div>
+</body>
+</html>`;
+}
+
+// GET /api/orders/:id/packing-slip
+router.get('/:id/packing-slip', auth, async (req, res) => {
+  if (req.user.role !== 'farmer') return err(res, 403, 'Farmers only', 'forbidden');
+
+  const { rows } = await db.query(
+    `SELECT o.id, o.quantity, o.status, o.created_at,
+            p.name as product_name, p.unit,
+            u.name as buyer_name,
+            hb.notes as harvest_batch_notes,
+            a.street as address_street, a.city as address_city,
+            a.country as address_country, a.postal_code as address_postal_code
+     FROM orders o
+     JOIN products p ON o.product_id = p.id
+     JOIN users u ON o.buyer_id = u.id
+     LEFT JOIN harvest_batches hb ON hb.id = p.batch_id
+     LEFT JOIN addresses a ON o.address_id = a.id
+     WHERE o.id = $1 AND p.farmer_id = $2`,
+    [req.params.id, req.user.id]
+  );
+  const order = rows[0];
+  if (!order) return err(res, 404, 'Order not found or not yours', 'not_found');
+
+  const html = renderPackingSlip(order);
+  if (req.query.format === 'json') {
+    return res.json({
+      success: true,
+      data: {
+        order_reference: `ORD-${String(order.id).padStart(6, '0')}`,
+        generated_at: new Date().toISOString(),
+        line_items: [{ product: order.product_name, quantity: order.quantity, unit: order.unit || 'unit' }],
+        fulfillment_notes: order.harvest_batch_notes || null,
+      },
+    });
+  }
+
+  res.set('Content-Type', 'text/html; charset=utf-8');
+  res.set('Content-Disposition', `inline; filename="packing-slip-${order.id}.html"`);
+  res.send(html);
+});
+
 // PATCH /api/orders/:id/status
 router.get('/:id/status', auth, async (req, res) => {
   const { rows } = await db.query(

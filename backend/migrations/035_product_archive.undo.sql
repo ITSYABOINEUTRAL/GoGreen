@@ -1,0 +1,2 @@
+-- Rollback: 035_product_archive
+-- SQLite cannot drop columns directly; products.archived_at is kept on rollback.

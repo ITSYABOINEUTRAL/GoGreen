@@ -406,6 +406,7 @@ registerRoute('/', '/admin/contract-alerts', require('./adminContractAlerts'));
 registerRoute('/', '/admin', require('./admin'));
 registerRoute('/', '/admin', require('./adminBan'));
 registerRoute('/', '/admin/audit-log', require('./adminAuditLog'));
+registerRoute('/', '/admin/reconciliation', require('./adminReconciliation'));
 registerRoute('/', '/admin/uploads', require('./adminOrphanedUploads'));
 registerRoute('/', '/farmers', require('./farmers'));
 registerRoute('/', '/rates', require('./rates'));

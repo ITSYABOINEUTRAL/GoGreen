@@ -1,5 +1,5 @@
 const config = require('../config');
-const { StellarSdk, server, networkPassphrase } = require('./stellar-config');
+const { StellarSdk, server, networkPassphrase, STELLAR_NETWORK } = require('./stellar-config');
 const { getBalance } = require('./stellar-accounts');
 const logger = require('../logger');
 
@@ -22,7 +22,7 @@ async function wrapWithFeeBump(innerTx, feeAccountSecret) {
  * @returns {Promise<string>} Transaction hash
  * @throws {{ code: 'account_not_found' }} if the sender account is not funded
  */
-async function sendPayment({ senderSecret, receiverPublicKey, amount, memo, requestId }) {
+async function sendPayment({ senderSecret, receiverPublicKey, amount, memo, requestId, idempotencyKey }) {
   const senderKeypair = StellarSdk.Keypair.fromSecret(senderSecret);
   let senderAccount;
   try {
@@ -81,9 +81,28 @@ async function sendPayment({ senderSecret, receiverPublicKey, amount, memo, requ
     txToSubmit = await wrapWithFeeBump(transaction, feeAccountSecret);
   }
 
-  const result = await server.submitTransaction(txToSubmit);
+  let result;
+  try {
+    result = await server.submitTransaction(txToSubmit);
+  } catch (error) {
+    // Classify the failure so callers can tell a definite rejection (safe to
+    // retry with a fresh attempt) from an uncertain outcome (must reconcile).
+    const status = error?.response?.status;
+    const resultCodes = error?.response?.data?.extras?.result_codes;
+    const definite =
+      status === 400 ||
+      (resultCodes && (resultCodes.transaction || resultCodes.operations));
+    const err = new Error(error.message || 'Stellar payment submission failed');
+    err.code = definite ? 'payment_rejected' : 'payment_uncertain';
+    err.definite = Boolean(definite);
+    err.idempotencyKey = idempotencyKey || null;
+    err.txHash = transaction.hash().toString('hex');
+    err.resultCodes = resultCodes || null;
+    throw err;
+  }
   logger.info('stellar_payment_submitted', {
     requestId: requestId || null,
+    idempotencyKey: idempotencyKey || null,
     txHash: result.hash,
     from: senderKeypair.publicKey(),
     to: receiverPublicKey,
@@ -93,37 +112,115 @@ async function sendPayment({ senderSecret, receiverPublicKey, amount, memo, requ
 }
 
 /**
+ * Reconciles an uncertain payment submission by looking the transaction up on
+ * the network. Returns the hash when the payment landed, or null when the
+ * network has no record of it (so a fresh attempt may be made).
+ * @param {string} txHash
+ * @returns {Promise<string|null>}
+ */
+async function reconcilePayment(txHash) {
+  if (!txHash) return null;
+  try {
+    const tx = await server.transactions().transaction(txHash).call();
+    if (tx && tx.successful) return tx.hash;
+    return null;
+  } catch (error) {
+    if (error?.response?.status === 404) return null;
+    throw error;
+  }
+}
+
+/**
  * Fetches the native-XLM payment history for an account, newest first.
  * @param {string} publicKey
  * @param {{ cursor?: string, limit?: number }} [opts]
  * @returns {Promise<{ records: object[], next_cursor: string|null, prev_cursor: string|null }>}
  */
-async function getTransactions(publicKey, { cursor, limit = 20 } = {}) {
+async function getTransactions(publicKey, { cursor, limit = 20, filters = {} } = {}) {
   try {
-    let call = server.payments().forAccount(publicKey).order('desc').limit(Math.min(limit, 200));
-    if (cursor) call = call.cursor(cursor);
-    const payments = await call.call();
-    const records = payments.records
-      .filter((p) => p.type === 'payment' && p.asset_type === 'native')
-      .map((p) => ({
-        id: p.id,
-        type: p.from === publicKey ? 'sent' : 'received',
-        amount: p.amount,
-        from: p.from,
-        to: p.to,
-        created_at: p.created_at,
-        transaction_hash: p.transaction_hash,
-      }));
-    const next_cursor = payments.records.length > 0
-      ? payments.records[payments.records.length - 1].paging_token
-      : null;
-    const prev_cursor = payments.records.length > 0
-      ? payments.records[0].paging_token
-      : null;
+    const { asset, direction, from, to } = filters;
+    const fromMs = from ? Date.parse(from) : null;
+    const toMs = to ? Date.parse(to) : null;
+    const pageSize = Math.min(limit, 200);
+    const maxPages = 10;
+
+    const records = [];
+    let next_cursor = null;
+    let prev_cursor = null;
+    let pageCursor = cursor;
+
+    for (let page = 0; page < maxPages && records.length < pageSize; page += 1) {
+      let call = server.payments().forAccount(publicKey).order('desc').limit(pageSize);
+      if (pageCursor) call = call.cursor(pageCursor);
+      const payments = await call.call();
+      const raw = payments.records || [];
+      if (raw.length === 0) break;
+
+      for (const p of raw) {
+        if (p.type !== 'payment') continue;
+        const isNative = p.asset_type === 'native';
+        const assetCode = isNative ? 'XLM' : p.asset_code;
+        if (asset && String(assetCode).toUpperCase() !== String(asset).toUpperCase()) continue;
+        const dir = p.from === publicKey ? 'sent' : 'received';
+        if (direction && direction !== dir) continue;
+        const createdMs = Date.parse(p.created_at);
+        if (fromMs && !Number.isNaN(fromMs) && createdMs < fromMs) continue;
+        if (toMs && !Number.isNaN(toMs) && createdMs > toMs) continue;
+        records.push({
+          id: p.id,
+          type: dir,
+          amount: p.amount,
+          asset: assetCode,
+          asset_type: p.asset_type,
+          from: p.from,
+          to: p.to,
+          created_at: p.created_at,
+          transaction_hash: p.transaction_hash,
+          paging_token: p.paging_token,
+        });
+        if (records.length >= pageSize) break;
+      }
+
+      const lastToken = raw[raw.length - 1].paging_token;
+      if (records.length >= pageSize) {
+        next_cursor = records[records.length - 1].paging_token;
+        prev_cursor = records[0].paging_token;
+        break;
+      }
+      if (raw.length < pageSize) break;
+      pageCursor = lastToken;
+      next_cursor = lastToken;
+    }
+
+    if (records.length > 0) {
+      prev_cursor = records[0].paging_token;
+      if (!next_cursor) next_cursor = records[records.length - 1].paging_token;
+    }
     return { records, next_cursor, prev_cursor };
   } catch {
     return { records: [], next_cursor: null, prev_cursor: null };
   }
+}
+
+/**
+ * Builds the compact, privacy-safe Stellar memo for a marketplace order.
+ * Format: `order:<id>` — contains only the numeric order id, never buyer data.
+ * @param {number|string} orderId
+ * @returns {string}
+ */
+function buildOrderMemo(orderId) {
+  return `order:${orderId}`;
+}
+
+/**
+ * Parses an order memo back into its order id, or null when it is not an order memo.
+ * @param {string} memo
+ * @returns {number|null}
+ */
+function parseOrderMemo(memo) {
+  if (typeof memo !== 'string') return null;
+  const match = /^order:(\d+)$/.exec(memo.trim());
+  return match ? Number(match[1]) : null;
 }
 
 /**
@@ -182,6 +279,49 @@ function generatePaymentLink({ destination, amount, assetCode, assetIssuer, memo
 }
 
 /**
+ * Builds an unsigned XLM payment transaction for an external wallet to sign.
+ * The server never sees a secret key: it only returns the XDR envelope plus the
+ * human-readable payment details the buyer must review before signing.
+ * @param {{ sourcePublicKey: string, destination: string, amount: number|string, memo?: string }} params
+ * @returns {Promise<{ xdr: string, network: string, networkPassphrase: string, destination: string, amount: string, memo: string|null, assetCode: string }>}
+ */
+async function buildUnsignedPaymentTransaction({ sourcePublicKey, destination, amount, memo }) {
+  const sourceAccount = await server.loadAccount(sourcePublicKey);
+  const builder = new StellarSdk.TransactionBuilder(sourceAccount, {
+    fee: StellarSdk.BASE_FEE,
+    networkPassphrase,
+  }).addOperation(
+    StellarSdk.Operation.payment({
+      destination,
+      asset: StellarSdk.Asset.native(),
+      amount: String(amount),
+    })
+  );
+  if (memo) builder.addMemo(StellarSdk.Memo.text(memo));
+  const transaction = builder.setTimeout(30 * 60).build();
+  return {
+    xdr: transaction.toXDR(),
+    network: STELLAR_NETWORK,
+    networkPassphrase,
+    destination,
+    amount: String(amount),
+    memo: memo || null,
+    assetCode: 'XLM',
+  };
+}
+
+/**
+ * Submits a transaction envelope that was signed by an external wallet.
+ * @param {string} signedXdr
+ * @returns {Promise<{ hash: string, successful: boolean }>}
+ */
+async function submitSignedTransaction(signedXdr) {
+  const transaction = StellarSdk.TransactionBuilder.fromXDR(signedXdr, networkPassphrase);
+  const result = await server.submitTransaction(transaction);
+  return { hash: result.hash, successful: result.successful !== false };
+}
+
+/**
  * Computes the platform fee split for a given XLM amount.
  * Returns zero-fee info when `PLATFORM_FEE_PERCENT` or `PLATFORM_WALLET_PUBLIC_KEY` are not set.
  * @param {number} amount
@@ -200,6 +340,47 @@ function getPlatformFeeInfo(amount) {
 
 function getPathPaymentSendMax(sourceAmount, slippagePercent = 0.5) {
   return parseFloat((sourceAmount * (1 + slippagePercent / 100)).toFixed(7));
+}
+
+/**
+ * Builds a time-bounded path-payment quote for a buyer.
+ * The quote is what the buyer reviews before signing: send amount, expected
+ * receive amount, maximum send amount (slippage bound) and expiry.
+ * @param {{ sourceAssetCode: string, sourceAssetIssuer?: string, destAmount: number|string, slippagePct?: number, ttlSeconds?: number }} params
+ * @returns {Promise<object>} quote
+ */
+async function getPathPaymentQuote({ sourceAssetCode, sourceAssetIssuer, destAmount, slippagePct, ttlSeconds }) {
+  const slippage = Number.isFinite(Number(slippagePct))
+    ? Number(slippagePct)
+    : parseFloat(process.env.PATH_PAYMENT_SLIPPAGE_PCT ?? '0.5');
+  const ttl = Number.isFinite(Number(ttlSeconds))
+    ? Number(ttlSeconds)
+    : parseInt(process.env.PATH_PAYMENT_QUOTE_TTL_SECONDS ?? '30', 10);
+  const estimate = await getPathPaymentEstimate({ sourceAssetCode, sourceAssetIssuer, destAmount });
+  const sendAmount = parseFloat(Number(estimate.sourceAmount).toFixed(7));
+  const sendMax = getPathPaymentSendMax(sendAmount, slippage);
+  const expiresAt = new Date(Date.now() + ttl * 1000).toISOString();
+  return {
+    source_asset: sourceAssetCode,
+    source_asset_issuer: sourceAssetIssuer || null,
+    dest_asset: 'XLM',
+    send_amount: sendAmount,
+    dest_amount: parseFloat(Number(destAmount).toFixed(7)),
+    send_max: sendMax,
+    slippage_pct: slippage,
+    path: estimate.path,
+    expires_at: expiresAt,
+  };
+}
+
+/**
+ * Returns true when a quote's expiry timestamp is in the past.
+ * @param {string|number|Date} expiresAt
+ */
+function isQuoteExpired(expiresAt) {
+  if (!expiresAt) return true;
+  const ms = expiresAt instanceof Date ? expiresAt.getTime() : Date.parse(expiresAt);
+  return !Number.isFinite(ms) || ms <= Date.now();
 }
 
 /**
@@ -487,8 +668,12 @@ module.exports = {
   wrapWithFeeBump,
   sendPayment,
   getTransactions,
+  buildOrderMemo,
+  parseOrderMemo,
   findIncomingPaymentsByMemo,
   generatePaymentLink,
+  buildUnsignedPaymentTransaction,
+  submitSignedTransaction,
   getPlatformFeeInfo,
   getPathPaymentSendMax,
   getPathPaymentEstimate,
