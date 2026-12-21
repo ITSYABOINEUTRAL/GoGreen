@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useCallback, useRef, lazy, Suspense } from 'react';
+import { trackView } from '../utils/listingEvents';
 import { useParams, useNavigate } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
@@ -47,6 +48,10 @@ import { useReviewForm } from '../hooks/useReviewForm';
 import { usePaymentLink } from '../hooks/usePaymentLink';
 import { addRecentlyViewed } from '../utils/recentlyViewed';
 import { useNetwork } from '../context/NetworkContext';
+import RegionNotice from '../components/RegionNotice';
+import OrderQuote from '../components/OrderQuote';
+import { availabilityState, availabilityBadge, canOrderNow } from '../utils/availability';
+import BatchTrace from '../components/BatchTrace';
 
 const s = {
   page: { maxWidth: 640, margin: "40px auto", padding: 16 },
@@ -126,6 +131,9 @@ export default function ProductDetail() {
   const { isFavorited, toggleFavorite } = useFavorites();
   const navigate = useNavigate();
   const [product, setProduct] = useState(null);
+  // Anonymous view count for the farmer's performance report.
+  const viewedId = product?.id;
+  useEffect(() => { if (viewedId) trackView(viewedId); }, [viewedId]);
   const [productNotFound, setProductNotFound] = useState(false);
   const [productLoading, setProductLoading] = useState(true);
   const [reviews, setReviews] = useState([]);
@@ -137,6 +145,9 @@ export default function ProductDetail() {
    const [error, setError] = useState('');
    const { usd } = useXlmRate();
   const [addresses, setAddresses] = useState([]);
+  const [regionStatus, setRegionStatus] = useState(null);
+  const [quote, setQuote] = useState(null);
+  const [quoteKey, setQuoteKey] = useState(0);
   const [selectedAddressId, setSelectedAddressId] = useState(null);
   const [isOutOfDeliveryZone, setIsOutOfDeliveryZone] = useState(false);
   const [useEscrow, setUseEscrow] = useState(false);
@@ -639,7 +650,9 @@ export default function ProductDetail() {
   async function handleBuy() {
     if (!user) return navigate('/login');
     if (user.role === 'farmer') return setError(t('productDetail.farmersCannotOrder'));
-    if (addresses.length > 0 && !selectedAddressId) return setError(t('productDetail.selectAddress'));
+    if (addresses.length === 0) return setError('Add a delivery address before checkout (Manage addresses).');
+    if (!selectedAddressId) return setError(t('productDetail.selectAddress'));
+    if (!addresses.some(a => a.id === selectedAddressId)) return setError('Your selected address is no longer available. Choose another or add a new one.');
     if (product.pricing_type === 'weight') {
       const w = parseFloat(weight);
       if (!weight || isNaN(w) || w <= 0) return setError('Please enter a valid weight');
@@ -665,6 +678,7 @@ export default function ProductDetail() {
       source_asset: sourceAsset ? { code: sourceAsset.asset_code, issuer: sourceAsset.asset_issuer } : undefined,
       weight: product.pricing_type === 'weight' ? parseFloat(weight) : undefined,
       custom_price: (product.pricing_model === 'pwyw' || product.pricing_model === 'donation') ? parseFloat(customPrice) : undefined,
+      expected_total: quote ? quote.total : undefined,
     };
     const idempotencyKey = buyAttempt.keyFor(orderBody);
     setLoading(true);
@@ -678,6 +692,7 @@ export default function ProductDetail() {
       const msg = getStellarErrorMessage(e) || getErrorMessage(e);
       setError(msg);
       showToast(msg, 'error');
+      if (e?.code === 'quote_changed') setQuoteKey((k) => k + 1); // show the new total for confirmation
     } finally {
       setLoading(false);
     }
@@ -1266,13 +1281,33 @@ export default function ProductDetail() {
             Best before: {new Date(product.best_before).toLocaleDateString()}
           </div>
         )}
-        {(product.available_from || product.available_until) && (
-          <div style={{ fontSize: 13, color: '#2d6a4f', background: '#f0faf4', border: '1px solid #b7e4c7', borderRadius: 6, padding: '6px 10px', marginBottom: 12, display: 'inline-block' }}>
-            🗓 Availability window:
-            {product.available_from ? ` from ${new Date(product.available_from).toLocaleString()}` : ''}
-            {product.available_until ? ` until ${new Date(product.available_until).toLocaleString()}` : ''}
-          </div>
-        )}
+        {(product.available_from || product.available_until) && (() => {
+          const badge = availabilityBadge(product);
+          return (
+            <div
+              data-testid={`availability-${badge.state}`}
+              style={{ ...badge.style, fontSize: 13, borderRadius: 6, padding: '6px 10px', marginBottom: 12, display: 'inline-block' }}
+            >
+              🗓 {badge.label}
+              <span style={{ fontWeight: 400 }}>
+                {' '}· window:
+                {product.available_from ? ` from ${new Date(product.available_from).toLocaleString()}` : ''}
+                {product.available_until ? ` until ${new Date(product.available_until).toLocaleString()}` : ''}
+              </span>
+              {availabilityState(product) === 'upcoming' && !canOrderNow(product) && (
+                <div style={{ fontWeight: 600, marginTop: 4 }}>Not open for orders yet.</div>
+              )}
+              {availabilityState(product) === 'upcoming' && canOrderNow(product) && (
+                <div style={{ fontWeight: 600, marginTop: 4 }}>Pre-order: you can order now for the first harvest.</div>
+              )}
+              {availabilityState(product) === 'ended' && (
+                <div style={{ fontWeight: 600, marginTop: 4 }}>This listing is no longer available.</div>
+              )}
+            </div>
+          );
+        })()}
+
+        <BatchTrace productId={product.id} />
 
         {product.pricing_type === 'weight' ? (
           <div style={{ marginBottom: 20 }}>
@@ -1323,6 +1358,8 @@ export default function ProductDetail() {
           </div>
         )}
 
+        <RegionNotice productId={product.id} onStatus={setRegionStatus} />
+
         {user?.role === 'buyer' && (
           <div style={{ marginBottom: 20 }}>
             <label style={s.label}>{t('productDetail.deliveryAddress')}</label>
@@ -1333,6 +1370,12 @@ export default function ProductDetail() {
                 </option>
               ))}
             </select>
+            {addresses.length === 0 && (
+              <div role="alert" style={{ fontSize: 13, color: '#c0392b', marginBottom: 6 }}>You have no saved address. Add one to check out.</div>
+            )}
+            {addresses.find(a => a.id === selectedAddressId)?.is_default && (
+              <div style={{ fontSize: 12, color: '#666', marginBottom: 6 }}>Using your default address. Review it or choose another before paying.</div>
+            )}
             <button style={{ background: 'none', border: 'none', color: '#2d6a4f', cursor: 'pointer', fontSize: 13, padding: 0 }}
               type="button"
               onClick={() => navigate('/addresses')}>
@@ -1574,10 +1617,22 @@ export default function ProductDetail() {
                 {t('productDetail.useEscrow')}
               </label>
             )}
+            {user?.role === 'buyer' && product.pricing_type !== 'weight' && (
+              <OrderQuote
+                refreshKey={quoteKey}
+                onQuote={setQuote}
+                params={{
+                  product_id: product.id,
+                  quantity: qty,
+                  ...(couponResult ? { coupon_code: couponCode.trim() } : {}),
+                  ...((product.pricing_model === 'pwyw' || product.pricing_model === 'donation') && customPrice ? { custom_price: customPrice } : {}),
+                }}
+              />
+            )}
             <button style={{ ...s.btn, position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10 }}
               onClick={handleBuy}
-              disabled={loading || qty < 1 || (calendar.length > 0 && selectedWeek && !calendar.find(w => w.week_start === selectedWeek)?.available)}
-              aria-disabled={loading || qty < 1}
+              disabled={loading || qty < 1 || regionStatus === 'not_available' || !canOrderNow(product) || (calendar.length > 0 && selectedWeek && !calendar.find(w => w.week_start === selectedWeek)?.available)}
+              aria-disabled={loading || qty < 1 || regionStatus === 'not_available' || !canOrderNow(product)}
               aria-busy={loading}
               data-testid="buy-now-btn">
               {loading && <div className="spinner-sm" style={{ width: 16, height: 16, border: '2px solid rgba(255,255,255,0.3)', borderTopColor: '#fff', borderRadius: '50%', animation: 'spin 0.6s linear infinite' }} />}

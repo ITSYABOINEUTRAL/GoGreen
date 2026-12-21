@@ -1,0 +1,10 @@
+-- Private, unpublished listing drafts. Kept apart from products so they can
+-- never appear in a public product query.
+CREATE TABLE IF NOT EXISTS product_drafts (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  farmer_id  INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  data       TEXT NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_product_drafts_farmer ON product_drafts (farmer_id, updated_at);

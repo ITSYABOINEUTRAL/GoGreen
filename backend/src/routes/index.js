@@ -368,6 +368,8 @@ registerRoute('/', '/auth', require('./auth'));
 const exportRoutes = require('./export');
 // Fixed /products paths must precede products.js, whose /:id handlers would swallow them (#1368)
 registerRoute('/', '/products', require('./productExtras'));
+registerRoute('/', '/products', require('./inventoryLedger'));
+registerRoute('/', '/products', require('./productBulkEdit'));
 registerRoute('/', '/products', exportRoutes.productsRouter);
 registerRoute('/', '/products/bulk', require('./bulkUpload'));
 registerRoute('/', '/products/import', require('./productImport'));
@@ -375,6 +377,12 @@ registerRoute('/', '/products', require('./productVideos'));
 registerRoute('/', '/products', require('./flashSales'));
 registerRoute('/', '/products/:id/calendar', require('./calendar'));
 registerRoute('/', '/calendar', require('./calendar'));
+registerRoute('/', '/harvest-plans', require('./harvestPlans'));
+registerRoute('/', '/farm-team', require('./farmTeam'));
+const listingReportRoutes = require('./listingReport');
+registerRoute('/', '/listing-events', listingReportRoutes.eventsRouter);
+registerRoute('/', '/listing-report', listingReportRoutes.reportRouter);
+registerRoute('/', '/reconciliation', require('./reconciliation'));
 registerRoute('/', '/products', require('./productShare'));
 registerRoute('/', '/products/market', require('./market'));
 registerRoute('/', '/auth', require('./emailVerification'));
@@ -422,6 +430,8 @@ registerRoute('/', '/admin/reviews', reviewRoutes.adminRouter);
 registerRoute('/', '/products', reviewRoutes.productRouter);
 registerRoute('/', '/network', require('./network'));
 registerRoute('/', '/batches', require('./batches'));
+registerRoute('/', '/product-drafts', require('./productDrafts'));
+registerRoute('/', '/batch-allocations', require('./batchAllocations'));
 registerRoute('/', '/products', require('./productVideos'));
 registerRoute('/', '/wallet', require('./walletBudget'));
 registerRoute('/', '/products/market', require('./market'));
@@ -433,6 +443,7 @@ registerRoute('/', '/auctions', require('./auctions'));
 registerRoute('/', '/disputes', require('./disputes'));
 
 registerRoute('/', '/categories', require('./categories'));
+registerRoute('/', '/category-aliases', require('./categoryAliases'));
 
 // Readiness and detailed probes are available at the root and under both API versions.
 const healthRoutes = require('./health');

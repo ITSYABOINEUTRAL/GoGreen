@@ -8,12 +8,16 @@ const validate = require('../middleware/validate');
 const upload = require('../middleware/upload');
 const { err } = require('../middleware/error');
 const { sanitizeText } = require('../utils/sanitize');
+const { checkGeoFence } = require('../utils/geocheck');
+const { availabilityState } = require('../utils/availability');
 const { rewriteImageUrl } = require('../utils/cdn');
 const { sendBackInStockEmail } = require('../utils/mailer');
 const AutomaticOrderProcessor = require('../services/AutomaticOrderProcessor');
 const WaitlistService = require('../services/WaitlistService');
 const logger = require('../logger');
 const { stockClients, broadcastStockUpdate } = require('../utils/stockUpdates');
+const batchAllocations = require('../utils/batchAllocations');
+const { evaluateLowStock } = require('../utils/lowStock');
 
 
 const VALID_ALLERGENS = ['gluten', 'nuts', 'dairy', 'eggs', 'soy', 'shellfish'];
@@ -80,10 +84,16 @@ async function listProducts(req, res) {
     : '';
 
   if (available === 'true') conditions.push('p.quantity > 0');
+  // Paused listings (active = false) are hidden from buyers.
+  conditions.push(db.isPostgres ? 'p.active = TRUE' : 'p.active = 1');
   conditions.push(`(p.best_before IS NULL OR p.best_before >= CURRENT_DATE)`);
   const now = db.isPostgres ? 'NOW()' : "datetime('now')";
-  conditions.push(`(p.available_from IS NULL OR p.available_from <= ${now})`);
-  conditions.push(`(p.available_until IS NULL OR p.available_until >= ${now})`);
+  // By default only listings inside their window are returned. Buyers browsing
+  // the marketplace pass include_windowed=true to also see upcoming and ended ones.
+  if (req.query.include_windowed !== 'true') {
+    conditions.push(`(p.available_from IS NULL OR p.available_from <= ${now})`);
+    conditions.push(`(p.available_until IS NULL OR p.available_until >= ${now})`);
+  }
   if (category) { conditions.push(`c.slug = $${params.length + 1}`); params.push(category); }
   if (minPrice !== undefined) { const min = parseFloat(minPrice); if (!Number.isNaN(min)) { conditions.push(`p.price >= $${params.length + 1}`); params.push(min); } }
   if (maxPrice !== undefined) { const max = parseFloat(maxPrice); if (!Number.isNaN(max)) { conditions.push(`p.price <= $${params.length + 1}`); params.push(max); } }
@@ -97,15 +107,19 @@ async function listProducts(req, res) {
   let tsRankSelect = '';
   let tsOrderBy = null;
   if (q && q.trim()) {
+    // A query that equals a configured alias also matches that category's listings.
+    const aliasMatch = (n) => `p.category IN (SELECT category_slug FROM category_aliases WHERE LOWER(alias) = LOWER($${n}))`;
     if (db.isPostgres) {
-      conditions.push(`p.search_vector @@ plainto_tsquery('english', $${params.length + 1})`);
-      params.push(q.trim());
-      tsRankSelect = `, ts_rank(p.search_vector, plainto_tsquery('english', $${params.length})) as _ts_rank`;
+      const tsParam = params.length + 1;
+      conditions.push(`(p.search_vector @@ plainto_tsquery('english', $${tsParam}) OR ${aliasMatch(tsParam + 1)})`);
+      params.push(q.trim(), q.trim());
+      tsRankSelect = `, ts_rank(p.search_vector, plainto_tsquery('english', $${tsParam})) as _ts_rank`;
       tsOrderBy = '_ts_rank DESC';
     } else {
       const likeQ = `%${q.trim()}%`;
-      conditions.push(`(p.name LIKE $${params.length + 1} OR p.description LIKE $${params.length + 2})`);
-      params.push(likeQ, likeQ);
+      const base = params.length;
+      conditions.push(`(p.name LIKE $${base + 1} OR p.description LIKE $${base + 2} OR ${aliasMatch(base + 3)})`);
+      params.push(likeQ, likeQ, q.trim());
     }
   }
 
@@ -155,6 +169,7 @@ async function listProducts(req, res) {
   // Rewrite local upload paths to CDN in production
   const productsWithImages = products.map((p) => ({
     ...p,
+    availability_state: availabilityState(p),
     image_url: rewriteImageUrl(p.image_url),
     farmer_avatar: rewriteImageUrl(p.farmer_avatar),
   }));
@@ -199,11 +214,13 @@ router.get('/:id', async (req, res) => {
   `, [req.params.id])).rows[0];
   if (!product) return err(res, 404, 'Product not found', 'not_found');
 
-  // #616 — hide product if not yet available per scheduling
-  const schedule = (await db.query('SELECT available_from FROM product_scheduling WHERE product_id = $1', [product.id])).rows[0];
-  if (schedule && new Date(schedule.available_from) > new Date()) {
-    return err(res, 404, 'Product not yet available', 'not_yet_available');
-  }
+  // A listing that has not opened yet is still shown, labelled `upcoming`
+  // (availability_state), so buyers can see when it will be available.
+  // Ordering is still refused until it opens unless it is a pre-order.
+
+  const supply = product.batch_tracked
+    ? await batchAllocations.listingSummary(product.id)
+    : { hasAllocations: false, sellable: 0 };
 
   res.json({
     success: true,
@@ -211,6 +228,9 @@ router.get('/:id', async (req, res) => {
       ...product,
       avg_rating: product.avg_rating ?? 0,
       review_count: product.review_count ?? 0,
+      availability_state: availabilityState(product),
+      // Units still held by the listing's harvest batches; null when it has none.
+      batch_sellable_quantity: supply.hasAllocations ? supply.sellable : null,
     },
   });
 });
@@ -450,10 +470,17 @@ router.patch('/:id', auth, async (req, res) => {
     }
   }
 
+  // An empty value clears that end of the window.
+  for (const key of ['available_from', 'available_until']) {
+    if (updates[key] === '') updates[key] = null;
+  }
   if (updates.available_until != null) {
     if (new Date(updates.available_until) <= new Date()) return err(res, 400, 'available_until must be in the future', 'validation_error');
   }
-  const patchFrom = updates.available_from != null ? updates.available_from : product.available_from;
+  if (updates.available_from != null && Number.isNaN(new Date(updates.available_from).getTime())) {
+    return err(res, 400, 'available_from must be a valid date', 'validation_error');
+  }
+  const patchFrom = updates.available_from !== undefined ? updates.available_from : product.available_from;
   const patchUntil = updates.available_until !== undefined ? updates.available_until : product.available_until;
   if (patchFrom != null && patchUntil != null) {
     if (new Date(patchFrom) >= new Date(patchUntil)) return err(res, 400, 'available_from must be before available_until', 'validation_error');
@@ -489,6 +516,27 @@ router.patch('/:id', auth, async (req, res) => {
 
   if (updates.price !== undefined) {
     await db.query('INSERT INTO price_history (product_id, price) VALUES ($1, $2)', [req.params.id, updates.price]);
+  }
+  // Keep the scheduling row in step with the listing's window.
+  if (updates.available_from !== undefined) {
+    if (updates.available_from) {
+      await db.query(
+        `INSERT INTO product_scheduling (product_id, available_from) VALUES ($1, $2)
+         ON CONFLICT(product_id) DO UPDATE SET available_from = excluded.available_from`,
+        [req.params.id, updates.available_from]
+      );
+    } else {
+      await db.query('DELETE FROM product_scheduling WHERE product_id = $1', [req.params.id]);
+    }
+  }
+
+  // Lowering the quantity, or raising the threshold, can cross the alert line.
+  // A threshold of 0 turns alerts off.
+  if (
+    (updates.quantity !== undefined || updates.low_stock_threshold !== undefined) &&
+    newThreshold > 0 && newQty <= newThreshold && !product.low_stock_alerted
+  ) {
+    await evaluateLowStock(req.params.id);
   }
 
   await cache.delByPattern('products:*');
@@ -557,7 +605,14 @@ async function restockProduct(req, res) {
     if (!product) return err(res, 404, 'Product not found or not yours', 'not_found');
 
     const wasOutOfStock = product.quantity === 0;
-    await db.query('UPDATE products SET quantity = quantity + $1 WHERE id = $2', [quantity, req.params.id]);
+    // Restocking above the threshold re-arms the next low-stock alert.
+    await db.query(
+      `UPDATE products
+       SET quantity = quantity + $1,
+           low_stock_alerted = CASE WHEN quantity + $1 > COALESCE(low_stock_threshold, 0) THEN 0 ELSE low_stock_alerted END
+       WHERE id = $2`,
+      [quantity, req.params.id]
+    );
     await cache.delByPattern('products:*');
 
     let waitlistResults = null;
@@ -903,6 +958,52 @@ router.get('/:id/stock-stream', async (req, res) => {
  *           application/json:
  *             schema: { $ref: '#/components/schemas/Error' }
  */
+// GET /api/products/:id/region-availability — can this viewer order the listing?
+// Returns only a status and the farmer's published region codes. The order
+// service stays the final authority and still enforces the restriction.
+router.get('/:id/region-availability', optionalAuth, async (req, res) => {
+  const { rows } = await db.query('SELECT id, allowed_regions FROM products WHERE id = $1', [req.params.id]);
+  if (!rows[0]) return err(res, 404, 'Product not found', 'not_found');
+  let regions = [];
+  try { regions = rows[0].allowed_regions ? JSON.parse(rows[0].allowed_regions) : []; } catch { regions = []; }
+  if (!Array.isArray(regions) || regions.length === 0) {
+    return res.json({ success: true, data: { restricted: false, status: 'unrestricted', regions: [] } });
+  }
+  let buyer = null;
+  if (req.user) buyer = (await db.query('SELECT * FROM users WHERE id = $1', [req.user.id])).rows[0] || null;
+  const { allowed, country } = await checkGeoFence(rows[0], buyer, req.ip || req.socket?.remoteAddress || '');
+  // checkGeoFence fails open when the buyer's country is unknown.
+  const status = country ? (allowed ? 'available' : 'not_available') : 'unknown';
+  res.json({ success: true, data: { restricted: true, status, regions } });
+});
+
+// GET /api/products/:id/trace — buyer-facing provenance for the product's batch.
+// A response allowlist: only the farm name, harvest date, location, an opaque
+// batch reference (the batch UUID) and the batch state. Internal batch ids,
+// certification documents, notes and farmer contact data are never returned.
+router.get('/:id/trace', async (req, res) => {
+  const { rows } = await db.query(
+    `SELECT hb.uuid, hb.harvest_date, hb.location, hb.status, u.name AS farm_name
+     FROM products p
+     JOIN harvest_batches hb ON hb.id = p.batch_id
+     JOIN users u ON u.id = p.farmer_id
+     WHERE p.id = $1`,
+    [req.params.id],
+  );
+  if (!rows[0]) return err(res, 404, 'No trace record for this product', 'not_found');
+  const b = rows[0];
+  res.json({
+    success: true,
+    data: {
+      farm_name: b.farm_name,
+      harvest_date: b.harvest_date,
+      location: b.location || null,
+      batch_ref: b.uuid,
+      state: b.status || 'active',
+    },
+  });
+});
+
 // GET /api/products/:id/batches — public traceability endpoint
 router.get('/:id/batches', async (req, res) => {
   const productId = parseInt(req.params.id, 10);

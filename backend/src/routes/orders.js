@@ -44,7 +44,9 @@ const {
 const { getTierPrice, reserveCoupon, releaseCoupon } = require('./coupons');
 const { checkGeoFence, checkCoordinateGeoFence } = require('../utils/geocheck');
 const { broadcastStockUpdate } = require('../utils/stockUpdates');
+const batchAllocations = require('../utils/batchAllocations');
 const { couponNowExpression } = require('../utils/couponTime');
+const { isPreorder } = require('../utils/availability');
 const { decryptUserSecretKey } = require('../utils/crypto');
 
 // XLM per kg per km
@@ -73,13 +75,105 @@ async function getEffectiveUnitPrice(product, productId, quantity) {
   return getTierPrice(productId, quantity);
 }
 
-async function restoreProductStock(productId, quantity) {
+async function restoreProductStock(productId, quantity, batchTracked = false) {
   const { rows } = await db.query(
     'UPDATE products SET quantity = quantity + $1 WHERE id = $2 RETURNING quantity',
     [quantity, productId]
   );
   if (rows[0]) broadcastStockUpdate(productId, rows[0].quantity);
+  if (batchTracked) {
+    try {
+      await batchAllocations.restore(productId, quantity);
+    } catch (e) {
+      logger.error('[orders] Failed to restore batch allocation', { productId, error: e.message });
+    }
+  }
 }
+
+// GET /api/orders/quote — itemized, server-calculated total for a prospective order.
+// Query: product_id, quantity, weight?, custom_price?, coupon_code?
+// There is no delivery charge in this system, so `delivery` is always 0. The
+// platform fee is taken out of the farmer's share, so it is shown but is not
+// added to what the buyer pays. POST /orders recomputes everything itself and
+// rejects a stale `expected_total` (409 quote_changed).
+async function computeQuote(userId, input) {
+  const productId = parseInt(input.product_id, 10);
+  const quantity = parseInt(input.quantity, 10);
+  if (!productId || !(quantity >= 1)) return { status: 400, error: 'product_id and a positive quantity are required', code: 'validation_error' };
+  const { rows } = await db.query('SELECT * FROM products WHERE id = $1', [productId]);
+  const product = rows[0];
+  if (!product) return { status: 404, error: 'Product not found', code: 'not_found' };
+
+  let unitPrice;
+  if (product.pricing_model === 'pwyw' || product.pricing_model === 'donation') {
+    unitPrice = parseFloat(input.custom_price);
+    if (!(unitPrice > 0)) return { status: 400, error: 'custom_price is required for this listing', code: 'validation_error' };
+  } else {
+    unitPrice = await getEffectiveUnitPrice(product, productId, quantity);
+  }
+  let multiplier = quantity;
+  if (product.pricing_type === 'weight') {
+    multiplier = parseFloat(input.weight);
+    if (!(multiplier > 0)) return { status: 400, error: 'weight is required for weight-based products', code: 'validation_error' };
+  }
+  const subtotal = parseFloat((unitPrice * multiplier).toFixed(7));
+
+  let discount = 0;
+  if (input.coupon_code) {
+    const { rows: cRows } = await db.query(
+      `SELECT * FROM coupons WHERE code = $1 AND farmer_id = $2 AND (expires_at IS NULL OR expires_at > ${couponNowExpression(db)}) AND (max_uses IS NULL OR used_count < max_uses)`,
+      [String(input.coupon_code).trim().toUpperCase(), product.farmer_id]
+    );
+    if (!cRows[0]) return { status: 400, error: 'Invalid or expired coupon', code: 'invalid_coupon' };
+    const c = cRows[0];
+    discount = c.discount_type === 'percent'
+      ? parseFloat((subtotal * c.discount_value / 100).toFixed(7))
+      : Math.min(parseFloat(c.discount_value), subtotal);
+  }
+
+  let bundleDiscount = 0;
+  try {
+    const { rows: pending } = await db.query(
+      `SELECT COUNT(DISTINCT product_id) as cnt FROM orders
+       WHERE buyer_id = $1 AND status IN ('paid', 'processing', 'shipped', 'delivered')
+         AND product_id <> $3 AND product_id IN (SELECT id FROM products WHERE farmer_id = $2)`,
+      [userId, product.farmer_id, productId]
+    );
+    const distinct = parseInt(pending[0]?.cnt || 0, 10) + 1;
+    if (distinct >= 2) {
+      const { rows: tiers } = await db.query(
+        'SELECT * FROM bundle_discounts WHERE farmer_id = $1 AND min_products <= $2 ORDER BY min_products DESC LIMIT 1',
+        [product.farmer_id, distinct]
+      );
+      if (tiers[0]) bundleDiscount = parseFloat((((subtotal - discount) * tiers[0].discount_percent) / 100).toFixed(7));
+    }
+  } catch (e) {
+    logger.warn('[orders] Bundle discount lookup failed for quote', { error: e.message });
+  }
+
+  const total = parseFloat((subtotal - discount - bundleDiscount).toFixed(7));
+  const fee = getPlatformFeeInfo(total);
+  return {
+    quote: {
+      product_id: productId,
+      quantity,
+      unit_price: unitPrice,
+      subtotal,
+      coupon_discount: discount,
+      bundle_discount: bundleDiscount,
+      delivery: 0,
+      platform_fee: { percent: fee.feePercent, amount: fee.feeAmount, paid_by: 'farmer' },
+      total,
+      currency: 'XLM',
+    },
+  };
+}
+
+router.get('/quote', auth, async (req, res) => {
+  const result = await computeQuote(req.user.id, req.query);
+  if (result.error) return err(res, result.status, result.error, result.code);
+  res.json({ success: true, data: result.quote });
+});
 
 // GET /api/orders/fee-preview
 router.get('/fee-preview', (req, res) => {
@@ -406,7 +500,8 @@ router.post('/', auth, requireEmailVerified, orderRateLimit, validate.order, asy
     const availableFrom = new Date(product.available_from).getTime();
     if (Number.isNaN(availableFrom))
       return err(res, 409, 'Product availability schedule is invalid', 'invalid_product_schedule');
-    if (availableFrom > now)
+    // A pre-order listing is orderable before its window opens.
+    if (availableFrom > now && !isPreorder(product))
       return err(res, 422, 'Product is not available yet', 'product_not_yet_available');
   }
   if (product.available_until) {
@@ -538,6 +633,10 @@ router.post('/', auth, requireEmailVerified, orderRateLimit, validate.order, asy
   const totalPrice = parseFloat((subtotal - discount - bundleDiscount).toFixed(7));
   if (totalPrice <= 0)
     return err(res, 422, 'Coupon discount must leave a positive order total', 'zero_order_total');
+  // The buyer confirmed a quote; refuse if the real total has moved since.
+  if (req.body.expected_total != null && Math.abs(parseFloat(req.body.expected_total) - totalPrice) > 1e-7) {
+    return res.status(409).json({ success: false, code: 'quote_changed', message: 'The order total changed. Review the new total and confirm again.', total: totalPrice });
+  }
 
   const usePathPayment = !!(_sourceAssetCode && _sourceAssetCode !== 'XLM');
 
@@ -571,6 +670,14 @@ router.post('/', auth, requireEmailVerified, orderRateLimit, validate.order, asy
   }
 
   let reservedRows = [];
+  // A listing supplied by harvest batches can only sell what its batches hold.
+  if (product.batch_tracked) {
+    const batchSupply = await batchAllocations.listingSummary(product_id);
+    if (batchSupply.hasAllocations && quantity > batchSupply.sellable) {
+      return err(res, 409, `Only ${batchSupply.sellable} unit(s) are available from the harvest batches for this listing`, 'batch_stock_exceeded');
+    }
+  }
+
   if (reservation_id) {
     const reservationExpiryPredicate = db.isPostgres ? 'expires_at > CURRENT_TIMESTAMP' : 'datetime(expires_at) > CURRENT_TIMESTAMP';
     const { rows: holdRows } = await db.query(
@@ -592,7 +699,7 @@ router.post('/', auth, requireEmailVerified, orderRateLimit, validate.order, asy
        WHERE id = $2
          AND quantity >= $1
          AND active = true
-         AND (available_from IS NULL OR available_from <= CURRENT_TIMESTAMP)
+         AND (available_from IS NULL OR is_preorder = true OR available_from <= CURRENT_TIMESTAMP)
          AND (available_until IS NULL OR available_until >= CURRENT_TIMESTAMP)
          AND (best_before IS NULL OR best_before >= CURRENT_DATE)
        RETURNING quantity`,
@@ -601,6 +708,14 @@ router.post('/', auth, requireEmailVerified, orderRateLimit, validate.order, asy
     reservedRows = rows;
     if (!stockReserved) return err(res, 409, 'Insufficient stock or product no longer available', 'out_of_stock');
     if (reservedRows[0]) broadcastStockUpdate(product_id, reservedRows[0].quantity);
+  }
+
+  if (product.batch_tracked) {
+    try {
+      await batchAllocations.consume(product_id, quantity);
+    } catch (e) {
+      logger.error('[orders] Failed to record batch allocation sale', { productId: product_id, error: e.message });
+    }
   }
 
   let orderRows;
@@ -612,7 +727,7 @@ router.post('/', auth, requireEmailVerified, orderRateLimit, validate.order, asy
     ));
   } catch (error) {
     try {
-      await restoreProductStock(product_id, quantity);
+      await restoreProductStock(product_id, quantity, !!product.batch_tracked);
     } catch (restoreError) {
       logger.error('[orders] Failed to restore stock after order insert failure', {
         productId: product_id,
@@ -632,7 +747,7 @@ router.post('/', auth, requireEmailVerified, orderRateLimit, validate.order, asy
     } catch (error) {
       await db.query('UPDATE orders SET status = $1 WHERE id = $2', ['failed', orderId]);
       try {
-        await restoreProductStock(product_id, quantity);
+        await restoreProductStock(product_id, quantity, !!product.batch_tracked);
       } catch (restoreError) {
         logger.error('[orders] Failed to restore stock after SEP-0007 setup failure', {
           productId: product_id,
@@ -841,11 +956,11 @@ router.post('/', auth, requireEmailVerified, orderRateLimit, validate.order, asy
     if (usePathPayment) {
       // Path payment orders must not be persisted on failure — delete the pending row
       await db.query('DELETE FROM orders WHERE id = $1', [orderId]);
-      await restoreProductStock(product_id, quantity);
+      await restoreProductStock(product_id, quantity, !!product.batch_tracked);
       return res.status(402).json({ success: false, code: 'no_payment_path', message: e.message || 'Path payment could not be completed' });
     }
     await db.query('UPDATE orders SET status = $1 WHERE id = $2', ['failed', orderId]);
-    await restoreProductStock(product_id, quantity);
+    await restoreProductStock(product_id, quantity, !!product.batch_tracked);
 
     if (e.code === 'account_not_found') {
       return res.status(402).json({ success: false, message: 'Please fund your wallet before purchasing', code: 'unfunded_account', orderId });

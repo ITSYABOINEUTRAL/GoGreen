@@ -124,6 +124,7 @@ module.exports = {
     weight: z.coerce.number().positive('weight must be a positive number').optional(),
     custom_price: z.coerce.number().positive('custom_price must be a positive number').optional(),
     coupon_code: z.string().optional(),
+    expected_total: z.coerce.number().positive('expected_total must be a positive number').optional(),
     source_asset: z.object({
       code: z.string(),
       issuer: z.string().optional(),
