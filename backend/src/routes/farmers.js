@@ -9,7 +9,7 @@ const { webhookMiddleware } = require('../services/webhookVerify');
 const { rewriteImageUrl } = require('../utils/cdn');
 
 const PUBLIC_FIELDS =
-  'u.id, u.name, u.bio, u.location, u.avatar_url, u.created_at, u.latitude, u.longitude, u.farm_address, u.verification_status';
+  'u.id, u.name, u.bio, u.location, u.avatar_url, u.created_at, u.latitude, u.longitude, u.farm_address, u.verification_status, u.preparation_lead_time_hours, u.timezone';
 
 // GET /api/farmers/:id
 router.get('/:id', async (req, res) => {
