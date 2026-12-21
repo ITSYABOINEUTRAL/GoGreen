@@ -379,6 +379,86 @@ router.delete('/:id/schedule', auth, async (req, res) => {
   res.json({ message: 'Schedule removed, product is now immediately available' });
 });
 
+// POST /api/products/:id/duplicate - copy an existing listing into a new private draft
+router.post('/:id/duplicate', auth, requireEmailVerified, async (req, res) => {
+  if (req.user.role !== 'farmer') return err(res, 403, 'Only farmers can duplicate products', 'forbidden');
+
+  const source = (await db.query('SELECT * FROM products WHERE id = $1', [req.params.id])).rows[0];
+  if (!source) return err(res, 404, 'Product not found', 'not_found');
+
+  // Owner or an authorized member of the same cooperative may duplicate.
+  let authorized = source.farmer_id === req.user.id;
+  if (!authorized) {
+    const member = (await db.query(
+      `SELECT 1 FROM cooperative_members cm
+       JOIN cooperative_members owner ON owner.cooperative_id = cm.cooperative_id
+       WHERE cm.user_id = $1 AND owner.user_id = $2`,
+      [req.user.id, source.farmer_id]
+    )).rows[0];
+    authorized = Boolean(member);
+  }
+  if (!authorized) return err(res, 403, 'Not authorized to duplicate this listing', 'forbidden');
+
+  const price = parseFloat(req.body.price ?? source.price);
+  const quantity = parseInt(req.body.quantity ?? 0, 10);
+  if (Number.isNaN(price) || price <= 0) return err(res, 400, 'Price must be a positive number', 'validation_error');
+  if (Number.isNaN(quantity) || quantity < 0) return err(res, 400, 'Quantity must be non-negative', 'validation_error');
+
+  const name = sanitizeText(req.body.name ?? `${source.name} (copy)`);
+  const availableFrom = req.body.available_from ?? null;
+  const availableUntil = req.body.available_until ?? null;
+  if (availableFrom != null && Number.isNaN(new Date(availableFrom).getTime())) {
+    return err(res, 400, 'available_from must be a valid date', 'validation_error');
+  }
+  if (availableUntil != null) {
+    const until = new Date(availableUntil);
+    if (Number.isNaN(until.getTime()) || until <= new Date()) {
+      return err(res, 400, 'available_until must be in the future', 'validation_error');
+    }
+  }
+  if (availableFrom != null && availableUntil != null && new Date(availableFrom) >= new Date(availableUntil)) {
+    return err(res, 400, 'available_from must be before available_until', 'validation_error');
+  }
+
+  const columns = [
+    'farmer_id', 'name', 'description', 'category', 'price', 'quantity', 'unit', 'weight_kg',
+    'image_url', 'nutrition', 'available_from', 'available_until', 'is_preorder',
+    'preorder_delivery_date', 'allergens', 'allowed_regions', 'pricing_type', 'min_weight',
+    'max_weight', 'min_order_quantity', 'pricing_model', 'min_price', 'low_stock_threshold',
+    'status',
+  ];
+  const values = [
+    req.user.id, name, source.description || '', source.category || 'other', price, quantity,
+    source.unit || 'unit', source.weight_kg ?? 1.0, source.image_url || null,
+    source.nutrition ?? null, availableFrom, availableUntil, 0, null,
+    source.allergens ?? null, source.allowed_regions ?? null, source.pricing_type || 'unit',
+    source.min_weight ?? null, source.max_weight ?? null, source.min_order_quantity ?? 1,
+    source.pricing_model || 'fixed', source.min_price ?? null, source.low_stock_threshold ?? 5,
+    'draft',
+  ];
+  const placeholders = values.map((_, index) => `$${index + 1}`).join(', ');
+  const { rows } = await db.query(
+    `INSERT INTO products (${columns.join(', ')}) VALUES (${placeholders}) RETURNING id`,
+    values
+  );
+  const productId = rows[0].id;
+
+  if (availableFrom) {
+    await db.query('INSERT INTO product_scheduling (product_id, available_from) VALUES ($1, $2)', [
+      productId,
+      availableFrom,
+    ]);
+  }
+
+  await cache.delByPattern('products:*');
+  res.json({
+    success: true,
+    id: productId,
+    status: 'draft',
+    message: 'Draft listing created from existing listing',
+  });
+});
+
 // GET /api/products/mine/list - farmer's own products (includes unscheduled ones)
 router.get('/mine/list', auth, async (req, res) => {
   if (req.user.role !== 'farmer')
