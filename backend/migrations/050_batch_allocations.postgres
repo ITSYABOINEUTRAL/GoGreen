@@ -1,0 +1,19 @@
+-- How much of a harvest batch is available, and which listings it supplies.
+ALTER TABLE harvest_batches ADD COLUMN IF NOT EXISTS quantity INTEGER CHECK (quantity IS NULL OR quantity >= 0);
+
+-- Cheap flag so order handling only touches allocations for listings that use them.
+ALTER TABLE products ADD COLUMN IF NOT EXISTS batch_tracked INTEGER NOT NULL DEFAULT 0;
+
+CREATE TABLE IF NOT EXISTS batch_allocations (
+  id            SERIAL PRIMARY KEY,
+  product_id    INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+  batch_id      INTEGER NOT NULL REFERENCES harvest_batches(id) ON DELETE CASCADE,
+  quantity      INTEGER NOT NULL CHECK (quantity >= 0),
+  sold_quantity INTEGER NOT NULL DEFAULT 0 CHECK (sold_quantity >= 0),
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (product_id, batch_id),
+  CHECK (sold_quantity <= quantity)
+);
+
+CREATE INDEX IF NOT EXISTS idx_batch_allocations_batch ON batch_allocations (batch_id);

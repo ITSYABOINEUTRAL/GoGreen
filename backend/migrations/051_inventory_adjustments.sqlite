@@ -1,0 +1,26 @@
+-- Append-only ledger of every change to products.quantity. A trigger writes a
+-- row for each change, so orders, returns, restocks and edits are all covered.
+CREATE TABLE IF NOT EXISTS inventory_adjustments (
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  product_id     INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+  farmer_id      INTEGER NOT NULL,
+  actor_id       INTEGER REFERENCES users(id),
+  delta          INTEGER NOT NULL,
+  quantity_after INTEGER NOT NULL,
+  reason         TEXT NOT NULL,
+  source         TEXT NOT NULL DEFAULT 'system',
+  created_at     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_inventory_adjustments_product ON inventory_adjustments (product_id, id);
+
+DROP TRIGGER IF EXISTS trg_inventory_adjustments;
+CREATE TRIGGER trg_inventory_adjustments
+AFTER UPDATE OF quantity ON products
+WHEN NEW.quantity <> OLD.quantity
+BEGIN
+  INSERT INTO inventory_adjustments (product_id, farmer_id, delta, quantity_after, reason, source)
+  VALUES (NEW.id, NEW.farmer_id, NEW.quantity - OLD.quantity, NEW.quantity,
+          CASE WHEN NEW.quantity < OLD.quantity THEN 'Stock reserved or sold' ELSE 'Stock restored or restocked' END,
+          'system');
+END;

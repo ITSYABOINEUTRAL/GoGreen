@@ -1,0 +1,1 @@
+ALTER TABLE orders ADD COLUMN buyer_cancelled INTEGER NOT NULL DEFAULT 0;

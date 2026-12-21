@@ -1,0 +1,10 @@
+CREATE TABLE IF NOT EXISTS saved_marketplace_searches (
+  id BIGSERIAL PRIMARY KEY,
+  buyer_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  filters TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (buyer_id, name)
+);
+CREATE INDEX IF NOT EXISTS idx_saved_marketplace_searches_buyer ON saved_marketplace_searches(buyer_id, updated_at);

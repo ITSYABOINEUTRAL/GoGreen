@@ -1,9 +1,11 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import ImageCropModal from '../ImageCropModal';
+import ListingPreview from './ListingPreview';
 import { api } from '../../api/client';
 import { useXlmRate } from '../../utils/useXlmRate';
 import { useTranslation } from 'react-i18next';
 import { getErrorMessage } from '../../utils/errorMessages';
+import { PRODUCE_UNITS } from '../../utils/produceUnits';
 
 const EMPTY_FORM = {
   name: '',
@@ -58,7 +60,49 @@ export default function ProductForm({ harvestBatches, onProductAdded }) {
   const [msg, setMsg] = useState(null);
   const [formErrors, setFormErrors] = useState({});
 
-  const [batchForm, setBatchForm] = useState({ batch_code: '', harvest_date: '', notes: '' });
+  // Drafts: the form is autosaved privately and can be resumed after a refresh.
+  const [draftId, setDraftId] = useState(null);
+  const [drafts, setDrafts] = useState([]);
+  const [draftStatus, setDraftStatus] = useState('');
+  const draftBusy = useRef(false);
+
+  useEffect(() => {
+    api.getProductDrafts().then((res) => setDrafts(res.data || [])).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!form.name.trim() && !form.description.trim()) return undefined;
+    const timer = setTimeout(async () => {
+      if (draftBusy.current) return;
+      draftBusy.current = true;
+      try {
+        if (draftId) await api.saveProductDraft(draftId, form);
+        else setDraftId((await api.createProductDraft(form)).data.id);
+        setDraftStatus('Draft saved');
+      } catch {
+        setDraftStatus('Draft not saved');
+      } finally {
+        draftBusy.current = false;
+      }
+    }, 1500);
+    return () => clearTimeout(timer);
+  }, [form, draftId]);
+
+  function resumeDraft(d) {
+    setForm({ ...EMPTY_FORM, ...d.data });
+    setDraftId(d.id);
+    setDrafts((list) => list.filter((x) => x.id !== d.id));
+  }
+
+  async function discardDraft(id) {
+    await api.deleteProductDraft(id).catch(() => {});
+    setDrafts((list) => list.filter((x) => x.id !== id));
+    if (id === draftId) { setDraftId(null); setForm({ ...EMPTY_FORM }); setDraftStatus(''); }
+  }
+
+  const [showPreview, setShowPreview] = useState(false);
+  const [batchForm, setBatchForm] = useState({ batch_code: '', harvest_date: '', notes: '', quantity: '' });
+  const [batchUnits, setBatchUnits] = useState('');
   const [batchMsg, setBatchMsg] = useState(null);
 
   const [imageFile, setImageFile] = useState(null);
@@ -147,8 +191,13 @@ export default function ProductForm({ harvestBatches, onProductAdded }) {
       return;
     }
     try {
-      await api.createHarvestBatch({ batch_code: code, harvest_date: date, notes: batchForm.notes.trim() || undefined });
-      setBatchForm({ batch_code: '', harvest_date: '', notes: '' });
+      await api.createHarvestBatch({
+        batch_code: code,
+        harvest_date: date,
+        notes: batchForm.notes.trim() || undefined,
+        quantity: batchForm.quantity !== '' ? parseInt(batchForm.quantity, 10) : undefined,
+      });
+      setBatchForm({ batch_code: '', harvest_date: '', notes: '', quantity: '' });
       setBatchMsg({ type: 'ok', text: 'Harvest batch created.' });
       onProductAdded?.();
     } catch (err) {
@@ -202,7 +251,7 @@ export default function ProductForm({ harvestBatches, onProductAdded }) {
 
       const batchId = form.batch_id ? parseInt(form.batch_id, 10) : undefined;
 
-      await api.createProduct({
+      const created = await api.createProduct({
         ...form,
         price: parseFloat(form.price),
         quantity: parseInt(form.quantity),
@@ -222,7 +271,17 @@ export default function ProductForm({ harvestBatches, onProductAdded }) {
         available_until: form.available_until || undefined,
         batch_id: Number.isFinite(batchId) ? batchId : undefined,
       });
-      setMsg({ type: 'ok', text: t('dashboard.productListedOk') });
+      let allocationNote = '';
+      if (Number.isFinite(batchId) && batchUnits !== '' && created?.id) {
+        try {
+          await api.setBatchAllocation({ product_id: created.id, batch_id: batchId, quantity: parseInt(batchUnits, 10) });
+        } catch (allocErr) {
+          allocationNote = ` The listing was created, but the batch allocation failed: ${allocErr.message}`;
+        }
+      }
+      if (draftId) { await api.deleteProductDraft(draftId).catch(() => {}); setDraftId(null); setDraftStatus(''); }
+      setMsg({ type: 'ok', text: t('dashboard.productListedOk') + allocationNote });
+      setBatchUnits('');
       setForm({ ...EMPTY_FORM });
       removeImage();
       onProductAdded?.();
@@ -235,22 +294,41 @@ export default function ProductForm({ harvestBatches, onProductAdded }) {
     <div style={{ background: '#fff', borderRadius: 12, padding: 24, boxShadow: '0 1px 8px #0001' }}>
       <h3 style={{ marginBottom: 16, color: '#333' }}>Add New Product</h3>
       {msg && <div style={{ ...s.msg, background: msg.type === 'ok' ? '#d8f3dc' : '#fee', color: msg.type === 'ok' ? '#2d6a4f' : '#c0392b' }}>{msg.text}</div>}
+      {drafts.length > 0 && (
+        <div style={{ ...s.msg, background: '#fff3cd', color: '#856404' }} role="status">
+          You have {drafts.length} unpublished draft(s):
+          {drafts.map((d) => (
+            <div key={d.id} style={{ marginTop: 6 }}>
+              {d.data.name || 'Untitled draft'}{' '}
+              <button type="button" style={s.removeImg} onClick={() => resumeDraft(d)}>Resume</button>{' '}
+              <button type="button" style={s.removeImg} onClick={() => discardDraft(d.id)}>Delete</button>
+            </div>
+          ))}
+        </div>
+      )}
+      {draftStatus && <div style={{ fontSize: 12, color: '#666', marginBottom: 6 }}>{draftStatus}{draftId ? ' (publish with List product, or ' : ''}{draftId && <button type="button" style={{ ...s.removeImg, marginBottom: 0 }} onClick={() => discardDraft(draftId)}>discard</button>}{draftId ? ')' : ''}</div>}
       <form onSubmit={handleAdd} aria-label="Add product">
         {[['name', 'Product Name', 'prod-name'], ['price', 'Price (XLM)', 'prod-price'], ['quantity', 'Quantity', 'prod-qty'], ['unit', 'Unit (kg, bunch, etc.)', 'prod-unit']].map(([key, label, id]) => (
           <div key={key}>
             <label style={s.label} htmlFor={id}>{label}</label>
-            <input
-              id={id}
-              style={formErrors[key] ? s.inputErr : s.input}
-              value={form[key]}
-              onChange={e => {
-                setForm({ ...form, [key]: e.target.value });
-                if (formErrors[key]) setFormErrors(fe => ({ ...fe, [key]: undefined }));
-              }}
-              required={key !== 'unit'}
-              aria-invalid={!!formErrors[key]}
-              aria-describedby={formErrors[key] ? `${id}-err` : undefined}
-            />
+            {key === 'unit' ? (
+              <select id={id} style={formErrors[key] ? s.inputErr : s.input} value={form[key]} onChange={e => setForm({ ...form, unit: e.target.value })}>
+                {PRODUCE_UNITS.map((unit) => <option key={unit} value={unit}>{unit}</option>)}
+              </select>
+            ) : (
+              <input
+                id={id}
+                style={formErrors[key] ? s.inputErr : s.input}
+                value={form[key]}
+                onChange={e => {
+                  setForm({ ...form, [key]: e.target.value });
+                  if (formErrors[key]) setFormErrors(fe => ({ ...fe, [key]: undefined }));
+                }}
+                required
+                aria-invalid={!!formErrors[key]}
+                aria-describedby={formErrors[key] ? `${id}-err` : undefined}
+              />
+            )}
             {formErrors[key] && <div id={`${id}-err`} style={s.fieldErr} role="alert">{formErrors[key]}</div>}
             {key === 'price' && usd(parseFloat(form.price)) && (
               <div style={{ fontSize: 12, color: '#2d6a4f', marginBottom: 4 }}>{usd(parseFloat(form.price))} USD</div>
@@ -272,9 +350,16 @@ export default function ProductForm({ harvestBatches, onProductAdded }) {
         <select id="pf-batch" aria-label="Harvest batch" style={s.input} value={form.batch_id} onChange={e => setForm({ ...form, batch_id: e.target.value })}>
           <option value="">No batch</option>
           {harvestBatches.map(b => (
-            <option key={b.id} value={b.id}>{b.batch_code} — {b.harvest_date}</option>
+            <option key={b.id} value={b.id}>{b.batch_code} — {b.harvest_date}{b.quantity != null ? ` (${b.quantity - (b.allocated_quantity || 0)} free)` : ''}</option>
           ))}
         </select>
+
+        {form.batch_id && (
+          <>
+            <label style={s.label} htmlFor="pf-batch-units">Units supplied by this batch (optional)</label>
+            <input id="pf-batch-units" aria-label="Units supplied by this batch" style={s.input} type="number" min="1" step="1" value={batchUnits} onChange={e => setBatchUnits(e.target.value)} placeholder="Set the batch quantity first" />
+          </>
+        )}
 
         {batchMsg && (
           <div style={{ ...s.msg, marginBottom: 12, background: batchMsg.type === 'ok' ? '#d8f3dc' : '#fee', color: batchMsg.type === 'ok' ? '#2d6a4f' : '#c0392b' }}>
@@ -291,6 +376,10 @@ export default function ProductForm({ harvestBatches, onProductAdded }) {
           <div>
             <label style={s.label} htmlFor="pf-batch-harvest-date">Harvest date</label>
             <input id="pf-batch-harvest-date" aria-label="Harvest date" style={s.input} type="date" value={batchForm.harvest_date} onChange={e => setBatchForm(f => ({ ...f, harvest_date: e.target.value }))} />
+          </div>
+          <div>
+            <label style={s.label} htmlFor="pf-batch-quantity">Units harvested (optional)</label>
+            <input id="pf-batch-quantity" aria-label="Units harvested" style={s.input} type="number" min="0" step="1" value={batchForm.quantity} onChange={e => setBatchForm(f => ({ ...f, quantity: e.target.value }))} />
           </div>
           <div style={{ gridColumn: '1 / -1' }}>
             <label style={s.label} htmlFor="pf-batch-notes">Notes (optional)</label>
@@ -473,6 +562,16 @@ export default function ProductForm({ harvestBatches, onProductAdded }) {
         )}
         <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp" style={{ display: 'none' }} onChange={handleFileChange} />
         {imageErr && <div style={s.imgErr}>{imageErr}</div>}
+
+        <button
+          type="button"
+          style={{ ...s.btn, width: '100%', marginTop: 8, background: '#fff', color: '#2d6a4f', border: '1px solid #2d6a4f' }}
+          onClick={() => setShowPreview(v => !v)}
+          aria-expanded={showPreview}
+        >
+          {showPreview ? 'Hide buyer preview' : 'Preview as a buyer'}
+        </button>
+        {showPreview && <ListingPreview form={form} imageSrc={previewUrl || imageUrl} />}
 
         <button style={{ ...s.btn, width: '100%', marginTop: 8 }} type="submit" disabled={uploading || Object.keys(formErrors).length > 0}>
           {uploading ? t('dashboard.uploading') : t('dashboard.listProduct')}

@@ -1,0 +1,13 @@
+-- Anonymous, de-duplicated listing impressions and views for the farmer
+-- performance report. No user, buyer or network identifier is stored.
+CREATE TABLE IF NOT EXISTS listing_events (
+  id         BIGSERIAL PRIMARY KEY,
+  product_id BIGINT NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+  event_type TEXT NOT NULL CHECK (event_type IN ('impression', 'view')),
+  event_id   TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (product_id, event_type, event_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_listing_events_product_type_created
+  ON listing_events (product_id, event_type, created_at);

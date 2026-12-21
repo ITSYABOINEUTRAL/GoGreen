@@ -2,6 +2,7 @@ import React, { useEffect, useState, useCallback, useRef, lazy, Suspense } from 
 import { useNavigate } from "react-router-dom";
 import { Helmet } from "react-helmet-async";
 import { api } from "../api/client";
+import { trackImpressions } from "../utils/listingEvents";
 import { useAuth } from "../context/AuthContext";
 import { useFavorites } from "../context/FavoritesContext";
 import { useCompare } from "../context/CompareContext";
@@ -19,6 +20,9 @@ import RecentlyCompared from "../components/RecentlyCompared";
 import Pagination from "../components/Pagination";
 import { useTranslation } from "react-i18next";
 import { buildSrcSet } from "../utils/imageUtils";
+import { parseMarketplaceUrl, serializeMarketplaceUrl } from "../utils/marketplaceUrlState";
+import { getNormalizedUnitPrice } from "../utils/produceUnits";
+import { availabilityBadge } from "../utils/availability";
 
 const MapView = lazy(() => import("../components/MapView"));
 
@@ -371,8 +375,12 @@ function filtersKey(f) {
 export default function Marketplace() {
   const { t, i18n } = useTranslation();
   const [products, setProducts] = useState([]);
+  // Anonymous impression counts for the farmers' performance report.
+  useEffect(() => { trackImpressions(products.map((p) => p.id)); }, [products]);
   const [auctions, setAuctions] = useState([]);
-  const [filters, setFilters] = useState(EMPTY_FILTERS);
+  const [filters, setFilters] = useState(() => ({ ...EMPTY_FILTERS, ...parseMarketplaceUrl(window.location.search) }));
+  const [savedSearches, setSavedSearches] = useState([]);
+  const [savedSearchName, setSavedSearchName] = useState("");
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(true);
@@ -389,6 +397,10 @@ export default function Marketplace() {
   const [recentlyViewed, setRecentlyViewed] = useState([]);
   const navigate = useNavigate();
   const { user } = useAuth();
+  useEffect(() => {
+    if (!user) { setSavedSearches([]); return; }
+    api.getSavedSearches().then((res) => setSavedSearches(res.data || [])).catch(() => setSavedSearches([]));
+  }, [user]);
   const { isFavorited, toggleFavorite } = useFavorites();
   const {
     compareList: compareProducts,
@@ -429,6 +441,26 @@ export default function Marketplace() {
   // Set while restoring a snapshot so the filter effect doesn't clobber it.
   const restoringKeyRef = useRef(null);
   const filterEffectMountedRef = useRef(false);
+  const urlMountedRef = useRef(false);
+  const applyingHistoryRef = useRef(false);
+
+  useEffect(() => {
+    const restore = () => {
+      applyingHistoryRef.current = true;
+      setFilters((current) => ({ ...EMPTY_FILTERS, ...current, ...parseMarketplaceUrl(window.location.search) }));
+      queueMicrotask(() => { applyingHistoryRef.current = false; });
+    };
+    window.addEventListener("popstate", restore);
+    urlMountedRef.current = true;
+    return () => window.removeEventListener("popstate", restore);
+  }, []);
+
+  useEffect(() => {
+    if (!urlMountedRef.current || applyingHistoryRef.current) return;
+    const next = serializeMarketplaceUrl(window.location.search, filters);
+    const current = window.location.search.replace(/^\?/, "");
+    if (next !== current) window.history.replaceState({}, "", `${window.location.pathname}${next ? `?${next}` : ""}${window.location.hash}`);
+  }, [filters]);
 
   // Keep filtersRef in sync
   useEffect(() => { filtersRef.current = filters; }, [filters]);
@@ -449,7 +481,8 @@ export default function Marketplace() {
       data = Array.isArray(res.data) ? res.data : Array.isArray(res) ? res : [];
       totalPages = 1;
     } else {
-      const params = { page: p, limit: PAGE_SIZE };
+      // include_windowed: also list upcoming and ended seasonal listings, labelled by state.
+      const params = { page: p, limit: PAGE_SIZE, include_windowed: 'true' };
       if (f.category) params.category = f.category;
       if (f.minPrice) params.minPrice = f.minPrice;
       if (f.maxPrice && f.maxPrice < MAX_PRICE) params.maxPrice = f.maxPrice;
@@ -726,7 +759,13 @@ export default function Marketplace() {
   }
 
   function set(key, val) {
-    setFilters((f) => ({ ...f, [key]: val }));
+    setFilters((f) => {
+      const next = { ...f, [key]: val };
+      const query = serializeMarketplaceUrl(window.location.search, next);
+      const current = window.location.search.replace(/^\?/, "");
+      if (query !== current) window.history.pushState({}, "", `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`);
+      return next;
+    });
   }
 
   function reset() {
@@ -944,6 +983,17 @@ export default function Marketplace() {
       )}
 
       <div style={s.filters}>
+        {user?.role === "buyer" && <div style={{ display: "flex", gap: 6, flexWrap: "wrap", width: "100%" }}>
+          <input aria-label="Saved search name" placeholder="Name this search" maxLength={60} value={savedSearchName} onChange={(e) => setSavedSearchName(e.target.value)} style={s.input} />
+          <button style={s.resetBtn} disabled={!savedSearchName.trim()} onClick={async () => {
+            try { const res = await api.createSavedSearch(savedSearchName.trim(), parseMarketplaceUrl(serializeMarketplaceUrl("", filters))); setSavedSearches((items) => [res.data, ...items]); setSavedSearchName(""); }
+            catch (error) { window.alert(error?.message || "Could not save search"); }
+          }}>Save search</button>
+          {savedSearches.map((item) => <span key={item.id} style={{ display: "inline-flex", gap: 4 }}>
+            <button style={s.resetBtn} onClick={() => { const next = { ...EMPTY_FILTERS, ...item.filters }; setFilters(next); const query = serializeMarketplaceUrl(window.location.search, next); window.history.pushState({}, "", `${window.location.pathname}${query ? `?${query}` : ""}`); }}>{item.name}</button>
+            <button aria-label={`Delete ${item.name}`} style={s.resetBtn} onClick={async () => { await api.deleteSavedSearch(item.id); setSavedSearches((items) => items.filter((saved) => saved.id !== item.id)); }}>×</button>
+          </span>)}
+        </div>}
         <input
           style={s.input}
           placeholder={t("marketplace.searchPlaceholder")}
@@ -1250,6 +1300,22 @@ export default function Marketplace() {
                   {p.available_until ? ` Until ${new Date(p.available_until).toLocaleDateString()}` : ''}
                 </div>
               )}
+              {(() => {
+                const badge = availabilityBadge(p);
+                return badge ? (
+                  <div
+                    data-testid={`availability-${badge.state}`}
+                    style={{ ...badge.style, fontSize: 11, fontWeight: 600, borderRadius: 4, padding: '2px 7px', marginBottom: 6, display: 'inline-block' }}
+                  >
+                    🗓 {badge.label}
+                  </div>
+                ) : null;
+              })()}
+              {p.allowed_regions && p.allowed_regions !== '[]' && (
+                <div style={{ ...s.badge, background: '#e0f2fe', color: '#075985' }} title="Only available in some regions">
+                  🌍 Region-restricted
+                </div>
+              )}
               <div style={s.name}>{p.name}</div>
               <div style={s.desc}>{p.description || "Fresh from the farm"}</div>
               {p.flash_sale_price &&
@@ -1279,6 +1345,13 @@ export default function Marketplace() {
                   </span>
                 </div>
               )}
+              {(() => {
+                const saleActive = p.flash_sale_price && p.flash_sale_ends_at && new Date(p.flash_sale_ends_at).getTime() > Date.now() && (!p.flash_sale_starts_at || new Date(p.flash_sale_starts_at).getTime() <= Date.now());
+                const comparable = getNormalizedUnitPrice(saleActive ? p.flash_sale_price : p.price, 1, p.unit);
+                return comparable ? <div style={{ fontSize: 12, color: '#52645a', marginTop: 3 }}>
+                  Comparable: {comparable.price.toFixed(2)} XLM / {comparable.unit}
+                </div> : <div style={{ fontSize: 12, color: '#777', marginTop: 3 }}>Unit price comparison unavailable for this unit.</div>;
+              })()}
               {p.flash_sale_price &&
               p.flash_sale_ends_at &&
               new Date(p.flash_sale_ends_at).getTime() > Date.now() ? (

@@ -9,6 +9,25 @@ import { ALL_STATUSES, STATUS_ICON, STATUS_STYLE, getTimeline } from '../utils/o
 
 const FILTER_TABS = ['all', ...ALL_STATUSES];
 
+function FulfillmentTimeline({ orderId }) {
+  const [events, setEvents] = useState([]);
+  useEffect(() => {
+    let active = true;
+    api.getFulfillmentEvents(orderId)
+      .then((result) => { if (active) setEvents(result?.data || []); })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [orderId]);
+  if (!events.length) return null;
+  return <ol aria-label="Shipment timeline" style={{ margin: '10px 0 0', paddingLeft: 20, color: '#555', fontSize: 12 }}>
+    {events.map((event) => <li key={event.id} style={{ marginBottom: 5 }}>
+      <strong>{event.event_type.replace('_', ' ')}</strong> · {new Date(event.created_at).toLocaleString()}
+      {event.carrier_reference ? ` · ${event.carrier_reference}` : ''}
+      {event.note ? ` — ${event.note}` : ''}
+    </li>)}
+  </ol>;
+}
+
 const s = {
   page: { maxWidth: 900, margin: '0 auto', padding: 24 },
   title: { fontSize: 24, fontWeight: 700, color: '#2d6a4f', marginBottom: 4 },
@@ -181,6 +200,10 @@ export default function Orders() {
   const [exporting, setExporting] = useState(null);
   const [exportError, setExportError] = useState(null);
   const [receiptError, setReceiptError] = useState({});
+  const [cancelingId, setCancelingId] = useState(null);
+  const [cancelError, setCancelError] = useState('');
+  const [reorderingId, setReorderingId] = useState(null);
+  const [reorderMessage, setReorderMessage] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -260,6 +283,34 @@ export default function Orders() {
     } finally {
       setClaimingId(null);
     }
+  }
+
+  async function handleCancel(orderId) {
+    if (!window.confirm('Cancel this unpaid order? Paid orders must use the return or refund flow.')) return;
+    setCancelingId(orderId); setCancelError('');
+    try { await api.cancelOrder(orderId); await load(); }
+    catch (e) { setCancelError(e.message || 'This order could not be cancelled.'); }
+    finally { setCancelingId(null); }
+  }
+
+  async function handleReorder(order) {
+    setReorderingId(order.id); setReorderMessage('');
+    try {
+      const result = await api.getProduct(order.product_id);
+      const product = result?.data ?? result;
+      if (!product || product.active === false || product.active === 0 || Number(product.quantity) < 1) {
+        throw new Error('This item is currently unavailable.');
+      }
+      const cartResult = await api.getCart();
+      const existing = (cartResult.items || []).find((item) => Number(item.product_id) === Number(product.id));
+      const wanted = Number(existing?.cart_quantity || 0) + Math.min(Number(order.quantity), Number(product.quantity));
+      await api.setCartItem(product.id, Math.min(wanted, Number(product.quantity), 99));
+      const oldUnitPrice = Number(order.total_price) / Math.max(Number(order.quantity), 1);
+      const changed = Number(product.price) !== oldUnitPrice;
+      setReorderMessage(changed ? 'Added to cart. The price changed; review the current price and stock before checkout.' : 'Added to cart. Review current stock before checkout.');
+    } catch (e) {
+      setReorderMessage(e.message || 'Could not add this order to your cart.');
+    } finally { setReorderingId(null); }
   }
 
   async function handleFileReturn(orderId) {
@@ -588,10 +639,25 @@ export default function Orders() {
                     onMouseLeave={() => setHovered(null)}
                   >
                     <div>
-                      <div style={s.name}>{o.product_name}</div>
+                      <div style={s.name}>{o.product_name}{o.variant_name_snapshot ? ` — ${o.variant_name_snapshot}` : ''}</div>
+                      {o.checkout_group_id && <div style={s.meta}>Checkout group: {o.checkout_group_id}</div>}
                       <div style={s.meta}>
                         {o.quantity} {o.unit} &nbsp;·&nbsp; from {o.farmer_name}
                       </div>
+                      {Number(o.fulfilled_quantity || 0) > 0 && <div style={s.meta}>
+                        Fulfilled {o.fulfilled_quantity} of {o.quantity}; {Math.max(0, Number(o.quantity) - Number(o.fulfilled_quantity))} remaining
+                      </div>}
+                      <FulfillmentTimeline orderId={o.id} />
+                      {user?.role === 'buyer' && <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+                        {o.status === 'pending' && <button type="button" disabled={cancelingId === o.id} onClick={() => handleCancel(o.id)}>
+                          {cancelingId === o.id ? 'Cancelling…' : 'Cancel unpaid order'}
+                        </button>}
+                        {!['failed', 'cancelled'].includes(o.status) && <button type="button" disabled={reorderingId === o.id} onClick={() => handleReorder(o)}>
+                          {reorderingId === o.id ? 'Adding…' : 'Reorder'}
+                        </button>}
+                      </div>}
+                      {cancelError && <div role="alert" style={s.address}>{cancelError}</div>}
+                      {reorderMessage && <div role="status" style={s.address}>{reorderMessage}</div>}
                       {o.address_label && (
                         <div style={s.address}>
                           📍 {o.address_label}: {o.address_street}, {o.address_city},{' '}

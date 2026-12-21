@@ -1,4 +1,5 @@
 const { z } = require('zod');
+const { UNITS, normalizeUnit } = require('../utils/produceUnits');
 
 const WEAK_PASSWORDS = new Set([
   'password',
@@ -71,7 +72,7 @@ module.exports = {
     name: z.string().min(1, 'name is required').trim(),
     price: z.coerce.number().positive('price must be a positive number'),
     quantity: z.coerce.number().int().positive('quantity must be a positive integer'),
-    unit: z.string().trim().optional(),
+    unit: z.string().trim().refine((value) => Object.prototype.hasOwnProperty.call(UNITS, normalizeUnit(value)), 'unit must be a supported produce unit').optional(),
     description: z.string().optional(),
     category: z.string().optional(),
     low_stock_threshold: z.coerce.number().int().nonnegative().optional(),
@@ -109,6 +110,7 @@ module.exports = {
 
   order: validate(z.object({
     product_id: z.coerce.number().int().positive('product_id must be a positive integer').optional(),
+    variant_id: z.coerce.number().int().positive().optional(),
     quantity: z.coerce
       .number()
       .int()
@@ -124,6 +126,7 @@ module.exports = {
     weight: z.coerce.number().positive('weight must be a positive number').optional(),
     custom_price: z.coerce.number().positive('custom_price must be a positive number').optional(),
     coupon_code: z.string().optional(),
+    expected_total: z.coerce.number().positive('expected_total must be a positive number').optional(),
     source_asset: z.object({
       code: z.string(),
       issuer: z.string().optional(),
@@ -135,6 +138,8 @@ module.exports = {
     substitution_policy: z.enum(['none', 'contact', 'approved']).optional(),
     substitution_product_id: z.coerce.number().int().positive().optional(),
     delivery_window_id: z.coerce.number().int().positive().optional(),
+    reservation_id: z.string().uuid().optional(),
+    checkout_group_id: z.string().uuid().optional(),
     bundle_id: z.coerce.number().int().positive('bundle_id must be a positive integer').optional(),
   }).refine(data => {
     // Either product_id (single product) or bundle_id (bundle) must be provided

@@ -1,0 +1,21 @@
+-- Harvest plans: forecasts kept apart from sellable inventory (products.quantity).
+CREATE TABLE IF NOT EXISTS harvest_plans (
+  id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+  farmer_id          INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  crop               TEXT NOT NULL,
+  category           TEXT NOT NULL DEFAULT 'other',
+  unit               TEXT NOT NULL DEFAULT 'unit',
+  expected_start     TEXT NOT NULL,
+  expected_end       TEXT NOT NULL,
+  estimated_quantity INTEGER NOT NULL CHECK (estimated_quantity > 0),
+  status             TEXT NOT NULL DEFAULT 'planned' CHECK (status IN ('planned', 'harvested', 'cancelled')),
+  confirmed_quantity INTEGER CHECK (confirmed_quantity IS NULL OR confirmed_quantity > 0),
+  draft_product_id   INTEGER REFERENCES products(id) ON DELETE SET NULL,
+  notes              TEXT,
+  created_at         DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at         DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CHECK (expected_end >= expected_start)
+);
+
+CREATE INDEX IF NOT EXISTS idx_harvest_plans_farmer_dates
+  ON harvest_plans (farmer_id, expected_start, expected_end);
