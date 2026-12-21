@@ -14,15 +14,14 @@ const CSV_HEADERS = ["Date", "Type", "Asset", "Amount", "Destination/Source", "T
  */
 function sanitizeCell(value) {
   const str = value == null ? "" : String(value);
-  // Prefix with a tab if the value starts with formula characters
-  if (["=", "+", "-", "@", "\t", "\r"].some((c) => str.startsWith(c))) {
-    return `\t${str}`;
+  const isFiniteNumber = typeof value === "number" && Number.isFinite(value);
+  let safe = str;
+  // Prefix formula-like text even when it starts with whitespace or a BOM.
+  if (!isFiniteNumber && /^[\s\x00-\x20\uFEFF]*[=+\-@]/u.test(str)) {
+    safe = `\t${str}`;
   }
-  // Wrap in quotes if it contains a comma, newline, or quote
-  if (str.includes(",") || str.includes("\n") || str.includes("\"")) {
-    return `"${str.replace(/"/g, '\"\'\"')}"`;
-  }
-  return str;
+  const escaped = safe.replace(/"/g, '""');
+  return /[",\r\n]/.test(safe) ? `"${escaped}"` : escaped;
 }
 
 /**
