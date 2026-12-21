@@ -194,6 +194,13 @@ export default function OrderManagementPanel({
                     {o.quantity} units · {parseFloat(o.total_price).toFixed(2)} XLM · by{' '}
                     {o.buyer_name}
                   </div>
+                  {o.fulfillment_method && <div style={{ fontSize: 12, color: '#555', marginTop: 4 }}>
+                    {o.fulfillment_method === 'pickup' ? 'Pickup' : `Delivery${Number(o.delivery_fee || 0) > 0 ? ` · ${Number(o.delivery_fee).toFixed(2)} XLM fee` : ''}`}
+                    {o.delivery_window_starts_at ? ` · ${new Date(o.delivery_window_starts_at).toLocaleString()} – ${new Date(o.delivery_window_ends_at).toLocaleTimeString()}` : ''}
+                  </div>}
+                  {o.substitution_policy && o.substitution_policy !== 'none' && <div style={{ fontSize: 12, color: '#555', marginTop: 4 }}>
+                    Substitution: {o.substitution_policy === 'contact' ? 'contact buyer for approval' : `approved replacement: ${o.substitution_product_name || `product #${o.substitution_product_id}`}`}
+                  </div>}
                   {o.address_label && (
                     <div style={s.address}>
                       📍 {o.address_label}: {o.address_street}, {o.address_city},{' '}

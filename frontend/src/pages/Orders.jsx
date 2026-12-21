@@ -686,6 +686,13 @@ export default function Orders() {
                             : ''}
                         </div>
                       ) : null}
+                      {o.fulfillment_method && <div style={{ fontSize: 12, color: '#555', marginTop: 6 }}>
+                        {o.fulfillment_method === 'pickup' ? 'Pickup' : `Delivery${Number(o.delivery_fee || 0) > 0 ? ` · ${Number(o.delivery_fee).toFixed(2)} XLM fee` : ''}`}
+                        {o.delivery_window_starts_at ? ` · ${new Date(o.delivery_window_starts_at).toLocaleString()} – ${new Date(o.delivery_window_ends_at).toLocaleTimeString()}` : ''}
+                      </div>}
+                      {o.substitution_policy && o.substitution_policy !== 'none' && <div style={{ fontSize: 12, color: '#555', marginTop: 4 }}>
+                        Substitution preference: {o.substitution_policy === 'contact' ? 'contact me for approval' : `approved replacement: ${o.substitution_product_name || `product #${o.substitution_product_id}`}`}
+                      </div>}
                       {o.stellar_tx_hash && (
                         <div style={s.hash}>
                           TX:{' '}

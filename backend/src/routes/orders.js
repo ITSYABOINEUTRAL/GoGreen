@@ -104,10 +104,28 @@ async function computeQuote(userId, input) {
   const product = rows[0];
   if (!product) return { status: 404, error: 'Product not found', code: 'not_found' };
 
+  let selectedVariant = null;
+  if (input.variant_id) {
+    const { rows: variantRows } = await db.query(
+      'SELECT * FROM product_variants WHERE id = $1 AND product_id = $2 AND active = true',
+      [input.variant_id, productId]
+    );
+    selectedVariant = variantRows[0];
+    if (!selectedVariant) return { status: 404, error: 'Product variant not found or inactive', code: 'variant_unavailable' };
+  } else {
+    const { rows: variantRows } = await db.query(
+      'SELECT id FROM product_variants WHERE product_id = $1 AND active = true LIMIT 1',
+      [productId]
+    );
+    if (variantRows.length) return { status: 400, error: 'Choose a product variant before ordering', code: 'variant_required' };
+  }
+
   let unitPrice;
   if (product.pricing_model === 'pwyw' || product.pricing_model === 'donation') {
     unitPrice = parseFloat(input.custom_price);
     if (!(unitPrice > 0)) return { status: 400, error: 'custom_price is required for this listing', code: 'validation_error' };
+  } else if (selectedVariant) {
+    unitPrice = Number(selectedVariant.price);
   } else {
     unitPrice = await getEffectiveUnitPrice(product, productId, quantity);
   }
@@ -151,7 +169,26 @@ async function computeQuote(userId, input) {
     logger.warn('[orders] Bundle discount lookup failed for quote', { error: e.message });
   }
 
-  const total = parseFloat((subtotal - discount - bundleDiscount).toFixed(7));
+  let fulfillmentMethod = input.fulfillment_method || 'delivery';
+  if (!['pickup', 'delivery'].includes(fulfillmentMethod)) {
+    return { status: 400, error: 'fulfillment_method must be pickup or delivery', code: 'validation_error' };
+  }
+  const { rows: settingsRows } = await db.query(
+    'SELECT * FROM farmer_fulfillment_settings WHERE farmer_id = $1',
+    [product.farmer_id]
+  );
+  const settings = settingsRows[0] || { pickup_enabled: false, delivery_enabled: true, delivery_fee: 0 };
+  const pickupEnabled = settings.pickup_enabled === true || settings.pickup_enabled === 1;
+  const deliveryEnabled = settings.delivery_enabled !== false && settings.delivery_enabled !== 0;
+  if (!input.fulfillment_method && !deliveryEnabled && pickupEnabled) fulfillmentMethod = 'pickup';
+  if (fulfillmentMethod === 'pickup' && !pickupEnabled) {
+    return { status: 409, error: 'This farmer does not offer pickup', code: 'fulfillment_unavailable' };
+  }
+  if (fulfillmentMethod === 'delivery' && !deliveryEnabled) {
+    return { status: 409, error: 'This farmer does not offer delivery', code: 'fulfillment_unavailable' };
+  }
+  const deliveryFee = fulfillmentMethod === 'delivery' ? Number(settings.delivery_fee || 0) : 0;
+  const total = parseFloat((subtotal - discount - bundleDiscount + deliveryFee).toFixed(7));
   const fee = getPlatformFeeInfo(total);
   return {
     quote: {
@@ -161,7 +198,7 @@ async function computeQuote(userId, input) {
       subtotal,
       coupon_discount: discount,
       bundle_discount: bundleDiscount,
-      delivery: 0,
+      delivery: deliveryFee,
       platform_fee: { percent: fee.feePercent, amount: fee.feeAmount, paid_by: 'farmer' },
       total,
       currency: 'XLM',
@@ -442,7 +479,11 @@ const UUID_V4_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9
 router.post('/', auth, requireEmailVerified, orderRateLimit, validate.order, async (req, res) => {
   if (req.user.role !== 'buyer') return err(res, 403, 'Only buyers can place orders', 'forbidden');
 
-  const { product_id, variant_id, quantity, address_id, coupon_code, use_soroban_escrow, custom_price, weight, source_asset, bundle_id, source_asset_code, source_asset_issuer, max_source_amount, reservation_id, checkout_group_id } = req.body;
+  const { product_id, variant_id, quantity, address_id, coupon_code, use_soroban_escrow, custom_price, weight, source_asset, bundle_id, source_asset_code, source_asset_issuer, max_source_amount, fulfillment_method, substitution_policy, substitution_product_id, delivery_window_id, reservation_id, checkout_group_id } = req.body;
+  let fulfillmentMethod = req.body.fulfillment_method || 'delivery';
+  if (!['pickup', 'delivery'].includes(fulfillmentMethod)) return err(res, 400, 'fulfillment_method must be pickup or delivery', 'validation_error');
+  const substitutionPolicy = req.body.substitution_policy || 'none';
+  if (!['none', 'contact', 'approved'].includes(substitutionPolicy)) return err(res, 400, 'Invalid substitution policy', 'validation_error');
 
   // Resolve path-payment asset from flat fields (preferred) or legacy nested object
   const _sourceAssetCode = source_asset_code || (source_asset && source_asset.code);
@@ -488,6 +529,22 @@ router.post('/', auth, requireEmailVerified, orderRateLimit, validate.order, asy
   );
   const product = prodRows[0];
   if (!product) return err(res, 404, 'Product not found', 'not_found');
+  const { rows: settingsRows } = await db.query('SELECT * FROM farmer_fulfillment_settings WHERE farmer_id = $1', [product.farmer_id]);
+  const settings = settingsRows[0] || { pickup_enabled: false, delivery_enabled: true, delivery_fee: 0 };
+  const pickupEnabled = settings.pickup_enabled === true || settings.pickup_enabled === 1;
+  const deliveryEnabled = settings.delivery_enabled !== false && settings.delivery_enabled !== 0;
+  if (!req.body.fulfillment_method && !deliveryEnabled && pickupEnabled) fulfillmentMethod = 'pickup';
+  if (fulfillmentMethod === 'pickup' && !pickupEnabled) return err(res, 409, 'This farmer does not offer pickup', 'fulfillment_unavailable');
+  if (fulfillmentMethod === 'delivery' && !deliveryEnabled) return err(res, 409, 'This farmer does not offer delivery', 'fulfillment_unavailable');
+  const deliveryFee = fulfillmentMethod === 'delivery' ? Number(settings.delivery_fee || 0) : 0;
+  if (substitutionPolicy === 'approved') {
+    if (!substitution_product_id) return err(res, 400, 'Choose the approved replacement product', 'replacement_required');
+    const { rows: replacements } = await db.query('SELECT id FROM products WHERE id = $1 AND farmer_id = $2 AND active = true', [substitution_product_id, product.farmer_id]);
+    if (!replacements.length) return err(res, 400, 'Replacement must be an active product from this farmer', 'invalid_replacement');
+  } else if (substitution_product_id) {
+    return err(res, 400, 'A replacement product is only valid with the approved policy', 'invalid_replacement');
+  }
+  if (delivery_window_id && fulfillmentMethod !== 'delivery') return err(res, 400, 'Delivery windows are only available for delivery orders', 'invalid_delivery_window');
   let selectedVariant = null;
   if (variant_id) {
     const { rows: variantRows } = await db.query('SELECT * FROM product_variants WHERE id = $1 AND product_id = $2 AND active = true', [variant_id, product_id]);
@@ -643,7 +700,7 @@ router.post('/', auth, requireEmailVerified, orderRateLimit, validate.order, asy
     logger.warn('[orders] Bundle discount lookup failed', { error: error.message });
   }
 
-  const totalPrice = parseFloat((subtotal - discount - bundleDiscount).toFixed(7));
+  const totalPrice = parseFloat((subtotal - discount - bundleDiscount + deliveryFee).toFixed(7));
   if (totalPrice <= 0)
     return err(res, 422, 'Coupon discount must leave a positive order total', 'zero_order_total');
   // The buyer confirmed a quote; refuse if the real total has moved since.
@@ -691,20 +748,43 @@ router.post('/', auth, requireEmailVerified, orderRateLimit, validate.order, asy
     }
   }
 
+  let reservedWindowId = null;
+  const releaseReservedWindow = async () => {
+    if (!reservedWindowId) return;
+    await db.query('UPDATE delivery_windows SET reserved_count = reserved_count - 1 WHERE id = $1 AND reserved_count > 0', [reservedWindowId]);
+    reservedWindowId = null;
+  };
+  if (delivery_window_id) {
+    const { rows: windowRows } = await db.query(
+      `UPDATE delivery_windows SET reserved_count = reserved_count + 1
+       WHERE id = $1 AND farmer_id = $2 AND active = true AND starts_at > CURRENT_TIMESTAMP
+         AND cutoff_at > CURRENT_TIMESTAMP AND reserved_count < capacity
+       RETURNING id`, [delivery_window_id, product.farmer_id]
+    );
+    if (!windowRows.length) return err(res, 409, 'The selected delivery window is full or closed', 'delivery_window_unavailable');
+    reservedWindowId = windowRows[0].id;
+  }
+
   if (reservation_id) {
-    const reservationExpiryPredicate = db.isPostgres ? 'expires_at > CURRENT_TIMESTAMP' : 'datetime(expires_at) > CURRENT_TIMESTAMP';
+    const reservationExpiryPredicate = db.isPostgres ? 'expires_at > CURRENT_TIMESTAMP' : "datetime(expires_at) > CURRENT_TIMESTAMP";
     const { rows: holdRows } = await db.query(
       `SELECT id FROM inventory_reservations WHERE id = $1 AND buyer_id = $2 AND ${reservationExpiryPredicate}`,
       [reservation_id, req.user.id]
     );
-    if (!holdRows.length) return err(res, 409, 'Inventory reservation expired or is unavailable', 'reservation_expired');
+    if (!holdRows.length) {
+      await releaseReservedWindow();
+      return err(res, 409, 'Inventory reservation expired or is unavailable', 'reservation_expired');
+    }
     const { rows: consumedRows } = await db.query(
       `UPDATE inventory_reservation_items SET status = 'consumed'
        WHERE reservation_id = $1 AND product_id = $2 AND quantity = $3 AND status = 'active'
        RETURNING product_id`,
       [reservation_id, product_id, quantity]
     );
-    if (!consumedRows.length) return err(res, 409, 'Reservation does not include this product and quantity', 'reservation_mismatch');
+    if (!consumedRows.length) {
+      await releaseReservedWindow();
+      return err(res, 409, 'Reservation does not include this product and quantity', 'reservation_mismatch');
+    }
   } else {
     const stockResult = selectedVariant
       ? await db.query(
@@ -713,20 +793,19 @@ router.post('/', auth, requireEmailVerified, orderRateLimit, validate.order, asy
         [quantity, selectedVariant.id]
       )
       : await db.query(
-      `UPDATE products
-       SET quantity = quantity - $1
-       WHERE id = $2
-         AND quantity >= $1
-         AND active = true
-         AND (available_from IS NULL OR is_preorder = true OR available_from <= CURRENT_TIMESTAMP)
-         AND (available_until IS NULL OR available_until >= CURRENT_TIMESTAMP)
-         AND (best_before IS NULL OR best_before >= CURRENT_DATE)
-       RETURNING quantity`,
-      [quantity, product_id]
-    );
-    const { rows, rowCount: stockReserved } = stockResult;
-    reservedRows = rows;
-    if (!stockReserved) return err(res, 409, 'Insufficient stock or product no longer available', 'out_of_stock');
+        `UPDATE products SET quantity = quantity - $1
+         WHERE id = $2 AND quantity >= $1 AND active = true
+           AND (available_from IS NULL OR is_preorder = true OR available_from <= CURRENT_TIMESTAMP)
+           AND (available_until IS NULL OR available_until >= CURRENT_TIMESTAMP)
+           AND (best_before IS NULL OR best_before >= CURRENT_DATE)
+         RETURNING quantity`, [quantity, product_id]
+      );
+    const { rows: stockRows, rowCount: stockReserved } = stockResult;
+    reservedRows = stockRows;
+    if (!stockReserved) {
+      await releaseReservedWindow();
+      return err(res, 409, 'Insufficient stock or product no longer available', 'out_of_stock');
+    }
     if (reservedRows[0] && !selectedVariant) broadcastStockUpdate(product_id, reservedRows[0].quantity);
   }
 
@@ -748,17 +827,18 @@ router.post('/', auth, requireEmailVerified, orderRateLimit, validate.order, asy
           logger.error('[orders] Failed to restore batch allocation', { productId: product_id, error: e.message });
         }
       }
-      return;
+    } else {
+      await restoreProductStock(product_id, quantity, !!product.batch_tracked);
     }
-    await restoreProductStock(product_id, quantity, !!product.batch_tracked);
+    await releaseReservedWindow();
   };
 
   let orderRows;
   try {
     ({ rows: orderRows } = await db.query(
-      `INSERT INTO orders (buyer_id, product_id, quantity, total_price, custom_price, status, address_id, product_variant_id, variant_name_snapshot, variant_unit_price, checkout_group_id)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
-      [req.user.id, product_id, quantity, totalPrice, custom_price || null, 'pending', address_id || null, selectedVariant?.id || null, selectedVariant?.name || null, selectedVariant?.price || null, checkout_group_id || null]
+      `INSERT INTO orders (buyer_id, product_id, quantity, total_price, custom_price, status, address_id, product_variant_id, variant_name_snapshot, variant_unit_price, checkout_group_id, fulfillment_method, delivery_fee, delivery_window_id, substitution_policy, substitution_product_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING id`,
+      [req.user.id, product_id, quantity, totalPrice, custom_price || null, 'pending', address_id || null, selectedVariant?.id || null, selectedVariant?.name || null, selectedVariant?.price || null, checkout_group_id || null, fulfillmentMethod, deliveryFee, reservedWindowId, substitutionPolicy, substitution_product_id || null]
     ));
   } catch (error) {
     try {
@@ -820,6 +900,8 @@ router.post('/', auth, requireEmailVerified, orderRateLimit, validate.order, asy
     couponUseId = await reserveCoupon(appliedCoupon.id, req.user.id);
     if (couponUseId == null) {
       await db.query('UPDATE orders SET status = $1 WHERE id = $2', ['failed', orderId]);
+      await restoreProductStock(product_id, quantity);
+      if (reservedWindowId) await db.query('UPDATE delivery_windows SET reserved_count = reserved_count - 1 WHERE id = $1 AND reserved_count > 0', [reservedWindowId]);
       return err(res, 409, 'Coupon usage limit reached', 'coupon_exhausted');
     }
   }
@@ -1027,13 +1109,17 @@ router.get('/', auth, async (req, res) => {
             hb.batch_code as harvest_batch_code, hb.harvest_date as harvest_batch_date, hb.notes as harvest_batch_notes,
             a.label as address_label, a.street as address_street, a.city as address_city,
             a.country as address_country, a.postal_code as address_postal_code,
-            rr.status as return_status, rr.reason as return_reason, rr.reject_reason, rr.refund_tx_hash
+            rr.status as return_status, rr.reason as return_reason, rr.reject_reason, rr.refund_tx_hash,
+            dw.starts_at as delivery_window_starts_at, dw.ends_at as delivery_window_ends_at,
+            sp.name as substitution_product_name
      FROM orders o
      JOIN products p ON o.product_id = p.id
      JOIN users u ON p.farmer_id = u.id
      LEFT JOIN harvest_batches hb ON hb.id = p.batch_id
      LEFT JOIN addresses a ON o.address_id = a.id
      LEFT JOIN return_requests rr ON rr.order_id = o.id
+     LEFT JOIN delivery_windows dw ON dw.id = o.delivery_window_id
+     LEFT JOIN products sp ON sp.id = o.substitution_product_id
      ${where}
      ORDER BY o.created_at DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
     [...params, limit, offset]
@@ -1078,13 +1164,17 @@ router.get('/sales', auth, async (req, res) => {
             hb.batch_code as harvest_batch_code, hb.harvest_date as harvest_batch_date, hb.notes as harvest_batch_notes,
             a.label as address_label, a.street as address_street, a.city as address_city,
             a.country as address_country, a.postal_code as address_postal_code,
-            rr.status as return_status, rr.reason as return_reason, rr.reject_reason, rr.refund_tx_hash
+            rr.status as return_status, rr.reason as return_reason, rr.reject_reason, rr.refund_tx_hash,
+            dw.starts_at as delivery_window_starts_at, dw.ends_at as delivery_window_ends_at,
+            sp.name as substitution_product_name
      FROM orders o
      JOIN products p ON o.product_id = p.id
      JOIN users u ON o.buyer_id = u.id
      LEFT JOIN harvest_batches hb ON hb.id = p.batch_id
      LEFT JOIN addresses a ON o.address_id = a.id
      LEFT JOIN return_requests rr ON rr.order_id = o.id
+     LEFT JOIN delivery_windows dw ON dw.id = o.delivery_window_id
+     LEFT JOIN products sp ON sp.id = o.substitution_product_id
      WHERE p.farmer_id = $1
      ORDER BY o.created_at DESC
      LIMIT $2 OFFSET $3`,

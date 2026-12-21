@@ -314,6 +314,14 @@ function toQs(params = {}) {
 }
 
 export const api = {
+  getProductPriceAlerts: () => request('/product-price-alerts'),
+  saveProductPriceAlert: (body) => request('/product-price-alerts', { method: 'POST', body }),
+  updateProductPriceAlert: (id, body) => request(`/product-price-alerts/${id}`, { method: 'PATCH', body }),
+  deleteProductPriceAlert: (id) => request(`/product-price-alerts/${id}`, { method: 'DELETE' }),
+  getFulfillmentSettings: (farmerId) => request(`/delivery-windows/settings${farmerId ? `?farmer_id=${encodeURIComponent(farmerId)}` : ''}`),
+  saveFulfillmentSettings: (body) => request('/delivery-windows/settings', { method: 'PUT', body }),
+  getDeliveryWindows: (farmerId) => request(`/delivery-windows?farmer_id=${encodeURIComponent(farmerId)}`),
+  createDeliveryWindow: (body) => request('/delivery-windows', { method: 'POST', body }),
   getNetwork: () => request('/network'),
   register: (body) => request('/auth/register', { method: 'POST', body }),
   login: (body) => request('/auth/login', { method: 'POST', body }),

@@ -523,6 +523,7 @@ router.patch('/:id', auth, async (req, res) => {
 
   if (updates.price !== undefined) {
     await db.query('INSERT INTO price_history (product_id, price) VALUES ($1, $2)', [req.params.id, updates.price]);
+    await require('./productPriceAlerts').evaluatePriceCrossing(Number(req.params.id), updates.price);
   }
   // Keep the scheduling row in step with the listing's window.
   if (updates.available_from !== undefined) {
