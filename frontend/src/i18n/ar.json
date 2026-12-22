@@ -212,6 +212,38 @@
   "pagination": {
     "resultCount_one": "Ù†ØªÙŠØ¬Ø© {{count}}",
     "resultCount_other": "{{count}} Ù†ØªÙŠØ¬Ø©"
+  },
+  "deliveryWindow": {
+    "label": "موعد التوصيل",
+    "choose": "اختر وقتًا متاحًا",
+    "remaining_one": "متبقٍ {{count}}",
+    "remaining_other": "متبقٍ {{count}}",
+    "pickup": "الاستلام بنفسي",
+    "allFull": "جميع مواعيد التوصيل ممتلئة. عد لاحقًا.",
+    "required": "اختر موعد التوصيل قبل الطلب.",
+    "requiredPerFarm": "اختر موعد توصيل لكل مزرعة تتطلب ذلك.",
+    "manageTitle": "مواعيد التوصيل الخاصة بك",
+    "publishTitle": "نشر موعد توصيل",
+    "timezone": "المنطقة الزمنية",
+    "starts": "يبدأ",
+    "ends": "ينتهي",
+    "cutoff": "آخر موعد للطلب",
+    "capacity": "السعة",
+    "publish": "نشر الموعد",
+    "published": "تم نشر موعد التوصيل.",
+    "none": "لا توجد لديك مواعيد توصيل قادمة.",
+    "booked": "تم حجز {{booked}} من {{capacity}}",
+    "closed": "مغلق أمام الطلبات الجديدة",
+    "close": "إغلاق أمام الطلبات الجديدة",
+    "reopen": "إعادة الفتح",
+    "save": "حفظ السعة",
+    "saved": "تم تحديث موعد التوصيل.",
+    "loadFailed": "تعذر تحميل مواعيد التوصيل.",
+    "saveFailed": "تعذر حفظ موعد التوصيل.",
+    "status_held": "قيد الدفع",
+    "status_pending": "بانتظار الدفع",
+    "status_confirmed": "مؤكد",
+    "order": "طلب",
+    "bundle": "طلب حزمة"
   }
 }
-

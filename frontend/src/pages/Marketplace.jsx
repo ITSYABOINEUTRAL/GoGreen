@@ -18,6 +18,7 @@ import AuctionCard from "../components/AuctionCard";
 import FlashSaleCountdown from "../components/FlashSaleCountdown";
 import RecentlyCompared from "../components/RecentlyCompared";
 import Pagination from "../components/Pagination";
+import DeliveryWindowSelect from "../components/DeliveryWindowSelect";
 import { useTranslation } from "react-i18next";
 import { buildSrcSet } from "../utils/imageUtils";
 import { parseMarketplaceUrl, serializeMarketplaceUrl } from "../utils/marketplaceUrlState";
@@ -388,6 +389,8 @@ export default function Marketplace() {
   const [totalCount, setTotalCount] = useState(0);
   const [bundles, setBundles] = useState([]);
   const [bundleMsg, setBundleMsg] = useState({});
+  const [bundleSlots, setBundleSlots] = useState({}); // farmer id -> { windows, required, pickup }
+  const [bundleWindow, setBundleWindow] = useState({}); // bundle id -> window id or "pickup"
   const [expandedBundles, setExpandedBundles] = useState({});
   const [recommendations, setRecommendations] = useState([]);
   const [recsLoading, setRecsLoading] = useState(false);
@@ -731,14 +734,39 @@ export default function Marketplace() {
     setRecentlyViewed(getRecentlyViewed());
   }, []);
 
-  async function handleBuyBundle(bundleId) {
+  const bundleFarmers = [...new Set(bundles.map((b) => b.farmer_id).filter(Boolean))].join(",");
+  const isBuyer = user?.role === "buyer";
+  const loadBundleSlots = useCallback(async () => {
+    if (!isBuyer || !bundleFarmers) return;
+    const entries = await Promise.all(bundleFarmers.split(",").map(async (farmerId) => {
+      try {
+        const [settings, result] = await Promise.all([api.getFulfillmentSettings(farmerId), api.getDeliveryWindows(farmerId)]);
+        return [farmerId, { windows: result.data || [], required: !!result.selection_required, pickup: !!settings.data?.pickup_enabled }];
+      } catch {
+        // The server still refuses an order that needs a window.
+        return [farmerId, { windows: [], required: false, pickup: false }];
+      }
+    }));
+    setBundleSlots(Object.fromEntries(entries));
+  }, [isBuyer, bundleFarmers]);
+  useEffect(() => { loadBundleSlots(); }, [loadBundleSlots]);
+
+  async function handleBuyBundle(bundle) {
     if (!user) return navigate("/auth");
+    const bundleId = bundle.id;
+    const slot = bundleSlots[bundle.farmer_id];
+    const choice = slot?.required ? bundleWindow[bundleId] : "";
+    if (slot?.required && !choice) {
+      setBundleMsg((m) => ({ ...m, [bundleId]: { type: "err", text: t("deliveryWindow.required") } }));
+      return;
+    }
+    const fulfillment = !choice ? {} : choice === "pickup" ? { fulfillment_method: "pickup" } : { delivery_window_id: Number(choice) };
     setBundleMsg((m) => ({
       ...m,
       [bundleId]: { type: "loading", text: "Processing..." },
     }));
     try {
-      const res = await api.purchaseBundle(bundleId);
+      const res = await api.purchaseBundle(bundleId, fulfillment);
       setBundleMsg((m) => ({
         ...m,
         [bundleId]: {
@@ -755,6 +783,10 @@ export default function Marketplace() {
         ...m,
         [bundleId]: { type: "err", text: e.message },
       }));
+    }
+    if (slot?.required) {
+      setBundleWindow((current) => ({ ...current, [bundleId]: "" }));
+      loadBundleSlots();
     }
   }
 
@@ -1569,6 +1601,11 @@ export default function Marketplace() {
                     </div>
                   )}
                   {user?.role === "buyer" && !outOfStock && (
+                    <DeliveryWindowSelect windows={bundleSlots[b.farmer_id]?.windows || []} required={!!bundleSlots[b.farmer_id]?.required}
+                      allowPickup={!!bundleSlots[b.farmer_id]?.pickup} value={bundleWindow[b.id] || ""}
+                      onChange={(value) => setBundleWindow((current) => ({ ...current, [b.id]: value }))} />
+                  )}
+                  {user?.role === "buyer" && !outOfStock && (
                     <button
                       style={{
                         ...s.buyBtn,
@@ -1576,7 +1613,7 @@ export default function Marketplace() {
                         opacity: msg?.type === "loading" ? 0.6 : 1,
                       }}
                       disabled={msg?.type === "loading"}
-                      onClick={() => handleBuyBundle(b.id)}
+                      onClick={() => handleBuyBundle(b)}
                     >
                       Buy Bundle
                     </button>

@@ -8,6 +8,7 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../../api/client';
+import { orderDeliverySlot } from '../../utils/deliveryWindow';
 
 const STATUS_COLOR = {
   pending: '#92400e',
@@ -196,7 +197,7 @@ export default function OrderManagementPanel({
                   </div>
                   {o.fulfillment_method && <div style={{ fontSize: 12, color: '#555', marginTop: 4 }}>
                     {o.fulfillment_method === 'pickup' ? 'Pickup' : `Delivery${Number(o.delivery_fee || 0) > 0 ? ` · ${Number(o.delivery_fee).toFixed(2)} XLM fee` : ''}`}
-                    {o.delivery_window_starts_at ? ` · ${new Date(o.delivery_window_starts_at).toLocaleString()} – ${new Date(o.delivery_window_ends_at).toLocaleTimeString()}` : ''}
+                    {orderDeliverySlot(o) && ` · ${orderDeliverySlot(o)}`}
                   </div>}
                   {o.substitution_policy && o.substitution_policy !== 'none' && <div style={{ fontSize: 12, color: '#555', marginTop: 4 }}>
                     Substitution: {o.substitution_policy === 'contact' ? 'contact buyer for approval' : `approved replacement: ${o.substitution_product_name || `product #${o.substitution_product_id}`}`}
