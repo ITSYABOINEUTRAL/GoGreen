@@ -138,6 +138,7 @@ module.exports = {
     substitution_policy: z.enum(['none', 'contact', 'approved']).optional(),
     substitution_product_id: z.coerce.number().int().positive().optional(),
     delivery_window_id: z.coerce.number().int().positive().optional(),
+    delivery_reservation_id: z.string().uuid().optional(),
     reservation_id: z.string().uuid().optional(),
     checkout_group_id: z.string().uuid().optional(),
     bundle_id: z.coerce.number().int().positive('bundle_id must be a positive integer').optional(),

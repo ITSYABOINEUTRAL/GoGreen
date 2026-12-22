@@ -4,6 +4,7 @@ const auth = require('../middleware/auth');
 const { err } = require('../middleware/error');
 const { sendPayment, getBalance } = require('../utils/stellar');
 const { decryptUserSecretKey } = require('../utils/crypto');
+const deliverySlots = require('../services/deliverySlots');
 
 // Run fn(q) atomically on Postgres; SQLite (single writer) runs statements directly.
 async function withTx(fn) {
@@ -113,19 +114,31 @@ router.post('/purchase', auth, async (req, res) => {
   if (req.user.role !== 'buyer')
     return err(res, 403, 'Only buyers can purchase bundles', 'forbidden');
 
-  const { bundle_id } = req.body;
+  const { bundle_id, delivery_window_id, fulfillment_method = 'delivery' } = req.body;
   if (!Number.isInteger(bundle_id) || bundle_id < 1)
     return err(res, 400, 'bundle_id must be a positive integer', 'validation_error');
+  if (!['pickup', 'delivery'].includes(fulfillment_method))
+    return err(res, 400, 'fulfillment_method must be pickup or delivery', 'validation_error');
+  if (delivery_window_id != null && (!Number.isInteger(delivery_window_id) || delivery_window_id < 1))
+    return err(res, 400, 'delivery_window_id must be a positive integer', 'validation_error');
+  if (delivery_window_id != null && fulfillment_method === 'pickup')
+    return err(res, 400, 'Delivery windows are only available for delivery orders', 'invalid_delivery_window');
 
   const bundle = (
     await db.query(
-      `SELECT b.*, u.stellar_public_key as farmer_wallet
+      `SELECT b.*, u.stellar_public_key as farmer_wallet, s.pickup_enabled,
+      ${deliverySlots.openWindowExistsSql('b.farmer_id', '$2')} AS delivery_window_required
     FROM bundles b JOIN users u ON b.farmer_id = u.id
+    LEFT JOIN farmer_fulfillment_settings s ON s.farmer_id = b.farmer_id
     WHERE b.id = $1`,
-      [bundle_id]
+      [bundle_id, new Date().toISOString()]
     )
   ).rows[0];
   if (!bundle) return err(res, 404, 'Bundle not found', 'not_found');
+  if (fulfillment_method === 'pickup' && !bundle.pickup_enabled)
+    return err(res, 409, 'This farmer does not offer pickup', 'fulfillment_unavailable');
+  if (fulfillment_method === 'delivery' && !delivery_window_id && bundle.delivery_window_required)
+    return err(res, 409, 'Choose a delivery window before ordering from this farmer', 'delivery_window_required');
 
   const { rows: items } = await db.query(
     `SELECT bi.*, p.quantity as stock, p.name as product_name
@@ -147,6 +160,20 @@ router.post('/purchase', auth, async (req, res) => {
       .status(402)
       .json({ success: false, message: 'Insufficient XLM balance', code: 'insufficient_balance' });
 
+  let hold = null;
+  if (delivery_window_id) {
+    try {
+      hold = await deliverySlots.holdSlot({
+        windowId: delivery_window_id,
+        buyerId: req.user.id,
+        farmerId: bundle.farmer_id,
+      });
+    } catch (e) {
+      if (!e.slotError) throw e;
+      return err(res, e.status, e.message, e.code);
+    }
+  }
+
   // Atomically decrement stock for all items and create bundle_order record
   let orderId;
   try {
@@ -158,13 +185,22 @@ router.post('/purchase', auth, async (req, res) => {
         );
         if (!result.rowCount) throw new Error(`Insufficient stock for "${item.product_name}"`);
       }
+      const windowId = hold
+        ? await deliverySlots.claimSlot(
+            { query: q },
+            { reservationId: hold.id, buyerId: req.user.id, farmerId: bundle.farmer_id }
+          )
+        : null;
       const { rows } = await q(
-        'INSERT INTO bundle_orders (buyer_id, bundle_id, total_price, status) VALUES ($1, $2, $3, $4) RETURNING id',
-        [req.user.id, bundle_id, bundle.price, 'pending']
+        `INSERT INTO bundle_orders (buyer_id, bundle_id, total_price, status, delivery_window_id, delivery_reservation_id)
+         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+        [req.user.id, bundle_id, bundle.price, 'pending', windowId, hold?.id || null]
       );
       return rows[0].id;
     });
   } catch (e) {
+    await deliverySlots.settleSlotSafely(hold?.id);
+    if (e.slotError) return err(res, e.status, e.message, e.code);
     return err(res, 400, e.message, 'insufficient_stock');
   }
 
@@ -181,6 +217,7 @@ router.post('/purchase', auth, async (req, res) => {
       txHash,
       orderId,
     ]);
+    await deliverySlots.settleSlotSafely(hold?.id);
 
     res.json({ success: true, orderId, txHash, totalPrice: bundle.price });
   } catch (e) {
@@ -192,6 +229,7 @@ router.post('/purchase', auth, async (req, res) => {
           item.product_id,
         ]);
     });
+    await deliverySlots.settleSlotSafely(hold?.id);
     res
       .status(402)
       .json({
@@ -206,8 +244,12 @@ router.post('/purchase', auth, async (req, res) => {
 // GET /api/bundles/orders — buyer's bundle order history
 router.get('/orders', auth, async (req, res) => {
   const { rows: data } = await db.query(
-    `SELECT bo.*, b.name as bundle_name, b.description as bundle_description
+    `SELECT bo.*, b.name as bundle_name, b.description as bundle_description,
+      dw.starts_at as delivery_window_starts_at, dw.ends_at as delivery_window_ends_at,
+      dw.timezone as delivery_window_timezone, dsr.status as delivery_slot_status
     FROM bundle_orders bo JOIN bundles b ON bo.bundle_id = b.id
+    LEFT JOIN delivery_windows dw ON dw.id = bo.delivery_window_id
+    LEFT JOIN delivery_slot_reservations dsr ON dsr.id = bo.delivery_reservation_id
     WHERE bo.buyer_id = $1
     ORDER BY bo.created_at DESC`,
     [req.user.id]
