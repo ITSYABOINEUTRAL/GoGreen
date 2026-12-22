@@ -555,6 +555,15 @@ export default function ProductDetail() {
     return () => clearInterval(timer);
   }, [auctionData]);
 
+  useEffect(() => {
+    if (!user || user.role !== 'buyer' || !id) return;
+    api.getProductPriceAlerts().then((result) => {
+      const match = (result.data || []).find((alert) => Number(alert.product_id) === Number(id));
+      setPriceAlert(match || null);
+      if (match) setPriceTarget(String(match.target_price));
+    }).catch(() => {});
+  }, [id, user]);
+
   if (productNotFound) {
     return (
       <div style={s.page}>
@@ -622,15 +631,6 @@ export default function ProductDetail() {
     } catch { /* ignore */ }
     setAlertLoading(false);
   }
-
-  useEffect(() => {
-    if (!user || user.role !== 'buyer' || !id) return;
-    api.getProductPriceAlerts().then((result) => {
-      const match = (result.data || []).find((alert) => Number(alert.product_id) === Number(id));
-      setPriceAlert(match || null);
-      if (match) setPriceTarget(String(match.target_price));
-    }).catch(() => {});
-  }, [id, user?.id, user?.role]);
 
   async function savePriceAlert() {
     const target = Number(priceTarget);

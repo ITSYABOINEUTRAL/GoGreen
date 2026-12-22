@@ -1,6 +1,8 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { api } from '../api/client';
+import { useAuth } from '../context/AuthContext';
+import { showToast } from '../utils/toast';
 
 const PAGE_SIZE = 9;
 
@@ -41,6 +43,12 @@ const s = {
   empty:      { color: '#aaa', fontSize: 14, padding: '32px 0', textAlign: 'center' },
   back:       { fontSize: 13, color: '#2d6a4f', cursor: 'pointer', marginBottom: 16, display: 'inline-block' },
   streamBtn:  { background: '#2d6a4f', color: '#fff', border: 'none', borderRadius: 8, padding: '10px 20px', cursor: 'pointer', fontWeight: 600, minHeight: 44 },
+  followControls: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginTop: 14 },
+  followBtn:  { background: '#fff', color: '#2d6a4f', border: '2px solid #2d6a4f', borderRadius: 8, padding: '8px 18px', cursor: 'pointer', fontWeight: 600, minHeight: 44 },
+  followBtnActive: { background: '#2d6a4f', color: '#fff' },
+  followBtnDisabled: { opacity: 0.6, cursor: 'wait' },
+  notifyLabel: { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, color: '#555', cursor: 'pointer' },
+  manageFollowing: { fontSize: 13, color: '#2d6a4f', textDecoration: 'underline', background: 'none', border: 'none', cursor: 'pointer', padding: 0 },
   label:      { display: 'block', fontSize: 13, color: '#555', marginBottom: 4, marginTop: 12 },
   input:      { width: '100%', padding: '9px 12px', border: '1px solid #ddd', borderRadius: 8, fontSize: 16, boxSizing: 'border-box', minHeight: 44 },
   fieldErr:   { color: '#c0392b', fontSize: 12, marginTop: 4 },
@@ -265,6 +273,8 @@ function CoopDetailModal({ coop, onClose }) {
 export default function FarmerProfile() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const { user } = useAuth() || {};
+  const isBuyer = user?.role === 'buyer';
   const [farmer, setFarmer] = useState(null);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
@@ -274,6 +284,9 @@ export default function FarmerProfile() {
   const [selectedCoop, setSelectedCoop] = useState(null);
   const [batches, setBatches] = useState([]);
   const [batchesLoading, setBatchesLoading] = useState(false);
+  const [following, setFollowing] = useState(false);
+  const [notifyListings, setNotifyListings] = useState(false);
+  const [followBusy, setFollowBusy] = useState(false);
 
   useEffect(() => {
     setLoading(true);
@@ -283,7 +296,11 @@ export default function FarmerProfile() {
       .then(res => {
         const profile = res.data ?? res;
         if (!profile) setNotFound(true);
-        else setFarmer({ ...profile, listings: profile.listings ?? profile.products ?? [] });
+        else {
+          setFarmer({ ...profile, listings: profile.listings ?? profile.products ?? [] });
+          setFollowing(Boolean(profile.isFollowing ?? profile.is_following));
+          setNotifyListings(Boolean(profile.notifyListings ?? profile.notify_listings));
+        }
       })
       .catch(() => setNotFound(true))
       .finally(() => setLoading(false));
@@ -302,6 +319,59 @@ export default function FarmerProfile() {
       .then(res => setCooperatives(res.data ?? []))
       .catch(() => setCooperatives([]));
   }, [id]);
+
+  useEffect(() => {
+    if (!isBuyer || !id || typeof api.getFarmerFollowStatus !== 'function') return undefined;
+    let active = true;
+    api.getFarmerFollowStatus(id)
+      .then(res => {
+        if (!active) return;
+        const status = res.data ?? res;
+        setFollowing(Boolean(status.isFollowing ?? status.is_following));
+        setNotifyListings(Boolean(status.notifyListings ?? status.notify_listings));
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [id, isBuyer, user?.id]);
+
+  async function handleFollowToggle() {
+    if (!isBuyer || followBusy) return;
+    setFollowBusy(true);
+    try {
+      if (following) {
+        await api.unfollowFarmer(id);
+        setFollowing(false);
+        setNotifyListings(false);
+        showToast('You are no longer following this farmer.', 'success');
+      } else {
+        await api.followFarmer(id, notifyListings);
+        setFollowing(true);
+        showToast('You are now following this farmer.', 'success');
+      }
+    } catch (e) {
+      showToast(e.message || 'Could not update follow state.', 'error');
+    } finally {
+      setFollowBusy(false);
+    }
+  }
+
+  async function handleNotifyChange(event) {
+    const enabled = event.target.checked;
+    setNotifyListings(enabled);
+    if (!following) return;
+    try {
+      await api.updateFarmerFollowPreferences(id, enabled);
+      showToast(
+        enabled
+          ? 'You will be notified about this farmer’s new listings.'
+          : 'New-listing notifications turned off.',
+        'success'
+      );
+    } catch (e) {
+      setNotifyListings(!enabled);
+      showToast(e.message || 'Could not update notification preference.', 'error');
+    }
+  }
 
   const totalPages = farmer ? Math.ceil(farmer.listings.length / PAGE_SIZE) : 1;
   const pagedListings = useMemo(() => {
@@ -357,6 +427,38 @@ export default function FarmerProfile() {
           <button style={{ ...s.streamBtn, marginTop: 14 }} onClick={() => setShowStreamModal(true)}>
             Start a Payment Stream
           </button>
+          {isBuyer && (
+            <div style={s.followControls}>
+              <button
+                type="button"
+                style={{
+                  ...s.followBtn,
+                  ...(following ? s.followBtnActive : {}),
+                  ...(followBusy ? s.followBtnDisabled : {}),
+                }}
+                onClick={handleFollowToggle}
+                disabled={followBusy}
+                aria-pressed={following}
+                aria-label={following ? 'Unfollow farmer' : 'Follow farmer'}
+              >
+                {followBusy ? 'Updating…' : following ? 'Following ✓' : 'Follow farmer'}
+              </button>
+              {following && (
+                <label style={s.notifyLabel}>
+                  <input
+                    type="checkbox"
+                    checked={notifyListings}
+                    onChange={handleNotifyChange}
+                    aria-label="Notify me about this farmer’s new listings"
+                  />
+                  New-listing alerts
+                </label>
+              )}
+              <button type="button" style={s.manageFollowing} onClick={() => navigate('/following')}>
+                Manage following
+              </button>
+            </div>
+          )}
         </div>
       </div>
 

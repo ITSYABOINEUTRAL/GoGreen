@@ -44,7 +44,7 @@ export default function OrderQuote({ params, refreshKey = 0, onQuote }) {
       {quote.bundle_discount > 0 && <div style={row}><span>Bundle discount</span><span>−{quote.bundle_discount} XLM</span></div>}
       <div style={row}><span>Delivery</span><span>{quote.delivery} XLM</span></div>
       <div style={{ ...row, color: '#666' }}>
-        <span>Platform fee ({quote.platform_fee.percent}%, paid from the farmer's share)</span><span>{quote.platform_fee.amount} XLM</span>
+        <span>Platform fee ({quote.platform_fee.percent}%, paid from the farmer&apos;s share)</span><span>{quote.platform_fee.amount} XLM</span>
       </div>
       <div style={{ ...row, fontWeight: 700, borderTop: '1px solid #eee', marginTop: 4, paddingTop: 6 }}>
         <span>You pay</span><span data-testid="quote-total">{quote.total} XLM</span>
