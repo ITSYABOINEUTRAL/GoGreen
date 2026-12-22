@@ -56,7 +56,6 @@ router.delete('/:id', async (req, res) => {
 });
 
 async function evaluatePriceCrossing(productId, newPrice) {
-  const inactive = db.isPostgres ? false : 0;
   const active = db.isPostgres ? true : 1;
   await db.query('UPDATE product_price_alerts SET last_notified_at = NULL WHERE product_id = $1 AND active = $2 AND target_price < $3', [productId, active, newPrice]);
   const { rows } = await db.query(

@@ -1,0 +1,28 @@
+CREATE TABLE IF NOT EXISTS farmer_follows (
+  id              INTEGER PRIMARY KEY AUTOINCREMENT,
+  follower_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  farmer_id       INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  notify_listings INTEGER NOT NULL DEFAULT 0,
+  created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE (follower_id, farmer_id)
+);
+CREATE INDEX IF NOT EXISTS idx_farmer_follows_farmer ON farmer_follows (farmer_id);
+
+CREATE TABLE IF NOT EXISTS notification_preferences (
+  user_id                      INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  farmer_listing_notifications INTEGER NOT NULL DEFAULT 1,
+  updated_at                   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS notifications (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  type        TEXT NOT NULL,
+  title       TEXT NOT NULL,
+  body        TEXT NOT NULL,
+  payload     TEXT,
+  dedupe_key  TEXT UNIQUE,
+  read_at     DATETIME,
+  created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_notifications_user_created ON notifications (user_id, created_at DESC);

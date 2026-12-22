@@ -479,7 +479,7 @@ const UUID_V4_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9
 router.post('/', auth, requireEmailVerified, orderRateLimit, validate.order, async (req, res) => {
   if (req.user.role !== 'buyer') return err(res, 403, 'Only buyers can place orders', 'forbidden');
 
-  const { product_id, variant_id, quantity, address_id, coupon_code, use_soroban_escrow, custom_price, weight, source_asset, bundle_id, source_asset_code, source_asset_issuer, max_source_amount, fulfillment_method, substitution_policy, substitution_product_id, delivery_window_id, reservation_id, checkout_group_id } = req.body;
+  const { product_id, variant_id, quantity, address_id, coupon_code, use_soroban_escrow, custom_price, weight, source_asset, bundle_id, source_asset_code, source_asset_issuer, max_source_amount, substitution_product_id, delivery_window_id, reservation_id, checkout_group_id } = req.body;
   let fulfillmentMethod = req.body.fulfillment_method || 'delivery';
   if (!['pickup', 'delivery'].includes(fulfillmentMethod)) return err(res, 400, 'fulfillment_method must be pickup or delivery', 'validation_error');
   const substitutionPolicy = req.body.substitution_policy || 'none';

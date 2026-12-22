@@ -381,6 +381,7 @@ export default function Marketplace() {
   const [filters, setFilters] = useState(() => ({ ...EMPTY_FILTERS, ...parseMarketplaceUrl(window.location.search) }));
   const [savedSearches, setSavedSearches] = useState([]);
   const [savedSearchName, setSavedSearchName] = useState("");
+  const [savedSearchError, setSavedSearchError] = useState("");
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(true);
@@ -986,9 +987,10 @@ export default function Marketplace() {
         {user?.role === "buyer" && <div style={{ display: "flex", gap: 6, flexWrap: "wrap", width: "100%" }}>
           <input aria-label="Saved search name" placeholder="Name this search" maxLength={60} value={savedSearchName} onChange={(e) => setSavedSearchName(e.target.value)} style={s.input} />
           <button style={s.resetBtn} disabled={!savedSearchName.trim()} onClick={async () => {
-            try { const res = await api.createSavedSearch(savedSearchName.trim(), parseMarketplaceUrl(serializeMarketplaceUrl("", filters))); setSavedSearches((items) => [res.data, ...items]); setSavedSearchName(""); }
-            catch (error) { window.alert(error?.message || "Could not save search"); }
+            try { const res = await api.createSavedSearch(savedSearchName.trim(), parseMarketplaceUrl(serializeMarketplaceUrl("", filters))); setSavedSearches((items) => [res.data, ...items]); setSavedSearchName(""); setSavedSearchError(""); }
+            catch (error) { setSavedSearchError(error?.message || "Could not save search"); }
           }}>Save search</button>
+          {savedSearchError && <div role="alert" style={{ color: "#c0392b", width: "100%" }}>{savedSearchError}</div>}
           {savedSearches.map((item) => <span key={item.id} style={{ display: "inline-flex", gap: 4 }}>
             <button style={s.resetBtn} onClick={() => { const next = { ...EMPTY_FILTERS, ...item.filters }; setFilters(next); const query = serializeMarketplaceUrl(window.location.search, next); window.history.pushState({}, "", `${window.location.pathname}${query ? `?${query}` : ""}`); }}>{item.name}</button>
             <button aria-label={`Delete ${item.name}`} style={s.resetBtn} onClick={async () => { await api.deleteSavedSearch(item.id); setSavedSearches((items) => items.filter((saved) => saved.id !== item.id)); }}>×</button>

@@ -201,6 +201,7 @@ export default function Orders() {
   const [exportError, setExportError] = useState(null);
   const [receiptError, setReceiptError] = useState({});
   const [cancelingId, setCancelingId] = useState(null);
+  const [pendingCancelId, setPendingCancelId] = useState(null);
   const [cancelError, setCancelError] = useState('');
   const [reorderingId, setReorderingId] = useState(null);
   const [reorderMessage, setReorderMessage] = useState('');
@@ -286,7 +287,12 @@ export default function Orders() {
   }
 
   async function handleCancel(orderId) {
-    if (!window.confirm('Cancel this unpaid order? Paid orders must use the return or refund flow.')) return;
+    if (pendingCancelId !== orderId) {
+      setCancelError('');
+      setPendingCancelId(orderId);
+      return;
+    }
+    setPendingCancelId(null);
     setCancelingId(orderId); setCancelError('');
     try { await api.cancelOrder(orderId); await load(); }
     catch (e) { setCancelError(e.message || 'This order could not be cancelled.'); }
@@ -649,9 +655,16 @@ export default function Orders() {
                       </div>}
                       <FulfillmentTimeline orderId={o.id} />
                       {user?.role === 'buyer' && <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-                        {o.status === 'pending' && <button type="button" disabled={cancelingId === o.id} onClick={() => handleCancel(o.id)}>
-                          {cancelingId === o.id ? 'Cancelling…' : 'Cancel unpaid order'}
-                        </button>}
+                        {o.status === 'pending' && (pendingCancelId === o.id ? (
+                          <span style={{ display: 'inline-flex', gap: 4 }}>
+                            <button type="button" disabled={cancelingId === o.id} onClick={() => handleCancel(o.id)}>
+                              {cancelingId === o.id ? 'Cancelling…' : 'Confirm cancellation'}
+                            </button>
+                            <button type="button" disabled={cancelingId === o.id} onClick={() => setPendingCancelId(null)}>Keep order</button>
+                          </span>
+                        ) : (
+                          <button type="button" onClick={() => handleCancel(o.id)}>Cancel unpaid order</button>
+                        ))}
                         {!['failed', 'cancelled'].includes(o.status) && <button type="button" disabled={reorderingId === o.id} onClick={() => handleReorder(o)}>
                           {reorderingId === o.id ? 'Adding…' : 'Reorder'}
                         </button>}

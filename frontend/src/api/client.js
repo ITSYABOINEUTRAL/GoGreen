@@ -422,8 +422,6 @@ export const api = {
   updateFulfilledQuantity: (id, fulfilled_quantity) => request(`/orders/${id}/fulfillment`, { method: 'PATCH', body: { fulfilled_quantity } }),
   createFulfillmentEvent: (id, body) => request(`/orders/${id}/fulfillment-events`, { method: 'POST', body }),
   getFulfillmentEvents: (id) => request(`/orders/${id}/fulfillment-events`),
-  getCart: () => request('/cart'),
-  setCartItem: (productId, quantity) => request(`/cart/items/${productId}`, { method: 'PUT', body: { quantity } }),
 
   fundEscrow: (orderId) => request(`/orders/${orderId}/escrow`, { method: 'POST' }),
   claimEscrow: (orderId) => request(`/orders/${orderId}/claim`, { method: 'POST' }),
@@ -486,6 +484,20 @@ export const api = {
   getUnreadMessageCount: () => request('/messages/unread-count'),
 
   getFarmer: (id) => request(`/farmers/${id}`),
+  getFarmerFollowStatus: (farmerId) => request(`/farmers/${encodeURIComponent(farmerId)}/follow`),
+  followFarmer: (farmerId, notifyListings = false) =>
+    request(`/farmers/${encodeURIComponent(farmerId)}/follow`, {
+      method: 'POST',
+      body: { notify_listings: Boolean(notifyListings) },
+    }),
+  unfollowFarmer: (farmerId) =>
+    request(`/farmers/${encodeURIComponent(farmerId)}/follow`, { method: 'DELETE' }),
+  updateFarmerFollowPreferences: (farmerId, notifyListings) =>
+    request(`/farmers/${encodeURIComponent(farmerId)}/follow`, {
+      method: 'PATCH',
+      body: { notify_listings: Boolean(notifyListings) },
+    }),
+  getFollowingFarmers: (params = {}) => request(`/farmers/following${toQs(params)}`),
   updateProfile: (body) => request('/auth/me', { method: 'PATCH', body }),
   updateFarmerProfile: (body) => request('/farmers/me', { method: 'PATCH', body }),
 
@@ -659,6 +671,15 @@ export const api = {
   getPushPublicKey: () => request('/notifications/vapid-public-key'),
   subscribePush: (subscription) => request('/notifications/subscribe', { method: 'POST', body: { subscription } }),
   unsubscribePush: () => request('/notifications/subscribe', { method: 'DELETE' }),
+  getNotifications: (params = {}) => request(`/notifications${toQs(params)}`),
+  getNotificationPreferences: () => request('/notifications/preferences'),
+  updateNotificationPreferences: (farmerListingNotifications) =>
+    request('/notifications/preferences', {
+      method: 'PATCH',
+      body: { farmer_listing_notifications: Boolean(farmerListingNotifications) },
+    }),
+  markNotificationRead: (id) => request(`/notifications/${encodeURIComponent(id)}/read`, { method: 'PATCH' }),
+  markAllNotificationsRead: () => request('/notifications/read-all', { method: 'PATCH' }),
   // Product import (AgroAPI / JSON)
   importProductsPreview: (products) => request('/products/import', { method: 'POST', body: { products } }),
   importProductsConfirm: (products) => request('/products/import/confirm', { method: 'POST', body: { products } }),
