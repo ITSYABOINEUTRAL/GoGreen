@@ -27,7 +27,12 @@ const {
   generatePaymentLink,
   getMemo,
 } = require('../utils/stellar');
-const { estimateCarbonFootprint } = require('../utils/carbon');
+const {
+  estimateCarbonFootprint,
+  explainCarbonFootprint,
+  calculateDistance,
+  METHODOLOGY_URL,
+} = require('../utils/carbon');
 const { getPathPaymentSendMax } = require('../utils/stellar-payments');
 const {
   sendOrderEmails,
@@ -523,7 +528,7 @@ router.post('/', auth, requireEmailVerified, orderRateLimit, validate.order, asy
   }
 
   const { rows: prodRows } = await db.query(
-    `SELECT p.*, u.stellar_public_key as farmer_wallet, u.id as farmer_id
+    `SELECT p.*, u.stellar_public_key as farmer_wallet, u.id as farmer_id, u.location as farm_location
      FROM products p JOIN users u ON p.farmer_id = u.id WHERE p.id = $1`,
     [product_id]
   );
@@ -833,12 +838,43 @@ router.post('/', auth, requireEmailVerified, orderRateLimit, validate.order, asy
     await releaseReservedWindow();
   };
 
+  // #421: snapshot the carbon estimate, its inputs and the methodology version
+  // at purchase time. A later factor update must not rewrite this order.
+  let carbonEstimate = null;
+  try {
+    let distanceKm = null;
+    const farmMatch = product.farm_location
+      ? String(product.farm_location).match(/(-?\d+\.?\d*),\s*(-?\d+\.?\d*)/)
+      : null;
+    const deliveryLat = parseFloat(req.body.delivery_lat);
+    const deliveryLng = parseFloat(req.body.delivery_lng);
+    if (farmMatch && Number.isFinite(deliveryLat) && Number.isFinite(deliveryLng)) {
+      const measured = calculateDistance(deliveryLat, deliveryLng, parseFloat(farmMatch[1]), parseFloat(farmMatch[2]));
+      if (Number.isFinite(measured)) distanceKm = measured;
+    }
+    carbonEstimate = explainCarbonFootprint(product, quantity, distanceKm);
+  } catch (error) {
+    logger.warn('[orders] Carbon estimate failed (non-fatal)', { error: error.message, productId: product_id });
+  }
+  const carbonSnapshot = carbonEstimate
+    ? {
+      kg: carbonEstimate.carbonKg,
+      version: carbonEstimate.methodology.version,
+      inputs: JSON.stringify({
+        inputs: carbonEstimate.inputs,
+        missingInputs: carbonEstimate.missingInputs,
+        supermarketCarbonKg: carbonEstimate.supermarketCarbonKg,
+        savingsPercent: carbonEstimate.savingsPercent,
+      }),
+    }
+    : null;
+
   let orderRows;
   try {
     ({ rows: orderRows } = await db.query(
-      `INSERT INTO orders (buyer_id, product_id, quantity, total_price, custom_price, status, address_id, product_variant_id, variant_name_snapshot, variant_unit_price, checkout_group_id, fulfillment_method, delivery_fee, delivery_window_id, substitution_policy, substitution_product_id)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING id`,
-      [req.user.id, product_id, quantity, totalPrice, custom_price || null, 'pending', address_id || null, selectedVariant?.id || null, selectedVariant?.name || null, selectedVariant?.price || null, checkout_group_id || null, fulfillmentMethod, deliveryFee, reservedWindowId, substitutionPolicy, substitution_product_id || null]
+      `INSERT INTO orders (buyer_id, product_id, quantity, total_price, custom_price, status, address_id, product_variant_id, variant_name_snapshot, variant_unit_price, checkout_group_id, fulfillment_method, delivery_fee, delivery_window_id, substitution_policy, substitution_product_id, carbon_estimate_kg, carbon_methodology_version, carbon_estimate_inputs, carbon_estimated_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) RETURNING id`,
+      [req.user.id, product_id, quantity, totalPrice, custom_price || null, 'pending', address_id || null, selectedVariant?.id || null, selectedVariant?.name || null, selectedVariant?.price || null, checkout_group_id || null, fulfillmentMethod, deliveryFee, reservedWindowId, substitutionPolicy, substitution_product_id || null, carbonSnapshot?.kg ?? null, carbonSnapshot?.version ?? null, carbonSnapshot?.inputs ?? null, carbonSnapshot ? new Date().toISOString() : null]
     ));
   } catch (error) {
     try {
@@ -1465,10 +1501,15 @@ router.patch('/:id/status', auth, validate.updateOrderStatus, async (req, res) =
   })).catch((pushErr) => logger.error('Push notification failed:', { error: pushErr.message }));
 
   if (status === 'delivered') {
-    const estimate = estimateCarbonFootprint(
-      { category: order.category, carbon_kg_per_unit: order.carbon_kg_per_unit },
-      order.quantity
-    );
+    // #421: prefer the estimate frozen when the order was placed, so the offset
+    // recorded on-chain matches what the buyer was shown.
+    const snapshotKg = Number(order.carbon_estimate_kg);
+    const estimate = Number.isFinite(snapshotKg) && snapshotKg > 0
+      ? { carbonKg: snapshotKg }
+      : estimateCarbonFootprint(
+        { category: order.category, carbon_kg_per_unit: order.carbon_kg_per_unit },
+        order.quantity
+      );
     Promise.resolve(recordCarbonOffset({
       orderId: order.id,
       kgCo2: estimate.carbonKg,
@@ -1719,6 +1760,50 @@ router.get('/stream', async (req, res) => {
       clients.delete(res);
       if (clients.size === 0) orderClients.delete(user.id);
     }
+  });
+});
+
+// GET /api/orders/:id/carbon-estimate — the estimate frozen when the order was placed (#421)
+router.get('/:id/carbon-estimate', auth, async (req, res) => {
+  const { rows } = await db.query(
+    `SELECT o.id, o.buyer_id, o.carbon_estimate_kg, o.carbon_methodology_version,
+            o.carbon_estimate_inputs, o.carbon_estimated_at, p.farmer_id
+     FROM orders o JOIN products p ON o.product_id = p.id
+     WHERE o.id = $1`,
+    [req.params.id]
+  );
+  const order = rows[0];
+  if (!order) return err(res, 404, 'Order not found', 'not_found');
+  if (order.buyer_id !== req.user.id && order.farmer_id !== req.user.id && req.user.role !== 'admin') {
+    return err(res, 403, 'Forbidden', 'forbidden');
+  }
+  if (order.carbon_estimate_kg == null || !order.carbon_methodology_version) {
+    return err(res, 404, 'No carbon estimate was recorded for this order', 'estimate_not_recorded');
+  }
+
+  let recorded = {};
+  try {
+    recorded = order.carbon_estimate_inputs ? JSON.parse(order.carbon_estimate_inputs) : {};
+  } catch (e) {
+    logger.warn('[orders] Stored carbon estimate inputs are not valid JSON', { orderId: order.id, error: e.message });
+  }
+
+  res.json({
+    success: true,
+    data: {
+      orderId: order.id,
+      carbonKg: Number(order.carbon_estimate_kg),
+      supermarketCarbonKg: recorded.supermarketCarbonKg ?? null,
+      savingsPercent: recorded.savingsPercent ?? null,
+      isEstimate: true,
+      methodology: {
+        version: order.carbon_methodology_version,
+        url: METHODOLOGY_URL,
+      },
+      inputs: recorded.inputs ?? null,
+      missingInputs: recorded.missingInputs ?? [],
+      estimatedAt: order.carbon_estimated_at,
+    },
   });
 });
 

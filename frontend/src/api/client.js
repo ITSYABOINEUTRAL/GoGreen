@@ -332,6 +332,7 @@ export const api = {
   getCurrentUser: () => request('/auth/me'),
 
   getProducts: (filters = {}) => request(`/products${toQs(filters)}`),
+  getProductCarbon: (id, coords = {}) => request(`/products/${id}/carbon${toQs(coords)}`),
   getCart: () => request('/cart'),
   setCartItem: (productId, quantity) => request(`/cart/items/${productId}`, { method: 'PUT', body: { quantity } }),
   removeCartItem: (productId) => request(`/cart/items/${productId}`, { method: 'DELETE' }),
@@ -416,6 +417,7 @@ export const api = {
       headers: { 'X-Idempotency-Key': requireIdempotencyKey(idempotencyKey) },
     }),
   getOrders: (params = {}) => request(`/orders${toQs(params)}`),
+  getOrderCarbonEstimate: (id) => request(`/orders/${id}/carbon-estimate`),
   getSales: (params = {}) => request(`/orders/sales${toQs(params)}`),
   updateOrderStatus: (id, status) => request(`/orders/${id}/status`, { method: 'PATCH', body: { status } }),
   cancelOrder: (id) => request(`/orders/${id}/cancel`, { method: 'POST' }),
