@@ -648,6 +648,8 @@ export const api = {
     request(`/harvest-plans/${id}/draft-listing`, { method: 'POST', body: { price } }),
   withdrawFunds: (destination, amount) => request('/wallet/withdraw', { method: 'POST', body: { destination, amount } }),
   getContractEvents: (contractId, params = {}) => request(`/contracts/${contractId}/events${toQs(params)}`),
+  simulateContractCall: (body) => request('/contract-simulations', { method: 'POST', body }),
+  validateContractSimulation: (body) => request('/contract-simulations/validate', { method: 'POST', body }),
 
   // Subscriptions
   getSubscriptions: () => request('/subscriptions'),
