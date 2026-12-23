@@ -417,6 +417,7 @@ registerRoute('/', '/addresses', require('./addresses'));
 registerRoute('/', '/messages', require('./messages'));
 registerRoute('/', '/notifications', require('./notifications'));
 registerRoute('/', '/contracts', require('./contracts'));
+registerRoute('/', '/contract-simulations', require('./contractSimulations'));
 registerRoute('/', '/escrow', require('./escrow'));
 registerRoute('/', '/creator-earnings', require('./creatorEarnings'));
 registerRoute('/', '/paymentStreams', require('./paymentStreams'));

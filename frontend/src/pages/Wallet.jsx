@@ -9,6 +9,7 @@ import { getErrorMessage } from '../utils/errorMessages';
 import { showToast } from '../utils/toast';
 import { useConfirm } from '../hooks/useConfirm';
 import StreamAccrual from '../components/StreamAccrual';
+import ContractSimulationPreview from '../components/ContractSimulationPreview';
 import { useXlmRate } from '../utils/useXlmRate';
 import { useNetwork } from '../context/NetworkContext';
 
@@ -955,6 +956,10 @@ export default function Wallet() {
             </div>
           );
         })}
+      </div>
+
+      <div style={{ marginTop: 24 }}>
+        <ContractSimulationPreview network={network} walletAccount={wallet?.publicKey || ''} />
       </div>
         </>
       )}
