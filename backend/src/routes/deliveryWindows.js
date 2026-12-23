@@ -117,7 +117,7 @@ router.get('/mine', auth, async (req, res) => {
      JOIN users u ON u.id = r.buyer_id
      WHERE w.farmer_id = $1 AND w.ends_at > $2
        AND (r.status IN ('pending', 'confirmed') OR (r.status = 'held' AND r.expires_at > $2))
-     ORDER BY r.created_at, r.id`, params);
+     ORDER BY r.created_at, ${db.isPostgres ? 'r.ctid' : 'r.rowid'}`, params);
   const { rows: orders } = await db.query(
     `SELECT o.delivery_reservation_id, o.id, o.status, o.quantity, p.name AS name, 'order' AS kind
      FROM orders o JOIN products p ON p.id = o.product_id
