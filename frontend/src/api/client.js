@@ -556,6 +556,9 @@ export const api = {
   adminRevokeContractAcl: (registryId, address) => request(`/admin/contracts/${registryId}/acl/${encodeURIComponent(address)}`, { method: 'DELETE' }),
   adminCompareContractVersions: (registryId, v1, v2) =>
     request(`/admin/contracts/${registryId}/compare?v1=${encodeURIComponent(v1)}&v2=${encodeURIComponent(v2)}`),
+  adminGetCarbonProjects: (status) => request(`/admin/carbon-projects${status ? `?status=${status}` : ''}`),
+  adminGetCarbonProject: (id) => request(`/admin/carbon-projects/${id}`),
+  adminReviewCarbonProject: (id, body) => request(`/admin/carbon-projects/${id}/review`, { method: 'POST', body }),
   adminGetContractAlerts: (acknowledged) => request(`/admin/contract-alerts${acknowledged !== undefined ? `?acknowledged=${acknowledged}` : ''}`),
   adminAcknowledgeContractAlert: (id) => request(`/admin/contract-alerts/${id}/acknowledge`, { method: 'PATCH' }),
   adminGetContractInvocations: (registryId, params = {}) => request(`/admin/contracts/${registryId}/invocations${toQs(params)}`),

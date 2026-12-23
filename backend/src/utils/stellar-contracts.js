@@ -481,7 +481,7 @@ async function invokeContract({ contractId, method, args = [], signerSecret }) {
   throw new Error('Transaction confirmation timeout');
 }
 
-async function recordCarbonOffset({ orderId, kgCo2, verifierPublicKey, verifierSecret }) {
+async function recordCarbonOffset({ orderId, kgCo2, verifierPublicKey, verifierSecret, projectId }) {
   const contractId = process.env.SOROBAN_CARBON_OFFSET_CONTRACT_ID;
   const adminSecret = process.env.CARBON_OFFSET_ADMIN_SECRET;
   if (!contractId) throw new Error('SOROBAN_CARBON_OFFSET_CONTRACT_ID is not configured');
@@ -515,10 +515,15 @@ async function recordCarbonOffset({ orderId, kgCo2, verifierPublicKey, verifierS
     args: commonArgs,
     signerSecret: verifierKeypair.secret(),
   });
+  // A linked project is recorded through the review-aware entrypoint. The
+  // contract rejects offsets for a project that is not approved.
+  const recordArgs = projectId
+    ? [{ type: 'u64', value: Number(projectId) }, ...commonArgs]
+    : commonArgs;
   const record = await invokeContract({
     contractId,
-    method: 'record_offset',
-    args: commonArgs,
+    method: projectId ? 'record_project_offset' : 'record_offset',
+    args: recordArgs,
     signerSecret: adminSecret,
   });
 

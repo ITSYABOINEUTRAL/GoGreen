@@ -7,6 +7,7 @@ import AdminUsersPanel from '../components/admin/AdminUsersPanel';
 import AdminOrdersPanel from '../components/admin/AdminOrdersPanel';
 import AdminDisputesPanel from '../components/admin/AdminDisputesPanel';
 import AdminAnnouncementsPanel from '../components/admin/AdminAnnouncementsPanel';
+import AdminCarbonProjectsPanel from '../components/admin/AdminCarbonProjectsPanel';
 
 function DeactivateModal({ user, onConfirm, onCancel }) {
   const confirmRef = useRef(null);
@@ -1469,6 +1470,8 @@ export default function AdminDashboard() {
             </>
         )}
       </div>
+      {/* Carbon offset project review */}
+      <AdminCarbonProjectsPanel />
       {/* Announcements Management */}
       <AdminAnnouncementsPanel />
       {confirmDialog}
