@@ -1,0 +1,24 @@
+-- Farmer-submitted production inputs for farm-specific carbon estimates.
+-- A row belongs to a farm (farmer_id) and optionally to one listing (product_id).
+-- Only rows with review_status = 'verified' replace the published defaults.
+CREATE TABLE IF NOT EXISTS carbon_production_inputs (
+  id                   SERIAL PRIMARY KEY,
+  farmer_id            INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  product_id           INTEGER REFERENCES products(id) ON DELETE CASCADE,
+  production_method    TEXT,
+  packaging            TEXT,
+  transport_distance_km INTEGER,
+  evidence_url         TEXT,
+  declined             BOOLEAN NOT NULL DEFAULT FALSE,
+  review_status        TEXT NOT NULL DEFAULT 'pending'
+                         CHECK (review_status IN ('pending', 'verified', 'rejected')),
+  review_note          TEXT,
+  reviewed_by          INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  reviewed_at          TIMESTAMPTZ,
+  created_at           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at           TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_carbon_inputs_farm_scope
+  ON carbon_production_inputs (farmer_id, COALESCE(product_id, 0));
+CREATE INDEX IF NOT EXISTS idx_carbon_inputs_review_status
+  ON carbon_production_inputs (review_status);

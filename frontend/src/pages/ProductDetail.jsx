@@ -3,6 +3,7 @@ import { trackView } from '../utils/listingEvents';
 import { useParams, useNavigate } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import CarbonFootprintCard from '../components/CarbonFootprintCard';
 import { useIdempotencyKey } from '../hooks/useIdempotencyKey';
 import { useFavorites } from '../context/FavoritesContext';
 import { getStellarErrorMessage } from '../utils/stellarErrors';
@@ -1126,6 +1127,8 @@ export default function ProductDetail() {
         <div style={{ marginBottom: 16 }}>
           <StarRating value={product.avg_rating || 0} count={product.review_count || 0} size={18} />
         </div>
+
+        <CarbonFootprintCard productId={product.id} />
 
         <div style={s.desc}>
           {product.description || "Fresh from the farm."}

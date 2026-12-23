@@ -42,19 +42,26 @@ function calculateSavingsPercent(localCarbonKg, supermarketCarbonKg) {
  * @param {Object} product - Product with category and optional carbon_kg_per_unit
  * @param {number} quantity - Quantity ordered
  * @param {number} distanceKm - Distance from farm to buyer (optional)
- * @returns {Object} { carbonKg, supermarketCarbonKg, savingsPercent }
+ * @param {Object} options - { carbonInputs } verified production-input row
+ * @returns {Object} { carbonKg, supermarketCarbonKg, savingsPercent, factors, dataQuality }
  */
-function estimateCarbonFootprint(product, quantity, distanceKm = 0) {
+function estimateCarbonFootprint(product, quantity, distanceKm = 0, options = {}) {
   // No quantity means no footprint to estimate — avoids dividing by zero
   // below (transportCarbon) which previously produced NaN/Infinity.
   if (!(quantity > 0)) {
     return { carbonKg: 0, supermarketCarbonKg: 0, savingsPercent: 0 };
   }
 
-  // Use farmer-provided value or category default
-  const suppliedCarbon = toNonNegativeNumber(product.carbon_kg_per_unit);
-  const baseCarbon = suppliedCarbon ?? getCategoryDefault(product.category);
-  const distance = toNonNegativeNumber(distanceKm) ?? 0;
+  const { resolveProductionInputs } = require('./carbonInputs');
+  const inputs = resolveProductionInputs(product, options.carbonInputs || null);
+
+  // Verified farm values replace the default for their factor; everything
+  // else keeps the published category fallback.
+  const baseCarbon = inputs.baseFactorKgPerUnit + inputs.packagingKgPerUnit;
+  const distance =
+    inputs.transportDistanceKm !== null
+      ? inputs.transportDistanceKm
+      : toNonNegativeNumber(distanceKm) ?? 0;
 
   const transportCarbon = calculateTransportEmissions(distance, quantity);
 
@@ -66,6 +73,11 @@ function estimateCarbonFootprint(product, quantity, distanceKm = 0) {
     carbonKg: parseFloat(carbonKg.toFixed(2)),
     supermarketCarbonKg: parseFloat(supermarketCarbonKg.toFixed(2)),
     savingsPercent,
+    factors: inputs.factors,
+    dataQuality: inputs.dataQuality,
+    verifiedFarmData: inputs.verifiedFarmData,
+    reviewStatus: inputs.reviewStatus,
+    declined: inputs.declined,
   };
 }
 

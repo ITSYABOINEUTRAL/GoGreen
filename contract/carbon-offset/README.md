@@ -37,6 +37,11 @@ record call requires that exact verifier approval and rejects zero kilograms.
 The returned `offset_paid` field remains false because this contract does not
 verify or process an offset payment.
 
+Farm-specific production inputs (production method, packaging, and transport
+distance) are stored off-chain and reviewed before use. See
+`docs/carbon-production-inputs.md` for the bounded schema, review status, and
+the published fallback methodology.
+
 `get_offset` is public and returns `None` when no active record exists; it backs
 `GET /api/orders/:id/carbon` without relying on a host error for the normal
 not-found case. An admin can correct a record with `amend_offset` (which also

@@ -23,6 +23,7 @@ import CreatorEarningsPanel from '../components/dashboard/CreatorEarningsPanel';
 import OrderManagementPanel from '../components/dashboard/OrderManagementPanel';
 import BundleDiscountPanel from '../components/dashboard/BundleDiscountPanel';
 import PendingMultisigPanel from '../components/dashboard/PendingMultisigPanel';
+import CarbonInputsEditor from '../components/CarbonInputsEditor';
 
 const s = {
   page: { maxWidth: 900, margin: '0 auto', padding: 16 },
@@ -1163,6 +1164,13 @@ export default function Dashboard() {
                   </button>
                 </div>
               </div>
+
+              <details style={{ marginTop: 8 }}>
+                <summary style={{ cursor: 'pointer', fontSize: 13, color: '#2d6a4f', fontWeight: 600 }}>
+                  Carbon production inputs
+                </summary>
+                <CarbonInputsEditor productId={p.id} />
+              </details>
 
               {/* Inline gallery manager */}
               {galleryProductId === p.id && (
