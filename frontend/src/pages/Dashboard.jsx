@@ -23,6 +23,7 @@ import CreatorEarningsPanel from '../components/dashboard/CreatorEarningsPanel';
 import OrderManagementPanel from '../components/dashboard/OrderManagementPanel';
 import BundleDiscountPanel from '../components/dashboard/BundleDiscountPanel';
 import PendingMultisigPanel from '../components/dashboard/PendingMultisigPanel';
+import CooperativeWithdrawalsPanel from '../components/CooperativeWithdrawalsPanel';
 
 const s = {
   page: { maxWidth: 900, margin: '0 auto', padding: 16 },
@@ -314,6 +315,7 @@ export default function Dashboard() {
   const [calendarSaving, setCalendarSaving] = useState(false);
   // Cooperative / multisig state
   const [pendingTxs, setPendingTxs] = useState([]);
+  const [myCoops, setMyCoops] = useState([]);
   const [signingTxId, setSigningTxId] = useState(null);
 
   async function openGallery(productId) {
@@ -379,6 +381,7 @@ export default function Dashboard() {
       setSales(salesRes.data ?? salesRes);
       setHarvestBatches(batchesRes?.data ?? []);
       const coops = coopsRes.data ?? [];
+      setMyCoops(coops);
 
       const forecastMap = {};
       (forecastRes.data ?? []).forEach((item) => {
@@ -1672,6 +1675,11 @@ export default function Dashboard() {
         signingTxId={signingTxId}
         onSign={handleSignPendingTx}
       />
+
+      {/* Cooperative treasury withdrawal approvals (#416) */}
+      {myCoops.length > 0 && (
+        <CooperativeWithdrawalsPanel cooperativeId={myCoops[0].id} key={myCoops[0].id} />
+      )}
 
             {/* QR Code Modal */}
       {qrProductId && (
