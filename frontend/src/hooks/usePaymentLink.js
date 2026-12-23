@@ -11,7 +11,7 @@ export function usePaymentLink() {
   const [paymentLinkError, setPaymentLinkError] = useState('');
   const { keyFor, settle } = useIdempotencyKey();
 
-  const generatePaymentLink = useCallback(async ({ productId, quantity, addressId, couponCode }) => {
+  const generatePaymentLink = useCallback(async ({ productId, quantity, addressId, couponCode, fulfillmentMethod, deliveryWindowId }) => {
     setPaymentLinkLoading(true);
     setPaymentLinkError('');
     setPaymentLinkData(null);
@@ -20,6 +20,8 @@ export function usePaymentLink() {
       quantity,
       address_id: addressId || undefined,
       coupon_code: couponCode ? couponCode.trim() : undefined,
+      fulfillment_method: fulfillmentMethod,
+      delivery_window_id: deliveryWindowId,
       payment_method: 'sep7',
     };
     const idempotencyKey = keyFor(orderBody);

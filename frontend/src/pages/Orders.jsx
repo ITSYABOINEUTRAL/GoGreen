@@ -6,6 +6,7 @@ import { useAuth } from '../context/AuthContext';
 import Spinner from '../components/Spinner';
 import { useNetwork } from '../context/NetworkContext';
 import { ALL_STATUSES, STATUS_ICON, STATUS_STYLE, getTimeline } from '../utils/orderStatus';
+import { orderDeliverySlot } from '../utils/deliveryWindow';
 
 const FILTER_TABS = ['all', ...ALL_STATUSES];
 
@@ -688,7 +689,7 @@ export default function Orders() {
                       ) : null}
                       {o.fulfillment_method && <div style={{ fontSize: 12, color: '#555', marginTop: 6 }}>
                         {o.fulfillment_method === 'pickup' ? 'Pickup' : `Delivery${Number(o.delivery_fee || 0) > 0 ? ` · ${Number(o.delivery_fee).toFixed(2)} XLM fee` : ''}`}
-                        {o.delivery_window_starts_at ? ` · ${new Date(o.delivery_window_starts_at).toLocaleString()} – ${new Date(o.delivery_window_ends_at).toLocaleTimeString()}` : ''}
+                        {orderDeliverySlot(o) && ` · ${orderDeliverySlot(o)}`}
                       </div>}
                       {o.substitution_policy && o.substitution_policy !== 'none' && <div style={{ fontSize: 12, color: '#555', marginTop: 4 }}>
                         Substitution preference: {o.substitution_policy === 'contact' ? 'contact me for approval' : `approved replacement: ${o.substitution_product_name || `product #${o.substitution_product_id}`}`}
@@ -930,6 +931,7 @@ export default function Orders() {
                 <div>
                   <div style={s.name}>{o.bundle_name}</div>
                   {o.bundle_description && <div style={s.meta}>{o.bundle_description}</div>}
+                  {orderDeliverySlot(o) && <div style={s.meta}>Delivery · {orderDeliverySlot(o)}</div>}
                   <div style={s.meta}>
                     {new Date(o.created_at).toLocaleDateString(undefined, {
                       year: 'numeric',
