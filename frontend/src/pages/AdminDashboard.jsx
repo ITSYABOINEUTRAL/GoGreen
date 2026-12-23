@@ -7,6 +7,7 @@ import AdminUsersPanel from '../components/admin/AdminUsersPanel';
 import AdminOrdersPanel from '../components/admin/AdminOrdersPanel';
 import AdminDisputesPanel from '../components/admin/AdminDisputesPanel';
 import AdminAnnouncementsPanel from '../components/admin/AdminAnnouncementsPanel';
+import AdminContractVersionsPanel from '../components/admin/AdminContractVersionsPanel';
 
 function DeactivateModal({ user, onConfirm, onCancel }) {
   const confirmRef = useRef(null);
@@ -1378,6 +1379,8 @@ export default function AdminDashboard() {
           </table>
         )}
       </div>
+      {/* Deployed Contract Versions (#412) */}
+      <AdminContractVersionsPanel />
       {/* Contract Invocation History */}
       <div style={{ ...s.card, marginTop: 32 }}>
         <h3 style={{ marginBottom: 16, color: '#333' }}>📑 Contract Invocation History</h3>
