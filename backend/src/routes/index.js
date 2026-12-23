@@ -394,6 +394,7 @@ registerRoute('/', '/products', require('./productShare'));
 registerRoute('/', '/orders', require('./orderBudgetGuard'));
 registerRoute('/', '/orders', exportRoutes.ordersRouter);
 registerRoute('/', '/orders', require('./orders'));
+registerRoute('/', '/certificates', require('./carbonCertificates'));
 registerRoute('/', '/cart', require('./cart'));
 registerRoute('/', '/orders/:orderId/return', require('./returns'));
 registerRoute('/', '/disputes', require('./disputes'));

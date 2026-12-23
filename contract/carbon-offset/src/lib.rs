@@ -1,6 +1,6 @@
 #![no_std]
 
-use soroban_sdk::{contract, contractimpl, contracttype, symbol_short, Address, Env, Symbol};
+use soroban_sdk::{contract, contractimpl, contracttype, symbol_short, Address, Env, String, Symbol};
 
 const ADMIN: Symbol = symbol_short!("ADMIN");
 
@@ -21,6 +21,7 @@ pub enum DataKey {
     Offset(u64),
     Verification(u64),
     Voided(u64),
+    Retirement(u64),
 }
 
 #[derive(Clone)]
@@ -38,6 +39,18 @@ pub struct CarbonOffset {
     pub kg_co2: u64,
     pub offset_paid: bool,
     pub verifier: Address,
+}
+
+/// Proof that an offset was assigned and retired. A certificate is issued only
+/// from this record, so the same offset cannot be counted twice.
+#[derive(Clone)]
+#[contracttype]
+pub struct RetirementRecord {
+    pub order_id: u64,
+    pub kg_co2: u64,
+    pub project: String,
+    pub methodology: String,
+    pub retired_at: u64,
 }
 
 #[contract]
@@ -104,6 +117,12 @@ impl CarbonOffsetContract {
             .get(&ADMIN)
             .expect("not initialized");
         admin.require_auth();
+
+        // A voided record cannot stay retired: its replacement needs its own
+        // retirement before a new certificate can be issued.
+        env.storage()
+            .persistent()
+            .remove(&DataKey::Retirement(order_id));
 
         let key = DataKey::Offset(order_id);
         let void_key = DataKey::Voided(order_id);
@@ -204,6 +223,11 @@ impl CarbonOffsetContract {
         record.kg_co2 = kg_co2;
         record.verifier = verifier.clone();
         record.offset_paid = false;
+        // The corrected record has to be retired again before a certificate can
+        // be issued for it.
+        env.storage()
+            .persistent()
+            .remove(&DataKey::Retirement(order_id));
         env.storage().persistent().set(&key, &record);
         env.storage()
             .persistent()
@@ -234,6 +258,9 @@ impl CarbonOffsetContract {
             panic!("active offset not found");
         }
         let record: CarbonOffset = env.storage().persistent().get(&key).unwrap();
+        env.storage()
+            .persistent()
+            .remove(&DataKey::Retirement(order_id));
         let void_key = DataKey::Voided(order_id);
         env.storage().persistent().set(&void_key, &true);
         env.storage()
@@ -244,6 +271,62 @@ impl CarbonOffsetContract {
             (symbol_short!("carbon"), symbol_short!("voided")),
             (order_id, record.kg_co2),
         );
+    }
+
+    /// Retire a recorded offset so a verifiable certificate can be issued for
+    /// it. Callable only by the platform admin, and only once per record.
+    /// Emits ("carbon", "retire", order_id, kg_co2).
+    pub fn retire_offset(env: Env, order_id: u64, project: String, methodology: String) {
+        let admin: Address = env
+            .storage()
+            .instance()
+            .get(&ADMIN)
+            .expect("not initialized");
+        admin.require_auth();
+
+        if env
+            .storage()
+            .persistent()
+            .get::<DataKey, bool>(&DataKey::Voided(order_id))
+            .unwrap_or(false)
+        {
+            panic!("cannot retire a voided offset");
+        }
+
+        let record: CarbonOffset = env
+            .storage()
+            .persistent()
+            .get(&DataKey::Offset(order_id))
+            .expect("offset not found");
+
+        let key = DataKey::Retirement(order_id);
+        if env.storage().persistent().has(&key) {
+            panic!("offset already retired");
+        }
+
+        let retirement = RetirementRecord {
+            order_id,
+            kg_co2: record.kg_co2,
+            project,
+            methodology,
+            retired_at: env.ledger().timestamp(),
+        };
+
+        env.storage().persistent().set(&key, &retirement);
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, BUMP_THRESHOLD, BUMP_AMOUNT);
+        bump_instance(&env);
+
+        env.events().publish(
+            (symbol_short!("carbon"), symbol_short!("retire")),
+            (order_id, retirement.kg_co2),
+        );
+    }
+
+    /// Public, read-only lookup of an order's retirement record.
+    pub fn get_retirement(env: Env, order_id: u64) -> Option<RetirementRecord> {
+        env.storage().persistent().get(&DataKey::Retirement(order_id))
     }
 }
 
@@ -343,5 +426,75 @@ mod tests {
         env.mock_auths(&[]);
         let verifier = Address::generate(&env);
         client.authorize_offset(&3u64, &10u64, &verifier);
+    }
+
+    fn record_verified_offset(env: &Env, client: &CarbonOffsetContractClient<'_>, order_id: u64, kg_co2: u64) {
+        let verifier = Address::generate(env);
+        client.authorize_offset(&order_id, &kg_co2, &verifier);
+        client.record_offset(&order_id, &kg_co2, &verifier);
+    }
+
+    #[test]
+    fn retire_offset_stores_a_retirement_record() {
+        let env = Env::default();
+        let (_admin, client) = setup(&env);
+        record_verified_offset(&env, &client, 7u64, 100u64);
+
+        let project = String::from_str(&env, "Mango farm");
+        let methodology = String::from_str(&env, "carbon-estimate-v1");
+        client.retire_offset(&7u64, &project, &methodology);
+
+        let record = client.get_retirement(&7u64).expect("retirement should exist");
+        assert_eq!(record.order_id, 7u64);
+        assert_eq!(record.kg_co2, 100u64);
+        assert_eq!(record.project, project);
+        assert_eq!(record.methodology, methodology);
+    }
+
+    #[test]
+    #[should_panic(expected = "offset already retired")]
+    fn retire_offset_cannot_be_repeated() {
+        let env = Env::default();
+        let (_admin, client) = setup(&env);
+        record_verified_offset(&env, &client, 8u64, 50u64);
+
+        let project = String::from_str(&env, "Mango farm");
+        let methodology = String::from_str(&env, "carbon-estimate-v1");
+        client.retire_offset(&8u64, &project, &methodology);
+        client.retire_offset(&8u64, &project, &methodology);
+    }
+
+    #[test]
+    #[should_panic(expected = "cannot retire a voided offset")]
+    fn retire_offset_rejects_a_voided_record() {
+        let env = Env::default();
+        let (_admin, client) = setup(&env);
+        record_verified_offset(&env, &client, 9u64, 50u64);
+        client.void_offset(&9u64);
+
+        client.retire_offset(
+            &9u64,
+            &String::from_str(&env, "Mango farm"),
+            &String::from_str(&env, "carbon-estimate-v1"),
+        );
+    }
+
+    #[test]
+    fn void_and_amend_clear_the_retirement_record() {
+        let env = Env::default();
+        let (_admin, client) = setup(&env);
+        record_verified_offset(&env, &client, 10u64, 60u64);
+        client.retire_offset(
+            &10u64,
+            &String::from_str(&env, "Mango farm"),
+            &String::from_str(&env, "carbon-estimate-v1"),
+        );
+
+        let verifier = Address::generate(&env);
+        client.amend_offset(&10u64, &70u64, &verifier);
+        assert!(client.get_retirement(&10u64).is_none());
+
+        client.void_offset(&10u64);
+        assert!(client.get_retirement(&10u64).is_none());
     }
 }
