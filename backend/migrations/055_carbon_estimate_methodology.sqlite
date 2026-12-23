@@ -1,0 +1,19 @@
+-- Issue #420: store the methodology version and factors used for each recorded estimate.
+CREATE TABLE IF NOT EXISTS carbon_estimates (
+  id                   INTEGER PRIMARY KEY AUTOINCREMENT,
+  order_id             INTEGER NOT NULL UNIQUE,
+  product_id           INTEGER,
+  category             TEXT,
+  quantity             REAL NOT NULL DEFAULT 0,
+  distance_km          REAL NOT NULL DEFAULT 0,
+  carbon_kg            REAL NOT NULL,
+  supermarket_carbon_kg REAL NOT NULL DEFAULT 0,
+  savings_percent      REAL NOT NULL DEFAULT 0,
+  methodology_version  TEXT NOT NULL,
+  factor_source        TEXT,
+  inputs_json          TEXT NOT NULL DEFAULT '{}',
+  created_at           DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_carbon_estimates_methodology
+  ON carbon_estimates (methodology_version);

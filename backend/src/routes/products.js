@@ -893,6 +893,11 @@ router.get('/:id/carbon', async (req, res) => {
       supermarketCarbonKg: estimate.supermarketCarbonKg,
       savingsPercent: estimate.savingsPercent,
       distanceKm: Math.round(distanceKm),
+      methodologyVersion: estimate.methodologyVersion,
+      methodologyUpdatedAt: estimate.methodologyUpdatedAt,
+      factorSource: estimate.factorSource,
+      factorSources: estimate.factorSources,
+      inputs: estimate.inputs,
     },
   });
 });

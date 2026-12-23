@@ -43,3 +43,19 @@ not-found case. An admin can correct a record with `amend_offset` (which also
 requires verifier authorization), or call `void_offset` before authorizing and
 recording a replacement. Admin instance storage and persistent offset records
 have their TTL refreshed, and admin-transfer/upgrade operations emit events.
+
+## Methodology and data sources
+
+Carbon estimates are produced by the backend's versioned methodology
+(`backend/src/utils/carbon.js`). The current version, factor table, included
+inputs, exclusions, and update date are published in
+[`docs/carbon-methodology.md`](../../docs/carbon-methodology.md) and exposed at
+`GET /api/carbon/methodology`.
+
+When an order is delivered, the backend stores the methodology version, factor
+source, and inputs in `carbon_estimates` before calling this contract. The
+on-chain record stores the order id, kilogram amount, verifier, and payment
+flag; `GET /api/orders/:id/carbon` joins the on-chain record with the recorded
+estimate so callers can see which methodology produced the amount. Older
+estimates retain the version that produced them because recorded estimate rows
+are immutable and inserts keep the first recorded value for an order.
