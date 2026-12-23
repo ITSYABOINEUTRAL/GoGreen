@@ -676,6 +676,16 @@ export const api = {
   initiateCoopTx: (id, body) => request(`/cooperatives/${id}/transactions`, { method: 'POST', body }),
   signPendingTx: (txId) => request(`/cooperatives/transactions/${txId}/sign`, { method: 'POST' }),
   getPendingTxs: (coopId) => request(`/cooperatives/${coopId}/pending`),
+  getCooperativeProposals: (coopId, status) =>
+    request(`/cooperatives/${coopId}/proposals${status ? `?status=${encodeURIComponent(status)}` : ''}`),
+  getCooperativeProposal: (coopId, proposalId) =>
+    request(`/cooperatives/${coopId}/proposals/${proposalId}`),
+  createCooperativeProposal: (coopId, body) =>
+    request(`/cooperatives/${coopId}/proposals`, { method: 'POST', body }),
+  voteCooperativeProposal: (coopId, proposalId, body) =>
+    request(`/cooperatives/${coopId}/proposals/${proposalId}/vote`, { method: 'POST', body }),
+  executeCooperativeProposal: (coopId, proposalId, body) =>
+    request(`/cooperatives/${coopId}/proposals/${proposalId}/execute`, { method: 'POST', body }),
   // Coupons
   getMyCoupons: () => request('/coupons'),
   createCoupon: (body) => request('/coupons', { method: 'POST', body }),
