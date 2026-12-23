@@ -522,6 +522,7 @@ export const api = {
   getAnalytics: () => request('/analytics/farmer'),
   getForecast: () => request('/analytics/farmer/forecast'),
   getWaitlistAnalytics: () => request('/analytics/farmer/waitlist'),
+  getCarbonSummary: () => request('/analytics/farmer/carbon'),
 
 
   createAddress: (body) => request('/addresses', { method: 'POST', body }),

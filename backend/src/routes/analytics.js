@@ -437,4 +437,71 @@ router.get('/farmer/demand-heatmap', async (req, res) => {
   });
 });
 
+// GET /api/analytics/farmer/carbon - per-listing carbon footprint estimates
+router.get('/farmer/carbon', async (req, res) => {
+  if (req.user.role !== 'farmer') return err(res, 403, 'Farmers only', 'forbidden');
+  const farmerId = req.user.id;
+
+  const { rows } = await db.query(
+    `SELECT id, name, category, unit, quantity, carbon_kg_per_unit
+     FROM products
+     WHERE farmer_id = $1
+     ORDER BY name ASC, id ASC`,
+    [farmerId]
+  );
+
+  const { estimateCarbonFootprint } = require('../utils/carbon');
+  const listings = rows.map((product) => {
+    const supplied = Number(product.carbon_kg_per_unit);
+    const hasFarmerValue =
+      product.carbon_kg_per_unit != null && Number.isFinite(supplied) && supplied >= 0;
+    // `null` means "use the category default". Passing `undefined` avoids the
+    // carbon utility treating Number(null) === 0 as a farmer-provided value.
+    const carbonInput = {
+      ...product,
+      carbon_kg_per_unit: product.carbon_kg_per_unit == null ? undefined : product.carbon_kg_per_unit,
+    };
+    const perUnit = estimateCarbonFootprint(carbonInput, 1);
+    const quantity = Math.max(0, Number(product.quantity) || 0);
+    const stock = estimateCarbonFootprint(carbonInput, quantity);
+
+    return {
+      product_id: product.id,
+      name: product.name,
+      category: product.category || 'other',
+      unit: product.unit,
+      quantity,
+      source: hasFarmerValue ? 'farmer' : 'category',
+      carbon_kg_per_unit: perUnit.carbonKg,
+      supermarket_carbon_kg_per_unit: perUnit.supermarketCarbonKg,
+      stock_carbon_kg: stock.carbonKg,
+      stock_supermarket_carbon_kg: stock.supermarketCarbonKg,
+      savings_percent: perUnit.savingsPercent,
+    };
+  });
+
+  const totals = listings.reduce(
+    (acc, item) => ({
+      listings: acc.listings + 1,
+      carbon_kg_per_unit: parseFloat((acc.carbon_kg_per_unit + item.carbon_kg_per_unit).toFixed(2)),
+      supermarket_carbon_kg_per_unit: parseFloat(
+        (acc.supermarket_carbon_kg_per_unit + item.supermarket_carbon_kg_per_unit).toFixed(2)
+      ),
+      stock_carbon_kg: parseFloat((acc.stock_carbon_kg + item.stock_carbon_kg).toFixed(2)),
+      stock_supermarket_carbon_kg: parseFloat(
+        (acc.stock_supermarket_carbon_kg + item.stock_supermarket_carbon_kg).toFixed(2)
+      ),
+    }),
+    {
+      listings: 0,
+      carbon_kg_per_unit: 0,
+      supermarket_carbon_kg_per_unit: 0,
+      stock_carbon_kg: 0,
+      stock_supermarket_carbon_kg: 0,
+    }
+  );
+
+  res.json({ success: true, data: { listings, totals } });
+});
+
 module.exports = router;
