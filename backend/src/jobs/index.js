@@ -121,6 +121,12 @@ const JOBS = [
     enabled: () => !!config.sorobanCreatorEarningsContractId,
     run: () => require('./creatorEarningsMonitor').runMonitoringJob(),
   },
+  {
+    name: 'dispute-deadline-reminders',
+    intervalMs: 5 * MINUTE,
+    runOnStart: true,
+    run: () => require('./disputeDeadlineReminders').processDisputeReminders(),
+  },
 ];
 
 const running = new Set();

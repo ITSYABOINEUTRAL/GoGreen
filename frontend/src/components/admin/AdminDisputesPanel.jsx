@@ -15,6 +15,26 @@ export function formatStatus(status) {
   return String(status).replace('_', ' ');
 }
 
+export function formatDisputeDeadline(dispute, now = Date.now()) {
+  if (!dispute?.response_deadline_at) return 'Not available';
+  const deadline = new Date(dispute.response_deadline_at);
+  if (Number.isNaN(deadline.getTime())) return 'Not available';
+
+  const remainingSeconds = Math.max(0, Math.floor((deadline.getTime() - now) / 1000));
+  const hours = Math.floor(remainingSeconds / 3600);
+  const minutes = Math.floor((remainingSeconds % 3600) / 60);
+  const remaining = remainingSeconds === 0
+    ? 'Deadline reached'
+    : `${hours}h ${minutes}m remaining`;
+  const formatted = new Intl.DateTimeFormat(undefined, {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+    timeZone: 'UTC',
+  }).format(deadline);
+
+  return `${formatted} UTC — ${remaining}`;
+}
+
 export function disputeStatusStyle(status) {
   return DISPUTE_STATUS_STYLES[status] ?? DEFAULT_STATUS_STYLE;
 }
@@ -70,6 +90,7 @@ export default function AdminDisputesPanel({ disputes = [], onResolve }) {
               <th style={s.th}>Qty</th>
               <th style={s.th}>Total (XLM)</th>
               <th style={s.th}>Status</th>
+              <th style={s.th}>Response deadline</th>
               <th style={s.th}>Reason</th>
               <th style={s.th}>Resolution</th>
               <th style={s.th}>Action</th>
@@ -88,6 +109,9 @@ export default function AdminDisputesPanel({ disputes = [], onResolve }) {
                 <td style={s.td}>{Number(d.total_price).toFixed(2)}</td>
                 <td style={s.td}>
                   <span style={s.badge(d.status)}>{formatStatus(d.status)}</span>
+                </td>
+                <td style={s.td}>
+                  {d.status === 'open' ? formatDisputeDeadline(d) : 'Closed'}
                 </td>
                 <td style={{ ...s.td, maxWidth: 160, wordBreak: 'break-word', fontSize: 13 }}>
                   {d.reason}
