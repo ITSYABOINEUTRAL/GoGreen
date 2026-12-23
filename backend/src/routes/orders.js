@@ -28,6 +28,7 @@ const {
   getMemo,
 } = require('../utils/stellar');
 const { estimateCarbonFootprint } = require('../utils/carbon');
+const { getProjectForProduct, projectCanAcceptOffsets } = require('../utils/carbonProjects');
 const { getPathPaymentSendMax } = require('../utils/stellar-payments');
 const {
   sendOrderEmails,
@@ -1465,16 +1466,26 @@ router.patch('/:id/status', auth, validate.updateOrderStatus, async (req, res) =
   })).catch((pushErr) => logger.error('Push notification failed:', { error: pushErr.message }));
 
   if (status === 'delivered') {
-    const estimate = estimateCarbonFootprint(
-      { category: order.category, carbon_kg_per_unit: order.carbon_kg_per_unit },
-      order.quantity
-    );
-    Promise.resolve(recordCarbonOffset({
-      orderId: order.id,
-      kgCo2: estimate.carbonKg,
-      verifierPublicKey: order.farmer_wallet,
-      verifierSecret: order.farmer_secret,
-    })).catch((e) => logger.error('Carbon offset recording failed:', { error: e.message, orderId: order.id }));
+    const project = await getProjectForProduct(db, order.product_id);
+    if (!projectCanAcceptOffsets(project)) {
+      logger.warn('Carbon offset recording blocked by project review status', {
+        orderId: order.id,
+        projectId: project.id,
+        projectStatus: project.status,
+      });
+    } else {
+      const estimate = estimateCarbonFootprint(
+        { category: order.category, carbon_kg_per_unit: order.carbon_kg_per_unit },
+        order.quantity
+      );
+      Promise.resolve(recordCarbonOffset({
+        orderId: order.id,
+        kgCo2: estimate.carbonKg,
+        verifierPublicKey: order.farmer_wallet,
+        verifierSecret: order.farmer_secret,
+        projectId: project ? project.id : undefined,
+      })).catch((e) => logger.error('Carbon offset recording failed:', { error: e.message, orderId: order.id }));
+    }
   }
 
   res.json({ success: true, message: 'Order status updated' });
