@@ -37,6 +37,7 @@ const AdminDashboard = lazy(() => import('./pages/AdminDashboard'));
 const AddressBook = lazy(() => import('./pages/AddressBook'));
 const Settings = lazy(() => import('./pages/Settings'));
 const AccountRecovery = lazy(() => import('./pages/Settings').then(m => ({ default: m.AccountRecovery })));
+const CarbonMethodology = lazy(() => import('./pages/CarbonMethodology'));
 
 function PrivateRoute({ children, role }) {
   const { user, loading } = useAuth();
@@ -118,6 +119,7 @@ export function AppContent() {
             <Route path="/addresses" element={<PrivateRoute role="buyer"><AddressBook /></PrivateRoute>} />
             <Route path="/settings" element={<PrivateRoute><Settings /></PrivateRoute>} />
             <Route path="/recover" element={<AccountRecovery />} />
+            <Route path="/carbon-methodology" element={<CarbonMethodology />} />
           </Routes>
         </Suspense>
       </main>

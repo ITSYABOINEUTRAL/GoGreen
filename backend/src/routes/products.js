@@ -535,6 +535,16 @@ router.patch('/:id', auth, async (req, res) => {
     const VALID_GRADES = ['A', 'B', 'C', 'Ungraded'];
     if (!VALID_GRADES.includes(updates.grade)) return err(res, 400, 'grade must be A, B, C, or Ungraded', 'validation_error');
   }
+  if (updates.carbon_kg_per_unit !== undefined) {
+    if (updates.carbon_kg_per_unit === null) {
+      updates.carbon_kg_per_unit = null;
+    } else {
+      updates.carbon_kg_per_unit = parseFloat(updates.carbon_kg_per_unit);
+      if (!Number.isFinite(updates.carbon_kg_per_unit) || updates.carbon_kg_per_unit < 0) {
+        return err(res, 400, 'carbon_kg_per_unit must be a non-negative number or null', 'validation_error');
+      }
+    }
+  }
   if (updates.best_before !== undefined) {
     if (updates.best_before !== null && !/^\d{4}-\d{2}-\d{2}$/.test(updates.best_before)) {
       return err(res, 400, 'best_before must be YYYY-MM-DD or null', 'validation_error');
@@ -876,13 +886,15 @@ router.get('/:id/carbon', async (req, res) => {
   if (!rows[0]) return err(res, 404, 'Product not found', 'not_found');
 
   const product = rows[0];
-  const { estimateCarbonFootprint, calculateDistance } = require('../utils/carbon');
-  let distanceKm = 0;
+  const { explainCarbonFootprint, calculateDistance } = require('../utils/carbon');
+  let distanceKm = null;
   if (lat && lng && product.location) {
     const locMatch = product.location.match(/(-?\d+\.?\d*),\s*(-?\d+\.?\d*)/);
     if (locMatch) distanceKm = calculateDistance(parseFloat(lat), parseFloat(lng), parseFloat(locMatch[1]), parseFloat(locMatch[2]));
   }
-  const estimate = estimateCarbonFootprint(product, 1, distanceKm);
+  // #421: return the inputs, the missing inputs and the methodology version
+  // with the value, so the UI can label and explain the estimate.
+  const estimate = explainCarbonFootprint(product, 1, distanceKm);
   res.json({
     success: true,
     data: {
@@ -892,7 +904,11 @@ router.get('/:id/carbon', async (req, res) => {
       carbonKgPerUnit: estimate.carbonKg,
       supermarketCarbonKg: estimate.supermarketCarbonKg,
       savingsPercent: estimate.savingsPercent,
-      distanceKm: Math.round(distanceKm),
+      distanceKm: distanceKm === null ? null : Math.round(distanceKm),
+      isEstimate: estimate.isEstimate,
+      methodology: estimate.methodology,
+      inputs: estimate.inputs,
+      missingInputs: estimate.missingInputs,
     },
   });
 });
