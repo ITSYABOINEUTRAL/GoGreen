@@ -410,7 +410,7 @@ async function invokeEscrowContract({ action, senderSecret, orderId, buyerPublic
  * (read-only — no transaction is submitted). Returns `null` when the record does
  * not exist on-chain so callers can respond with a 404.
  * @param {number|string} orderId
- * @returns {Promise<null | { status: string, buyer: string|null, farmer: string|null, amount: number|null, timeoutUnix: number|null, escrowAddress: string, lastUpdatedLedger: number|null }>}
+ * @returns {Promise<null | { status: string, buyer: string|null, farmer: string|null, amount: number|null, timeoutUnix: number|null, disputeOpenedUnix: number|null, escrowAddress: string, lastUpdatedLedger: number|null }>}
  */
 async function getEscrowState(orderId) {
   const contractId = config.sorobanEscrowContractId;
@@ -438,6 +438,8 @@ async function getEscrowState(orderId) {
   const amountRaw = data.amount ?? data.amount_stroops ?? null;
   const amount = amountRaw == null ? null : Number(amountRaw) / 10_000_000;
   const timeoutUnix = data.timeout ?? data.timeout_unix ?? data.timeout_at ?? null;
+  const disputeOpenedUnix =
+    data.dispute_opened_at ?? data.disputeOpenedAt ?? data.dispute_opened ?? null;
 
   return {
     status: data.status != null ? String(data.status) : 'unknown',
@@ -445,6 +447,7 @@ async function getEscrowState(orderId) {
     farmer: data.farmer ?? null,
     amount,
     timeoutUnix: timeoutUnix != null ? Number(timeoutUnix) : null,
+    disputeOpenedUnix: disputeOpenedUnix != null ? Number(disputeOpenedUnix) : null,
     escrowAddress: contractId,
     lastUpdatedLedger: data.last_updated_ledger ?? null,
   };

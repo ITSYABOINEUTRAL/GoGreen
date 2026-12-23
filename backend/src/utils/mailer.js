@@ -233,6 +233,16 @@ async function sendDisputeResolvedEmail({ dispute, order, product, buyer, farmer
   await Promise.all(emails);
 }
 
+async function sendDisputeReminderEmail({ recipientEmail, recipientName, dispute, interval, deadline }) {
+  if (!SMTP_CONFIGURED) return;
+  await transporter.sendMail({
+    from: process.env.SMTP_FROM || process.env.SMTP_USER,
+    to: recipientEmail,
+    subject: `Dispute response deadline in ${interval} – Order #${dispute.order_id}`,
+    text: `Hi ${recipientName || 'Dispute party'},\n\nThe dispute response deadline for Order #${dispute.order_id} is ${deadline.toISOString()} UTC (${interval} remaining).\n\nPlease submit your evidence or review the case before the deadline.\n\nGoGreen`,
+  });
+}
+
 async function sendBundleReceiptEmail({ buyer, bundle, items, totalPrice, discount, txHash }) {
   if (!SMTP_CONFIGURED) return;
   const itemLines = items.map((i) => `  - ${i.product_name} x${i.quantity}`).join('\n');
@@ -264,5 +274,6 @@ module.exports = {
   sendSubscriptionPaymentFailedEmail,
   sendDisputeOpenedEmail,
   sendDisputeResolvedEmail,
+  sendDisputeReminderEmail,
   sendBundleReceiptEmail,
 };
