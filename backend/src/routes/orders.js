@@ -1722,6 +1722,30 @@ router.get('/stream', async (req, res) => {
   });
 });
 
+// POST /api/orders/:id/carbon-certificate — issue a verifiable retirement certificate (#422)
+router.post('/:id/carbon-certificate', auth, async (req, res) => {
+  const { issueCertificate, CertificateError } = require('../services/carbonCertificate');
+  try {
+    const certificate = await issueCertificate(req.params.id, req.user);
+    const base = process.env.FRONTEND_URL || process.env.FRONTEND_ORIGIN || '';
+    res.status(201).json({
+      success: true,
+      data: {
+        reference: certificate.reference,
+        certificateUrl: `${base}/certificates/${certificate.reference}`,
+        downloadUrl: `/api/certificates/${certificate.reference}/file`,
+        verifyUrl: `/api/certificates/${certificate.reference}/verify`,
+      },
+    });
+  } catch (e) {
+    if (e instanceof CertificateError) {
+      return err(res, e.status, e.message, e.code);
+    }
+    logger.error('[orders] Failed to issue carbon certificate', { orderId: req.params.id, error: e.message });
+    err(res, 502, `Failed to issue carbon certificate: ${e.message}`, 'certificate_issue_failed');
+  }
+});
+
 // GET /api/orders/:id/carbon — on-chain carbon offset record + shareable certificate URL
 router.get('/:id/carbon', auth, async (req, res) => {
   const { rows } = await db.query(
@@ -1742,11 +1766,27 @@ router.get('/:id/carbon', auth, async (req, res) => {
       return err(res, 404, 'No carbon offset record found for this order', 'not_found');
     }
     const base = process.env.FRONTEND_URL || process.env.FRONTEND_ORIGIN || '';
+    // #422: link to the public certificate page only when a certificate exists.
+    let certificate = null;
+    try {
+      const { findCertificateByOrder } = require('../services/carbonCertificate');
+      const row = await findCertificateByOrder(order.id);
+      if (row) {
+        certificate = {
+          reference: row.reference,
+          url: `${base}/certificates/${row.reference}`,
+          downloadUrl: `/api/certificates/${row.reference}/file`,
+        };
+      }
+    } catch (e) {
+      logger.warn('[orders] Certificate lookup failed', { orderId: order.id, error: e.message });
+    }
     res.json({
       success: true,
       data: {
         ...offset,
-        certificateUrl: `${base}/orders/${order.id}/carbon-certificate`,
+        certificate,
+        certificateUrl: certificate?.url ?? null,
       },
     });
   } catch (e) {

@@ -529,6 +529,60 @@ async function recordCarbonOffset({ orderId, kgCo2, verifierPublicKey, verifierS
   };
 }
 
+/**
+ * Retire a recorded carbon offset so a certificate can be issued for it (#422).
+ * The contract allows one retirement per record, signed by the platform admin.
+ * @param {{ orderId: number|string, project: string, methodology: string }} params
+ * @returns {Promise<{ contractId: string, txHash: string }>}
+ */
+async function retireCarbonOffset({ orderId, project, methodology }) {
+  const contractId = process.env.SOROBAN_CARBON_OFFSET_CONTRACT_ID;
+  const adminSecret = process.env.CARBON_OFFSET_ADMIN_SECRET;
+  if (!contractId) throw new Error('SOROBAN_CARBON_OFFSET_CONTRACT_ID is not configured');
+  if (!adminSecret) throw new Error('CARBON_OFFSET_ADMIN_SECRET is not configured');
+
+  const numericOrderId = Number(orderId);
+  if (!Number.isSafeInteger(numericOrderId) || numericOrderId < 0) {
+    throw new Error('orderId must be a non-negative safe integer');
+  }
+  const projectName = String(project ?? '').trim();
+  const methodologyVersion = String(methodology ?? '').trim();
+  if (!projectName) throw new Error('project is required to retire an offset');
+  if (!methodologyVersion) throw new Error('methodology is required to retire an offset');
+
+  const result = await invokeContract({
+    contractId,
+    method: 'retire_offset',
+    args: [
+      { type: 'u64', value: numericOrderId },
+      { type: 'string', value: projectName },
+      { type: 'string', value: methodologyVersion },
+    ],
+    signerSecret: adminSecret,
+  });
+
+  return { contractId, txHash: result.hash };
+}
+
+/**
+ * Read the retirement record for an order. Returns null when the offset has not
+ * been retired (or was voided).
+ */
+async function getCarbonRetirement(orderId) {
+  const contractId = process.env.SOROBAN_CARBON_OFFSET_CONTRACT_ID;
+  if (!contractId) throw new Error('SOROBAN_CARBON_OFFSET_CONTRACT_ID is not configured');
+
+  const sim = await simulateContractCall(contractId, 'get_retirement', [
+    { type: 'u64', value: Number(orderId) },
+  ]);
+  if (!sim.success) {
+    const error = new Error(`Failed to read carbon retirement: ${sim.error || 'simulation failed'}`);
+    error.code = 'carbon_retirement_read_failed';
+    throw error;
+  }
+  return sim.result ?? null;
+}
+
 async function getCarbonOffset(orderId) {
   const contractId = process.env.SOROBAN_CARBON_OFFSET_CONTRACT_ID;
   if (!contractId) throw new Error('SOROBAN_CARBON_OFFSET_CONTRACT_ID is not configured');
@@ -833,7 +887,9 @@ module.exports = {
   getEscrowState,
   invokeContract,
   recordCarbonOffset,
+  retireCarbonOffset,
   getCarbonOffset,
+  getCarbonRetirement,
   simulateContract,
   getContractABI,
   analyzeContractFees,
