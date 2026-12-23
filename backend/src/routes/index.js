@@ -401,6 +401,7 @@ registerRoute('/', '/waitlist', require('./waitlist'));
 registerRoute('/', '/wallet/alerts', require('./walletAlerts'));
 registerRoute('/', '/wallet', require('./wallet'));
 registerRoute('/', '/cooperatives', require('./cooperatives'));
+registerRoute('/', '/cooperatives', require('./cooperativeWithdrawals'));
 registerRoute('/', '/analytics', require('./analytics'));
 registerRoute('/', '/admin/contract-alerts', require('./adminContractAlerts'));
 registerRoute('/', '/admin', require('./admin'));

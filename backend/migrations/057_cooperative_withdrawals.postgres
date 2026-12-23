@@ -1,0 +1,32 @@
+-- Issue #416: cooperative treasury withdrawal proposals and member approvals.
+CREATE TABLE IF NOT EXISTS cooperative_withdrawal_proposals (
+  id             SERIAL PRIMARY KEY,
+  cooperative_id INTEGER NOT NULL REFERENCES cooperatives (id) ON DELETE CASCADE,
+  proposer_id    INTEGER REFERENCES users (id) ON DELETE SET NULL,
+  destination    TEXT NOT NULL,
+  asset          TEXT NOT NULL DEFAULT 'XLM',
+  amount         DOUBLE PRECISION NOT NULL CHECK (amount > 0),
+  proposal_hash  TEXT NOT NULL,
+  expires_at     TIMESTAMPTZ NOT NULL,
+  status         TEXT NOT NULL DEFAULT 'pending'
+                 CHECK (status IN ('pending', 'executed', 'expired', 'cancelled')),
+  tx_hash        TEXT,
+  executed_at    TIMESTAMPTZ,
+  executed_by    INTEGER REFERENCES users (id) ON DELETE SET NULL,
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_coop_withdrawals_coop
+  ON cooperative_withdrawal_proposals (cooperative_id, created_at);
+
+CREATE TABLE IF NOT EXISTS cooperative_withdrawal_approvals (
+  id            SERIAL PRIMARY KEY,
+  proposal_id   INTEGER NOT NULL REFERENCES cooperative_withdrawal_proposals (id) ON DELETE CASCADE,
+  user_id       INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  proposal_hash TEXT NOT NULL,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (proposal_id, user_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_coop_withdrawal_approvals_proposal
+  ON cooperative_withdrawal_approvals (proposal_id);
