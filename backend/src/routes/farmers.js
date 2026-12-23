@@ -8,34 +8,73 @@ const crypto = require('crypto');
 const { webhookMiddleware } = require('../services/webhookVerify');
 const { rewriteImageUrl } = require('../utils/cdn');
 
+// Required verification/fulfillment fields are always public; optional contact and
+// location fields are gated by the farmer's disclosure flags.
 const PUBLIC_FIELDS =
-  'u.id, u.name, u.bio, u.location, u.avatar_url, u.created_at, u.latitude, u.longitude, u.farm_address, u.verification_status, u.preparation_lead_time_hours, u.timezone';
+  'u.id, u.name, u.bio, u.location, u.avatar_url, u.created_at, u.latitude, u.longitude, u.farm_address, u.verification_status, u.preparation_lead_time_hours, u.timezone, u.show_location, u.show_farm_address, u.show_coordinates';
 
-// GET /api/farmers/:id
-router.get('/:id', async (req, res) => {
+// Build the buyer-facing view of a farmer row, applying disclosure flags.
+function toPublicProfile(row) {
+  const {
+    verification_status,
+    show_location,
+    show_farm_address,
+    show_coordinates,
+    ...farmer
+  } = row;
+  const showLocation = show_location === undefined || show_location === null ? true : Boolean(show_location);
+  const showFarmAddress =
+    show_farm_address === undefined || show_farm_address === null ? true : Boolean(show_farm_address);
+  const showCoordinates =
+    show_coordinates === undefined || show_coordinates === null ? true : Boolean(show_coordinates);
+
+  return {
+    ...farmer,
+    location: showLocation ? farmer.location : null,
+    farm_address: showFarmAddress ? farmer.farm_address : null,
+    latitude: showCoordinates ? farmer.latitude : null,
+    longitude: showCoordinates ? farmer.longitude : null,
+    verified: verification_status === 'verified',
+  };
+}
+
+async function loadPublicProfile(id) {
   const { rows } = await db.query(
     `SELECT ${PUBLIC_FIELDS} FROM users u WHERE u.id = $1 AND u.role = 'farmer'`,
-    [req.params.id]
+    [id]
   );
-  if (!rows[0]) return err(res, 404, 'Farmer not found', 'not_found');
+  if (!rows[0]) return null;
 
   const { rows: listings } = await db.query(
     `SELECT id, name, description, category, price, quantity, unit, image_url, created_at
      FROM products WHERE farmer_id = $1 AND quantity > 0 ORDER BY created_at DESC`,
-    [req.params.id]
+    [id]
   );
   const { rows: cooperatives } = await db.query(
     `SELECT c.id, c.name FROM cooperatives c
      JOIN cooperative_members cm ON cm.cooperative_id = c.id
      WHERE cm.user_id = $1`,
-    [req.params.id]
+    [id]
   );
-  const { verification_status, ...farmer } = rows[0];
   const listingsWithImages = listings.map((l) => ({ ...l, image_url: rewriteImageUrl(l.image_url) }));
-  res.json({
-    success: true,
-    data: { ...farmer, verified: verification_status === 'verified', cooperatives, listings: listingsWithImages },
-  });
+  return { ...toPublicProfile(rows[0]), cooperatives, listings: listingsWithImages };
+}
+
+// GET /api/farmers/:id
+router.get('/:id', async (req, res) => {
+  const profile = await loadPublicProfile(req.params.id);
+  if (!profile) return err(res, 404, 'Farmer not found', 'not_found');
+  res.json({ success: true, data: profile });
+});
+
+// GET /api/farmers/me/preview — buyer-view storefront preview for the authenticated farmer
+router.get('/me/preview', auth, async (req, res) => {
+  if (req.user.role !== 'farmer')
+    return err(res, 403, 'Only farmers can preview a farmer profile', 'forbidden');
+
+  const profile = await loadPublicProfile(req.user.id);
+  if (!profile) return err(res, 404, 'Farmer not found', 'not_found');
+  res.json({ success: true, data: profile });
 });
 
 // PATCH /api/farmers/me
@@ -43,10 +82,33 @@ router.patch('/me', auth, validate.farmerProfile, async (req, res) => {
   if (req.user.role !== 'farmer')
     return err(res, 403, 'Only farmers can update a farmer profile', 'forbidden');
 
-  const { bio, location, avatar_url, federation_name, latitude, longitude, farm_address } =
-    req.body;
+  const {
+    bio,
+    location,
+    avatar_url,
+    federation_name,
+    latitude,
+    longitude,
+    farm_address,
+    show_location,
+    show_farm_address,
+    show_coordinates,
+  } = req.body;
   const updates = [];
   const params = [];
+
+  if (show_location !== undefined) {
+    updates.push(`show_location = $${params.length + 1}`);
+    params.push(Boolean(show_location));
+  }
+  if (show_farm_address !== undefined) {
+    updates.push(`show_farm_address = $${params.length + 1}`);
+    params.push(Boolean(show_farm_address));
+  }
+  if (show_coordinates !== undefined) {
+    updates.push(`show_coordinates = $${params.length + 1}`);
+    params.push(Boolean(show_coordinates));
+  }
 
   if (bio !== undefined) {
     updates.push(`bio = $${params.length + 1}`);
