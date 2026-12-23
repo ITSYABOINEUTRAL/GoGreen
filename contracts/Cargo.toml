@@ -2,6 +2,7 @@
 members = [
     "escrow",
     "creator-earnings",
+    "cooperative-governance",
     "test-utils",
 ]
 resolver = "2"

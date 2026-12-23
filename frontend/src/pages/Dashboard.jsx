@@ -23,6 +23,7 @@ import CreatorEarningsPanel from '../components/dashboard/CreatorEarningsPanel';
 import OrderManagementPanel from '../components/dashboard/OrderManagementPanel';
 import BundleDiscountPanel from '../components/dashboard/BundleDiscountPanel';
 import PendingMultisigPanel from '../components/dashboard/PendingMultisigPanel';
+import CooperativeGovernancePanel from '../components/CooperativeGovernancePanel';
 
 const s = {
   page: { maxWidth: 900, margin: '0 auto', padding: 16 },
@@ -379,6 +380,7 @@ export default function Dashboard() {
       setSales(salesRes.data ?? salesRes);
       setHarvestBatches(batchesRes?.data ?? []);
       const coops = coopsRes.data ?? [];
+      setMyCoops(coops);
 
       const forecastMap = {};
       (forecastRes.data ?? []).forEach((item) => {
@@ -1672,6 +1674,14 @@ export default function Dashboard() {
         signingTxId={signingTxId}
         onSign={handleSignPendingTx}
       />
+
+      {/* Cooperative treasury governance (#415) */}
+      {myCoops.length > 0 && (
+        <CooperativeGovernancePanel
+          cooperativeId={myCoops[0].id}
+          key={myCoops[0].id}
+        />
+      )}
 
             {/* QR Code Modal */}
       {qrProductId && (
