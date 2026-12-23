@@ -139,4 +139,44 @@ describe('analytics routes (#282)', () => {
       }
     });
   });
+
+  describe('GET /api/analytics/farmer/carbon', () => {
+    it('returns 403 for a non-farmer role', async () => {
+      const res = await request(app)
+        .get('/api/analytics/farmer/carbon')
+        .set('Authorization', `Bearer ${buyerToken}`);
+      expect(res.status).toBe(403);
+    });
+
+    it('returns per-unit and stock carbon estimates for farmer listings', async () => {
+      mockDb.query.mockResolvedValueOnce({
+        rows: [
+          { id: 1, name: 'Tomatoes', category: 'vegetables', unit: 'kg', quantity: '10', carbon_kg_per_unit: 0.3 },
+          { id: 2, name: 'Milk', category: 'dairy', unit: 'L', quantity: '0', carbon_kg_per_unit: null },
+        ],
+      });
+
+      const res = await request(app)
+        .get('/api/analytics/farmer/carbon')
+        .set('Authorization', `Bearer ${farmerToken}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body.success).toBe(true);
+      const [tomatoes, milk] = res.body.data.listings;
+
+      expect(tomatoes.source).toBe('farmer');
+      expect(tomatoes.carbon_kg_per_unit).toBe(0.3);
+      expect(tomatoes.supermarket_carbon_kg_per_unit).toBe(0.75);
+      expect(tomatoes.stock_carbon_kg).toBe(3);
+      expect(tomatoes.savings_percent).toBe(60);
+
+      expect(milk.source).toBe('category');
+      expect(milk.carbon_kg_per_unit).toBe(1.2);
+      expect(milk.stock_carbon_kg).toBe(0);
+
+      expect(res.body.data.totals.listings).toBe(2);
+      expect(res.body.data.totals.carbon_kg_per_unit).toBe(1.5);
+      expect(res.body.data.totals.stock_carbon_kg).toBe(3);
+    });
+  });
 });
