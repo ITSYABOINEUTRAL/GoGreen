@@ -28,6 +28,11 @@ const {
   getMemo,
 } = require('../utils/stellar');
 const { estimateCarbonFootprint } = require('../utils/carbon');
+const {
+  buildCarbonEstimateRecord,
+  saveCarbonEstimate,
+  findCarbonEstimate,
+} = require('../utils/carbonEstimates');
 const { getPathPaymentSendMax } = require('../utils/stellar-payments');
 const {
   sendOrderEmails,
@@ -1469,6 +1474,21 @@ router.patch('/:id/status', auth, validate.updateOrderStatus, async (req, res) =
       { category: order.category, carbon_kg_per_unit: order.carbon_kg_per_unit },
       order.quantity
     );
+    // Preserve the methodology version and inputs alongside the estimate so the
+    // recorded result stays reproducible after factor tables change.
+    try {
+      const record = buildCarbonEstimateRecord({
+        orderId: order.id,
+        productId: order.product_id ?? null,
+        estimate,
+      });
+      await saveCarbonEstimate(db, record);
+    } catch (e) {
+      logger.warn('Carbon estimate persistence failed (non-fatal):', {
+        error: e.message,
+        orderId: order.id,
+      });
+    }
     Promise.resolve(recordCarbonOffset({
       orderId: order.id,
       kgCo2: estimate.carbonKg,
@@ -1742,10 +1762,23 @@ router.get('/:id/carbon', auth, async (req, res) => {
       return err(res, 404, 'No carbon offset record found for this order', 'not_found');
     }
     const base = process.env.FRONTEND_URL || process.env.FRONTEND_ORIGIN || '';
+    let recordedEstimate = null;
+    try {
+      recordedEstimate = await findCarbonEstimate(db, order.id);
+    } catch (e) {
+      logger.warn('Carbon estimate lookup failed (non-fatal):', {
+        error: e.message,
+        orderId: order.id,
+      });
+    }
     res.json({
       success: true,
       data: {
         ...offset,
+        methodologyVersion: recordedEstimate?.methodologyVersion ?? null,
+        factorSource: recordedEstimate?.factorSource ?? null,
+        inputs: recordedEstimate?.inputs ?? null,
+        recordedEstimate,
         certificateUrl: `${base}/orders/${order.id}/carbon-certificate`,
       },
     });
