@@ -770,10 +770,8 @@ router.post('/2fa/verify', auth, validate.verify2FA, async (req, res) => {
       return err(res, 400, 'Invalid verification code', 'invalid_code');
     }
 
-    // Hash backup codes
-    const hashedBackupCodes = backupCodes.map((code) =>
-      crypto.createHash('sha256').update(code).digest('hex')
-    );
+    // #426: store only salted hashes of the one-time recovery codes
+    const hashedBackupCodes = hashRecoveryCodes(backupCodes);
 
     // Store 2FA settings. SQLite uses datetime('now'); PostgreSQL uses NOW().
     const nowExpression = currentTimestamp(db.isPostgres);
@@ -848,38 +846,94 @@ async function verifyTwoFactorCode(settings, userId, code) {
     return true;
   }
 
-  let backupCodes = settings.backup_codes || [];
-  if (typeof backupCodes === 'string') {
-    try {
-      backupCodes = JSON.parse(backupCodes);
-    } catch {
-      backupCodes = [];
-    }
-  }
-  if (!Array.isArray(backupCodes)) return false;
-
-  const codeHash = crypto.createHash('sha256').update(code).digest('hex');
-  const index = backupCodes.indexOf(codeHash);
-  if (index < 0) return false;
-
-  backupCodes.splice(index, 1);
-  const nowExpression = currentTimestamp(db.isPostgres);
-  await db.query(
-    `UPDATE user_2fa_settings SET backup_codes = $1, updated_at = ${nowExpression} WHERE user_id = $2`,
-    [JSON.stringify(backupCodes), userId],
-  );
-  return true;
+  return consumeRecoveryCode(settings, userId, code);
 }
 
 /**
- * Helper: Generate backup codes
+ * #426: One-time MFA recovery codes.
+ *
+ * Codes are stored only as salted scrypt hashes (never plaintext) and each
+ * entry is consumed atomically: the UPDATE is guarded by the exact stored
+ * hash so two concurrent requests can never redeem the same code twice.
  */
-function generateBackupCodes(count) {
+const RECOVERY_CODE_COUNT = 10;
+const RECOVERY_CODE_BYTES = 5; // 10 hex chars per code
+
+function normalizeRecoveryCode(code) {
+  return String(code || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
+function hashRecoveryCode(code, salt) {
+  return crypto.scryptSync(normalizeRecoveryCode(code), salt, 32).toString('hex');
+}
+
+function parseRecoveryCodes(raw) {
+  let entries = raw || [];
+  if (typeof entries === 'string') {
+    try {
+      entries = JSON.parse(entries);
+    } catch {
+      entries = [];
+    }
+  }
+  return Array.isArray(entries) ? entries : [];
+}
+
+async function consumeRecoveryCode(settings, userId, code) {
+  const normalized = normalizeRecoveryCode(code);
+  if (!normalized) return false;
+
+  const entries = parseRecoveryCodes(settings.backup_codes);
+  const nowExpression = currentTimestamp(db.isPostgres);
+
+  for (const entry of entries) {
+    if (!entry || typeof entry !== 'object' || entry.used || !entry.salt || !entry.hash) continue;
+    const candidate = hashRecoveryCode(normalized, entry.salt);
+    const expected = Buffer.from(entry.hash, 'hex');
+    const actual = Buffer.from(candidate, 'hex');
+    if (expected.length !== actual.length || !crypto.timingSafeEqual(expected, actual)) continue;
+
+    // Atomic single-use: the UPDATE is guarded by the exact stored payload, so
+    // only one concurrent request can flip this code to used.
+    const remaining = entries.map((e) =>
+      e && e.hash === entry.hash && e.salt === entry.salt ? { ...e, used: true } : e,
+    );
+    const { rowCount } = await db.query(
+      `UPDATE user_2fa_settings
+          SET backup_codes = $1, updated_at = ${nowExpression}
+        WHERE user_id = $2 AND backup_codes = $3`,
+      [JSON.stringify(remaining), userId, JSON.stringify(entries)],
+    );
+    if (!rowCount) return false;
+
+    logger.info('mfa_recovery_code_used', {
+      userId,
+      remaining: remaining.filter((e) => !e.used).length,
+    });
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Helper: Generate one-time recovery codes (plaintext, shown once).
+ */
+function generateBackupCodes(count = RECOVERY_CODE_COUNT) {
   const codes = [];
   for (let i = 0; i < count; i++) {
-    codes.push(crypto.randomBytes(4).toString('hex').toUpperCase());
+    codes.push(crypto.randomBytes(RECOVERY_CODE_BYTES).toString('hex').toUpperCase());
   }
   return codes;
+}
+
+/**
+ * Helper: Hash recovery codes for storage (salted, non-reversible).
+ */
+function hashRecoveryCodes(codes) {
+  return codes.map((code) => {
+    const salt = crypto.randomBytes(16).toString('hex');
+    return { salt, hash: hashRecoveryCode(code, salt), used: false };
+  });
 }
 
 module.exports = router;
