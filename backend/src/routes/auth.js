@@ -17,7 +17,7 @@ const { err } = require('../middleware/error');
 const logger = require('../logger');
 const { createPerIpRateLimiter } = require('../middleware/rateLimitPerUser');
 const { csrfTokenHandler, generateCsrfToken } = require('../middleware/csrf');
-const { encrypt } = require('../utils/crypto');
+const { encrypt, decrypt } = require('../utils/crypto');
 const { issueVerificationToken } = require('../services/emailVerificationService');
 const { sendVerificationEmail } = require('../services/emailService');
 
@@ -738,6 +738,18 @@ router.post('/2fa/setup', auth, async (req, res) => {
 
     const qrCode = await QRCode.toDataURL(secret.otpauth_url);
 
+    // #425: persist the pending (not yet active) secret encrypted at rest so the
+    // client never has to send it back and it is never returned after enrollment.
+    const encryptedSecret = await encrypt(secret.base32);
+    const nowExpression = currentTimestamp(db.isPostgres);
+    await db.query(
+      `INSERT INTO user_2fa_settings (user_id, totp_secret, backup_codes, enabled, created_at)
+       VALUES ($1, $2, '[]', 0, ${nowExpression})
+       ON CONFLICT (user_id) DO UPDATE SET
+       totp_secret = $2, backup_codes = '[]', enabled = 0, updated_at = ${nowExpression}`,
+      [req.user.id, encryptedSecret]
+    );
+
     res.json({
       secret: secret.base32,
       qrCode,
@@ -755,9 +767,26 @@ router.post('/2fa/setup', auth, async (req, res) => {
  * Body: { secret, code, backupCodes }
  */
 router.post('/2fa/verify', auth, validate.verify2FA, async (req, res) => {
-  const { secret, code, backupCodes } = req.body;
+  const { code, backupCodes } = req.body;
 
   try {
+    // #425: the pending secret is read from encrypted storage, never from the client.
+    const { rows } = await db.query(
+      'SELECT totp_secret FROM user_2fa_settings WHERE user_id = $1',
+      [req.user.id]
+    );
+    const storedSecret = rows[0]?.totp_secret;
+    if (!storedSecret) {
+      return err(res, 400, 'No pending 2FA enrollment found', 'mfa_setup_required');
+    }
+
+    let secret;
+    try {
+      secret = await decrypt(storedSecret);
+    } catch {
+      secret = storedSecret;
+    }
+
     // Verify the TOTP code
     const verified = speakeasy.totp.verify({
       secret,
@@ -775,14 +804,12 @@ router.post('/2fa/verify', auth, validate.verify2FA, async (req, res) => {
       crypto.createHash('sha256').update(code).digest('hex')
     );
 
-    // Store 2FA settings. SQLite uses datetime('now'); PostgreSQL uses NOW().
+    // Activate 2FA. SQLite uses datetime('now'); PostgreSQL uses NOW().
     const nowExpression = currentTimestamp(db.isPostgres);
     await db.query(
-      `INSERT INTO user_2fa_settings (user_id, totp_secret, backup_codes, enabled, created_at)
-       VALUES ($1, $2, $3, 1, ${nowExpression})
-       ON CONFLICT (user_id) DO UPDATE SET
-       totp_secret = $2, backup_codes = $3, enabled = 1, updated_at = ${nowExpression}`,
-      [req.user.id, secret, JSON.stringify(hashedBackupCodes)]
+      `UPDATE user_2fa_settings SET backup_codes = $1, enabled = 1, updated_at = ${nowExpression}
+       WHERE user_id = $2`,
+      [JSON.stringify(hashedBackupCodes), req.user.id]
     );
 
     res.json({ success: true, message: '2FA enabled successfully' });
@@ -802,7 +829,7 @@ router.get('/2fa/status', auth, async (req, res) => {
       req.user.id,
     ]);
 
-    const enabled = rows[0]?.enabled === 1;
+    const enabled = rows[0]?.enabled === 1 || rows[0]?.enabled === true || rows[0]?.enabled === '1';
     res.json({ enabled });
   } catch (e) {
     logger.error('2fa_status_error', { error: e.message });
@@ -816,10 +843,23 @@ router.get('/2fa/status', auth, async (req, res) => {
  */
 router.post('/2fa/disable', auth, async (req, res) => {
   try {
-    const code = req.body?.code;
+    const { code, password } = req.body || {};
+    if (typeof password !== 'string' || !password) {
+      return err(res, 400, 'Password is required to disable 2FA', 'validation_error');
+    }
     if (typeof code !== 'string' || !code.trim()) {
       return err(res, 400, 'A verification code is required', 'invalid_code');
     }
+
+    // #425: disabling MFA requires re-authentication with the account password.
+    const { rows: userRows } = await db.query('SELECT password FROM users WHERE id = $1', [
+      req.user.id,
+    ]);
+    const user = userRows[0];
+    if (!user || !(await bcrypt.compare(password, user.password))) {
+      return err(res, 401, 'Invalid credentials', 'invalid_credentials');
+    }
+
     const { rows } = await db.query(
       'SELECT enabled, totp_secret, backup_codes FROM user_2fa_settings WHERE user_id = $1',
       [req.user.id],
@@ -843,9 +883,17 @@ router.post('/2fa/disable', auth, async (req, res) => {
 });
 
 async function verifyTwoFactorCode(settings, userId, code) {
-  const secret = settings.totp_secret || settings.secret;
-  if (secret && speakeasy.totp.verify({ secret, encoding: 'base32', token: code, window: 2 })) {
-    return true;
+  const storedSecret = settings.totp_secret || settings.secret;
+  if (storedSecret) {
+    let secret = storedSecret;
+    try {
+      secret = await decrypt(storedSecret);
+    } catch {
+      secret = storedSecret;
+    }
+    if (speakeasy.totp.verify({ secret, encoding: 'base32', token: code, window: 2 })) {
+      return true;
+    }
   }
 
   let backupCodes = settings.backup_codes || [];
