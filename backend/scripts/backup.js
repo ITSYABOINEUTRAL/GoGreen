@@ -2,7 +2,63 @@
 
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const logger = require('../src/logger');
+
+const ENCRYPTED_EXT = '.enc';
+const ENCRYPTION_ALGORITHM = 'aes-256-gcm';
+const ENCRYPTION_IV_LENGTH = 12;
+const ENCRYPTION_TAG_LENGTH = 16;
+
+function backupEncryptionKey() {
+  const secret = process.env.BACKUP_ENCRYPTION_KEY || process.env.ENCRYPTION_SECRET;
+  if (!secret) {
+    throw new Error(
+      'BACKUP_ENCRYPTION_KEY (or ENCRYPTION_SECRET) env variable is required to encrypt backups'
+    );
+  }
+  return crypto.createHash('sha256').update(secret, 'utf8').digest();
+}
+
+/**
+ * Encrypt a plaintext backup file into `<file>.enc`.
+ * Format: iv(12) | authTag(16) | ciphertext.
+ */
+function encryptBackupFile(sourcePath, destPath) {
+  const key = backupEncryptionKey();
+  const iv = crypto.randomBytes(ENCRYPTION_IV_LENGTH);
+  const cipher = crypto.createCipheriv(ENCRYPTION_ALGORITHM, key, iv);
+  const plaintext = fs.readFileSync(sourcePath);
+  const ciphertext = Buffer.concat([cipher.update(plaintext), cipher.final()]);
+  const authTag = cipher.getAuthTag();
+  fs.writeFileSync(destPath, Buffer.concat([iv, authTag, ciphertext]));
+  return destPath;
+}
+
+/**
+ * Decrypt an encrypted backup file into `destPath`.
+ */
+function decryptBackupFile(sourcePath, destPath) {
+  const key = backupEncryptionKey();
+  const payload = fs.readFileSync(sourcePath);
+  if (payload.length < ENCRYPTION_IV_LENGTH + ENCRYPTION_TAG_LENGTH) {
+    throw new Error(`Encrypted backup is truncated or invalid: ${path.basename(sourcePath)}`);
+  }
+  const iv = payload.subarray(0, ENCRYPTION_IV_LENGTH);
+  const authTag = payload.subarray(ENCRYPTION_IV_LENGTH, ENCRYPTION_IV_LENGTH + ENCRYPTION_TAG_LENGTH);
+  const ciphertext = payload.subarray(ENCRYPTION_IV_LENGTH + ENCRYPTION_TAG_LENGTH);
+  const decipher = crypto.createDecipheriv(ENCRYPTION_ALGORITHM, key, iv);
+  decipher.setAuthTag(authTag);
+  try {
+    const plaintext = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+    fs.writeFileSync(destPath, plaintext);
+  } catch {
+    throw new Error(
+      'Failed to decrypt backup: BACKUP_ENCRYPTION_KEY does not match the key used to encrypt it'
+    );
+  }
+  return destPath;
+}
 
 function databasePath() {
   if (process.env.DATABASE_URL?.startsWith('postgres')) {
@@ -33,6 +89,18 @@ async function createBackup(options = {}) {
     
     // Copy database file
     fs.copyFileSync(dbPath, backupPath);
+
+    // Encrypt the backup when a backup encryption key is configured
+    if (process.env.BACKUP_ENCRYPTION_KEY || process.env.ENCRYPTION_SECRET) {
+      const encryptedPath = `${backupPath}${ENCRYPTED_EXT}`;
+      encryptBackupFile(backupPath, encryptedPath);
+      fs.unlinkSync(backupPath);
+      logger.info(`Database backup created and encrypted: ${backupFileName}${ENCRYPTED_EXT}`);
+      await cleanupOldBackups(backupsDir);
+      console.log(`Backup created successfully: ${backupFileName}${ENCRYPTED_EXT}`);
+      console.log(`Location: ${encryptedPath}`);
+      return encryptedPath;
+    }
     
     logger.info(`Database backup created: ${backupFileName}`);
     
@@ -54,7 +122,11 @@ async function cleanupOldBackups(backupsDir) {
   try {
     const files = fs.readdirSync(backupsDir);
     const backupFiles = files
-      .filter(file => file.startsWith('market-') && file.endsWith('.db'))
+      .filter(
+        file =>
+          file.startsWith('market-') &&
+          (file.endsWith('.db') || file.endsWith(`.db${ENCRYPTED_EXT}`))
+      )
       .map(file => ({
         name: file,
         path: path.join(backupsDir, file),
@@ -83,4 +155,10 @@ if (require.main === module) {
   createBackup();
 }
 
-module.exports = { createBackup, cleanupOldBackups };
+module.exports = {
+  createBackup,
+  cleanupOldBackups,
+  encryptBackupFile,
+  decryptBackupFile,
+  ENCRYPTED_EXT,
+};
