@@ -204,6 +204,9 @@ export default function Orders() {
   const [cancelError, setCancelError] = useState('');
   const [reorderingId, setReorderingId] = useState(null);
   const [reorderMessage, setReorderMessage] = useState('');
+  const [statusAnnouncement, setStatusAnnouncement] = useState('');
+  const [urgentAnnouncement, setUrgentAnnouncement] = useState('');
+  const lastStatusRef = useRef({});
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -243,6 +246,16 @@ export default function Orders() {
       es.onmessage = (e) => {
         try {
           const { id, status } = JSON.parse(e.data);
+          if (lastStatusRef.current[id] !== status) {
+            lastStatusRef.current[id] = status;
+            if (status === 'failed') {
+              setUrgentAnnouncement(
+                `Payment failed for order #${id}. Open the order to retry payment or contact support.`
+              );
+            } else {
+              setStatusAnnouncement(`Order #${id} status changed to ${status}.`);
+            }
+          }
           setAllOrders((prev) => prev.map((o) => (o.id === id ? { ...o, status } : o)));
         } catch {
           /* ignore malformed */

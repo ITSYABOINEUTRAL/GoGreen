@@ -404,6 +404,7 @@ registerRoute('/', '/cooperatives', require('./cooperatives'));
 registerRoute('/', '/analytics', require('./analytics'));
 registerRoute('/', '/admin/contract-alerts', require('./adminContractAlerts'));
 registerRoute('/', '/admin', require('./admin'));
+registerRoute('/', '/admin/webhook-deliveries', require('./adminWebhooks'));
 registerRoute('/', '/admin', require('./adminBan'));
 registerRoute('/', '/admin/audit-log', require('./adminAuditLog'));
 registerRoute('/', '/admin/reconciliation', require('./adminReconciliation'));

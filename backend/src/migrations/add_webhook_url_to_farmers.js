@@ -12,6 +12,9 @@ exports.up = async (knex) => {
     t.boolean("success").defaultTo(false);
     t.text("response_body").nullable();
     t.integer("attempt").defaultTo(1);
+    t.integer("farmer_id").nullable();
+    t.string("idempotency_key").nullable();
+    t.text("payload").nullable();
     t.timestamps(true, true);
   });
 };
