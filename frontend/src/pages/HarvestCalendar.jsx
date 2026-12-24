@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api/client';
 import Spinner from '../components/Spinner';
 
@@ -35,6 +35,49 @@ function monthLabel(key) {
   return d.toLocaleDateString(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' });
 }
 
+const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+function isoDate(d) {
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+}
+
+function parseIso(iso) {
+  return new Date(`${iso}T00:00:00Z`);
+}
+
+function addDays(iso, n) {
+  const d = parseIso(iso);
+  d.setUTCDate(d.getUTCDate() + n);
+  return isoDate(d);
+}
+
+function addMonths(key, n) {
+  const [y, m] = key.split('-').map(Number);
+  const d = new Date(Date.UTC(y, m - 1 + n, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+function longDate(iso) {
+  return parseIso(iso).toLocaleDateString(undefined, {
+    weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC',
+  });
+}
+
+/** Monday-first grid of ISO dates covering the given month key (YYYY-MM). */
+function monthGrid(key) {
+  const [y, m] = key.split('-').map(Number);
+  const first = new Date(Date.UTC(y, m - 1, 1));
+  const offset = (first.getUTCDay() + 6) % 7; // Monday = 0
+  const start = new Date(Date.UTC(y, m - 1, 1 - offset));
+  const cells = [];
+  for (let i = 0; i < 42; i += 1) {
+    const d = new Date(start.getTime());
+    d.setUTCDate(start.getUTCDate() + i);
+    cells.push(isoDate(d));
+  }
+  return cells;
+}
+
 export default function HarvestCalendar() {
   const [plans, setPlans] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -44,6 +87,13 @@ export default function HarvestCalendar() {
   const [editingId, setEditingId] = useState(null);
   // Inline action panel: { id, kind: 'confirm' | 'draft', value }
   const [action, setAction] = useState(null);
+  // Keyboard-navigable month view state
+  const [viewMonth, setViewMonth] = useState(() => isoDate(new Date()).slice(0, 7));
+  const [activeDate, setActiveDate] = useState(() => isoDate(new Date()));
+  const [rangeStart, setRangeStart] = useState('');
+  const [rangeEnd, setRangeEnd] = useState('');
+  const [announcement, setAnnouncement] = useState('');
+  const dayRefs = useRef(new Map());
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -77,6 +127,94 @@ export default function HarvestCalendar() {
     }
     return [...groups.entries()];
   }, [plans]);
+
+  const plansByDate = useMemo(() => {
+    const map = new Map();
+    for (const p of plans) {
+      const start = p.expected_start.slice(0, 10);
+      const end = p.expected_end.slice(0, 10);
+      let cursor = start;
+      let guard = 0;
+      while (cursor <= end && guard < 400) {
+        if (!map.has(cursor)) map.set(cursor, []);
+        map.get(cursor).push(p);
+        cursor = addDays(cursor, 1);
+        guard += 1;
+      }
+    }
+    return map;
+  }, [plans]);
+
+  const grid = useMemo(() => monthGrid(viewMonth), [viewMonth]);
+
+  const focusDay = (iso) => {
+    const el = dayRefs.current.get(iso);
+    if (el) el.focus();
+  };
+
+  const goToDate = (iso, { announce = true } = {}) => {
+    setActiveDate(iso);
+    setViewMonth(iso.slice(0, 7));
+    if (announce) setAnnouncement(longDate(iso));
+    // Focus after the month view has re-rendered with the new roving tabindex.
+    requestAnimationFrame(() => focusDay(iso));
+  };
+
+  const changeMonth = (delta) => {
+    const nextMonth = addMonths(viewMonth, delta);
+    const day = activeDate.slice(8, 10);
+    const [y, m] = nextMonth.split('-').map(Number);
+    const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    const nextDate = `${nextMonth}-${String(Math.min(Number(day), lastDay)).padStart(2, '0')}`;
+    setViewMonth(nextMonth);
+    setActiveDate(nextDate);
+    setAnnouncement(monthLabel(nextMonth));
+    requestAnimationFrame(() => focusDay(nextDate));
+  };
+
+  const selectDate = (iso) => {
+    setActiveDate(iso);
+    if (!rangeStart || (rangeStart && rangeEnd)) {
+      setRangeStart(iso);
+      setRangeEnd('');
+      setAnnouncement(`Range start ${longDate(iso)}`);
+      return;
+    }
+    if (iso < rangeStart) {
+      setRangeEnd(rangeStart);
+      setRangeStart(iso);
+      setAnnouncement(`Range ${longDate(iso)} to ${longDate(rangeStart)}`);
+    } else {
+      setRangeEnd(iso);
+      setAnnouncement(`Range ${longDate(rangeStart)} to ${longDate(iso)}`);
+    }
+  };
+
+  const onDayKeyDown = (e, iso) => {
+    let handled = true;
+    switch (e.key) {
+      case 'ArrowLeft': goToDate(addDays(iso, -1)); break;
+      case 'ArrowRight': goToDate(addDays(iso, 1)); break;
+      case 'ArrowUp': goToDate(addDays(iso, -7)); break;
+      case 'ArrowDown': goToDate(addDays(iso, 7)); break;
+      case 'Home': goToDate(`${viewMonth}-01`); break;
+      case 'End': {
+        const [y, m] = viewMonth.split('-').map(Number);
+        const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+        goToDate(`${viewMonth}-${String(lastDay).padStart(2, '0')}`);
+        break;
+      }
+      case 'PageUp': changeMonth(-1); break;
+      case 'PageDown': changeMonth(1); break;
+      case 'Enter':
+      case ' ':
+        selectDate(iso);
+        break;
+      default:
+        handled = false;
+    }
+    if (handled) e.preventDefault();
+  };
 
   const run = async (fn, okText) => {
     setMsg(null);
