@@ -140,6 +140,7 @@ const SPA_ENDPOINTS = [
   ['patch', '/orders/{orderId}/return/approve', 'approveReturn'],
   ['patch', '/orders/{orderId}/return/reject', 'rejectReturn'],
   ['get', '/products', 'getProducts'],
+  ['get', '/products/{id}/carbon', 'getProductCarbon'],
   ['post', '/products', 'createProduct'],
   ['post', '/products/bulk', 'uploadProductsCsv'],
   ['patch', '/products/bulk-price', 'bulkUpdatePrices'],

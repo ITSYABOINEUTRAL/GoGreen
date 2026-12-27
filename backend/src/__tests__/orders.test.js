@@ -972,3 +972,49 @@ describe('Carbon offsets', () => {
     }));
   });
 });
+
+describe('GET /api/orders/:id/carbon-estimate (#421)', () => {
+  it('returns the estimate and method version stored with the order', async () => {
+    mockDb.query.mockResolvedValueOnce({
+      rows: [{
+        id: 43,
+        buyer_id: 2,
+        farmer_id: 1,
+        carbon_estimate_kg: 1.25,
+        carbon_methodology_version: 'carbon-estimate-v1',
+        carbon_estimate_inputs: JSON.stringify({
+          inputs: { quantity: 3, category: 'vegetables', baseSource: 'farmer_provided', distanceKm: null },
+          missingInputs: [{ field: 'distance_km', message: 'unknown' }],
+          savingsPercent: 60,
+        }),
+        carbon_estimated_at: '2026-12-23T00:00:00.000Z',
+      }],
+      rowCount: 1,
+    });
+
+    const res = await request(app)
+      .get('/api/orders/43/carbon-estimate')
+      .set('Authorization', `Bearer ${buyerToken}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.carbonKg).toBe(1.25);
+    expect(res.body.data.isEstimate).toBe(true);
+    expect(res.body.data.methodology.version).toBe('carbon-estimate-v1');
+    expect(res.body.data.missingInputs).toHaveLength(1);
+    expect(res.body.data.inputs.quantity).toBe(3);
+  });
+
+  it('returns 404 when no estimate was recorded for the order', async () => {
+    mockDb.query.mockResolvedValueOnce({
+      rows: [{ id: 44, buyer_id: 2, farmer_id: 1, carbon_estimate_kg: null }],
+      rowCount: 1,
+    });
+
+    const res = await request(app)
+      .get('/api/orders/44/carbon-estimate')
+      .set('Authorization', `Bearer ${buyerToken}`);
+
+    expect(res.status).toBe(404);
+    expect(res.body.code).toBe('estimate_not_recorded');
+  });
+});

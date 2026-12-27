@@ -336,6 +336,7 @@ export const api = {
   getCurrentUser: () => request('/auth/me'),
 
   getProducts: (filters = {}) => request(`/products${toQs(filters)}`),
+  getProductCarbon: (id, coords = {}) => request(`/products/${id}/carbon${toQs(coords)}`),
   getCart: () => request('/cart'),
   setCartItem: (productId, quantity) => request(`/cart/items/${productId}`, { method: 'PUT', body: { quantity } }),
   removeCartItem: (productId) => request(`/cart/items/${productId}`, { method: 'DELETE' }),
