@@ -735,6 +735,12 @@ export const api = {
     request(`/cooperatives/${coopId}/settlements`, { method: 'POST', body }),
   getCooperativeSettlement: (coopId, settlementId) =>
     request(`/cooperatives/${coopId}/settlements/${settlementId}`),
+  getCooperativeGovernance: (coopId) => request(`/cooperatives/${coopId}/governance`),
+  previewCooperativeGovernance: (coopId, body) =>
+    request(`/cooperatives/${coopId}/governance/preview`, { method: 'POST', body }),
+  updateCooperativeGovernance: (coopId, body) =>
+    request(`/cooperatives/${coopId}/governance`, { method: 'PUT', body }),
+  getCooperativeGovernanceHistory: (coopId) => request(`/cooperatives/${coopId}/governance/history`),
   // Coupons
   getMyCoupons: () => request('/coupons'),
   createCoupon: (body) => request('/coupons', { method: 'POST', body }),

@@ -404,6 +404,7 @@ registerRoute('/', '/cooperatives', require('./cooperativeMembership'));
 registerRoute('/', '/cooperatives', require('./cooperativeProposals'));
 registerRoute('/', '/cooperatives', require('./cooperativeSettlements'));
 registerRoute('/', '/cooperatives', require('./cooperatives'));
+registerRoute('/', '/cooperatives', require('./cooperativeGovernance'));
 registerRoute('/', '/carbon', require('./carbon'));
 registerRoute('/', '/analytics', require('./analytics'));
 registerRoute('/', '/admin/contract-alerts', require('./adminContractAlerts'));
