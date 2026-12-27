@@ -400,6 +400,7 @@ registerRoute('/', '/disputes', require('./disputes'));
 registerRoute('/', '/waitlist', require('./waitlist'));
 registerRoute('/', '/wallet/alerts', require('./walletAlerts'));
 registerRoute('/', '/wallet', require('./wallet'));
+registerRoute('/', '/cooperatives', require('./cooperativeProposals'));
 registerRoute('/', '/cooperatives', require('./cooperatives'));
 registerRoute('/', '/carbon', require('./carbon'));
 registerRoute('/', '/analytics', require('./analytics'));
