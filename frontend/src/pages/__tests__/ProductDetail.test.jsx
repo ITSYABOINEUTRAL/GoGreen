@@ -10,7 +10,7 @@ import { HelmetProvider } from 'react-helmet-async';
 import ProductDetail from '../ProductDetail';
 import { api } from '../../api/client';
 
-const { mockNavigate } = vi.hoisted(() => ({ mockNavigate: vi.fn() }));
+const { mockNavigate, mockUser } = vi.hoisted(() => ({ mockNavigate: vi.fn(), mockUser: { id: 'buyer-1', role: 'buyer' } }));
 
 // ── Minimal dependency stubs ──────────────────────────────────────────────────
 
@@ -36,14 +36,21 @@ vi.mock('../../api/client', () => ({
     getFeePreview: vi.fn(),
     getStockStreamUrl: vi.fn(),
     getAuction: vi.fn(),
+    getOrderQuote: vi.fn().mockRejectedValue(new Error('no quote')),
+    getRegionAvailability: vi.fn().mockResolvedValue({ data: { restricted: false } }),
+    getProductTrace: vi.fn().mockResolvedValue({ data: null }),
     placeOrder: vi.fn(),
+    getFulfillmentSettings: vi.fn().mockResolvedValue({ data: { delivery_enabled: true } }),
+    getDeliveryWindows: vi.fn().mockResolvedValue({ data: [] }),
+    getProductVariants: vi.fn().mockResolvedValue({ data: [] }),
+    getProductPriceAlerts: vi.fn().mockResolvedValue({ data: [] }),
     trackShareEvent: vi.fn(),
     setStockAlert: vi.fn(),
   },
 }));
 
 vi.mock('../../context/AuthContext', () => ({
-  useAuth: () => ({ user: { id: 'buyer-1', role: 'buyer' } }),
+  useAuth: () => ({ user: mockUser }),
 }));
 
 vi.mock('../../context/FavoritesContext', () => ({
@@ -233,6 +240,7 @@ describe('ProductDetail — quantity clamping', () => {
 
   it('Buy Now button is disabled while a purchase is in flight', async () => {
     setupDefaultMocks();
+    api.getAddresses.mockResolvedValue({ data: [{ id: 3, label: 'Home', is_default: 1 }] });
     // Make placeOrder hang so we can inspect the disabled state mid-flight
     api.placeOrder.mockImplementation(() => new Promise(() => {}));
 
@@ -241,6 +249,7 @@ describe('ProductDetail — quantity clamping', () => {
     await waitFor(() => screen.getByTestId('buy-now-btn'));
 
     const buyBtn = screen.getByTestId('buy-now-btn');
+    await waitFor(() => expect(screen.getAllByText(/Home/).length).toBeGreaterThan(0));
     expect(buyBtn.disabled).toBe(false);
 
     fireEvent.click(buyBtn);
@@ -248,5 +257,31 @@ describe('ProductDetail — quantity clamping', () => {
     await waitFor(() => {
       expect(screen.getByTestId('buy-now-btn').disabled).toBe(true);
     });
+  });
+});
+
+describe('ProductDetail — delivery windows (#336)', () => {
+  it('will not buy without a slot, then sends the chosen one and refreshes the list', async () => {
+    setupDefaultMocks();
+    api.getAddresses.mockResolvedValue({ data: [{ id: 3, label: 'Home', is_default: 1 }] });
+    api.getFulfillmentSettings.mockResolvedValue({ data: { delivery_enabled: true, pickup_enabled: true } });
+    api.getDeliveryWindows.mockResolvedValue({
+      selection_required: true,
+      data: [{ id: 5, starts_at: '2030-03-04T08:00:00Z', ends_at: '2030-03-04T10:00:00Z', timezone: 'Africa/Nairobi', remaining: 2 }],
+    });
+    api.placeOrder.mockResolvedValue({ orderId: 1, totalPrice: '10.00' });
+    renderPage();
+
+    const picker = await screen.findByLabelText('deliveryWindow.label');
+    await waitFor(() => expect(api.getAddresses).toHaveBeenCalled());
+    fireEvent.click(screen.getByTestId('buy-now-btn'));
+    expect(await screen.findByText('deliveryWindow.required')).toBeTruthy();
+    expect(api.placeOrder).not.toHaveBeenCalled();
+
+    fireEvent.change(picker, { target: { value: '5' } });
+    fireEvent.click(screen.getByTestId('buy-now-btn'));
+    await waitFor(() => expect(api.placeOrder).toHaveBeenCalled());
+    expect(api.placeOrder.mock.calls[0][0]).toMatchObject({ delivery_window_id: 5, fulfillment_method: 'delivery' });
+    await waitFor(() => expect(api.getDeliveryWindows).toHaveBeenCalledTimes(2));
   });
 });
