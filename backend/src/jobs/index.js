@@ -103,6 +103,11 @@ const JOBS = [
     run: () => require('../routes/cart').releaseExpiredReservations(),
   },
   {
+    name: 'delivery-slot-expiry',
+    intervalMs: MINUTE,
+    run: () => require('../services/deliverySlots').releaseExpiredHolds(),
+  },
+  {
     name: 'contract-monitor',
     intervalMs: 5 * MINUTE,
     runOnStart: true,
