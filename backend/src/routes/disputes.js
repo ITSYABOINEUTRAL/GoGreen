@@ -10,6 +10,8 @@ const { writeAuditLog } = require('../utils/auditLog');
 const { decryptUserSecretKey } = require('../utils/crypto');
 
 const DISPUTE_WINDOW_HOURS = parseInt(process.env.DISPUTE_WINDOW_HOURS || '72', 10);
+const DISPUTE_RESPONSE_WINDOW_MS = 48 * 60 * 60 * 1000;
+const DISPUTE_DEADLINE_TIMEZONE = 'UTC';
 
 // POST /api/disputes — buyer files a dispute on a paid order
 router.post('/', auth, validate.dispute, async (req, res, next) => {
@@ -52,11 +54,18 @@ router.post('/', auth, validate.dispute, async (req, res, next) => {
     if (existingRows[0])
       return res.status(409).json({ error: 'A dispute already exists for this order' });
 
+    const responseDeadline = new Date(Date.now() + DISPUTE_RESPONSE_WINDOW_MS);
     const { rows: inserted } = await db.query(
-      'INSERT INTO disputes (order_id, buyer_id, reason, status) VALUES ($1, $2, $3, $4) RETURNING id',
-      [order_id, req.user.id, reason.trim(), 'open']
+      `INSERT INTO disputes
+         (order_id, buyer_id, reason, status, response_deadline_at)
+       VALUES ($1, $2, $3, $4, $5)
+       RETURNING id, response_deadline_at`,
+      [order_id, req.user.id, reason.trim(), 'open', responseDeadline.toISOString()]
     );
     const disputeId = inserted[0].id;
+    const deadlineAt = inserted[0].response_deadline_at
+      ? new Date(inserted[0].response_deadline_at).toISOString()
+      : responseDeadline.toISOString();
 
     // Call escrow contract to mark dispute on-chain (non-fatal)
     const { rows: buyerRows } = await db.query('SELECT * FROM users WHERE id = $1', [req.user.id]);
@@ -81,7 +90,54 @@ router.post('/', auth, validate.dispute, async (req, res, next) => {
     sendPushToUser(order.farmer_id, { title: 'Dispute Opened', body: `A dispute has been filed against order #${order_id}.` })
       .catch(() => {});
 
-    res.status(201).json({ id: disputeId, disputeId, order_id, status: 'open', message: 'Dispute filed' });
+    res.status(201).json({
+      id: disputeId,
+      disputeId,
+      order_id,
+      status: 'open',
+      response_deadline_at: deadlineAt,
+      deadline_timezone: DISPUTE_DEADLINE_TIMEZONE,
+      time_remaining_seconds: Math.max(0, Math.floor((new Date(deadlineAt).getTime() - Date.now()) / 1000)),
+      message: 'Dispute filed',
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// GET /api/disputes/mine — buyer/farmer dispute view
+router.get('/mine', auth, async (req, res, next) => {
+  try {
+    const where = req.user.role === 'admin'
+      ? 'WHERE 1 = 1'
+      : req.user.role === 'farmer'
+        ? 'WHERE p.farmer_id = $1'
+        : 'WHERE d.buyer_id = $1';
+    const params = req.user.role === 'admin' ? [] : [req.user.id];
+    const { rows } = await db.query(`
+      SELECT d.*, u.name as buyer_name, u.email as buyer_email,
+             o.total_price, o.quantity, p.name as product_name, p.farmer_id
+      FROM disputes d
+      JOIN users u ON d.buyer_id = u.id
+      JOIN orders o ON d.order_id = o.id
+      JOIN products p ON o.product_id = p.id
+      ${where}
+      ORDER BY d.created_at DESC
+    `, params);
+
+    res.json(rows.map((dispute) => {
+      const deadline = dispute.response_deadline_at
+        ? new Date(dispute.response_deadline_at).toISOString()
+        : null;
+      return {
+        ...dispute,
+        response_deadline_at: deadline,
+        deadline_timezone: DISPUTE_DEADLINE_TIMEZONE,
+        time_remaining_seconds: deadline
+          ? Math.max(0, Math.floor((new Date(deadline).getTime() - Date.now()) / 1000))
+          : null,
+      };
+    }));
   } catch (err) {
     next(err);
   }
@@ -103,7 +159,50 @@ router.get('/', auth, async (req, res, next) => {
       ORDER BY d.created_at DESC
     `);
 
-    res.json(rows);
+    res.json(rows.map((dispute) => {
+      const deadline = dispute.response_deadline_at
+        ? new Date(dispute.response_deadline_at).toISOString()
+        : null;
+      return {
+        ...dispute,
+        response_deadline_at: deadline,
+        deadline_timezone: DISPUTE_DEADLINE_TIMEZONE,
+        time_remaining_seconds: deadline
+          ? Math.max(0, Math.floor((new Date(deadline).getTime() - Date.now()) / 1000))
+          : null,
+      };
+    }));
+  } catch (err) {
+    next(err);
+  }
+});
+
+// PATCH /api/disputes/:id/cancel — buyer or admin cancels an open dispute
+router.patch('/:id/cancel', auth, async (req, res, next) => {
+  try {
+    const { rows } = await db.query(
+      `SELECT d.*, p.farmer_id
+       FROM disputes d
+       JOIN orders o ON o.id = d.order_id
+       JOIN products p ON p.id = o.product_id
+       WHERE d.id = $1`,
+      [req.params.id]
+    );
+    const dispute = rows[0];
+    if (!dispute) return res.status(404).json({ error: 'Dispute not found' });
+
+    const authorized = req.user.role === 'admin'
+      || (req.user.role === 'buyer' && dispute.buyer_id === req.user.id);
+    if (!authorized) return res.status(403).json({ error: 'Only the buyer or an admin can cancel this dispute' });
+    if (dispute.status !== 'open') return res.status(400).json({ error: 'Only open disputes can be cancelled' });
+
+    await db.query(
+      `UPDATE disputes
+       SET status = 'cancelled', closed_at = $1
+       WHERE id = $2`,
+      [new Date().toISOString(), dispute.id]
+    );
+    res.json({ id: dispute.id, status: 'cancelled', message: 'Dispute cancelled' });
   } catch (err) {
     next(err);
   }
@@ -173,8 +272,18 @@ router.patch('/:id/resolve', auth, async (req, res, next) => {
     }
 
     await db.query(
-      `UPDATE disputes SET status = 'resolved', resolution = $1, split_percent_buyer = $2 WHERE id = $3`,
-      [resolution, resolution === 'split' ? split_percent_buyer : null, dispute.id]
+      `UPDATE disputes
+       SET status = 'resolved',
+           resolution = $1,
+           split_percent_buyer = $2,
+           closed_at = $3
+       WHERE id = $4`,
+      [
+        resolution,
+        resolution === 'split' ? split_percent_buyer : null,
+        new Date().toISOString(),
+        dispute.id,
+      ]
     );
 
     // Audit log — non-fatal

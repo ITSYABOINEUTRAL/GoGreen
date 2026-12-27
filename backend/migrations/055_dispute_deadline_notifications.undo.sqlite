@@ -1,0 +1,27 @@
+DROP TABLE IF EXISTS dispute_reminder_deliveries;
+ALTER TABLE disputes RENAME TO disputes_with_deadline_notifications;
+
+CREATE TABLE disputes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  order_id INTEGER NOT NULL UNIQUE REFERENCES orders(id) ON DELETE CASCADE,
+  buyer_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  reason TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'resolved')),
+  resolution TEXT CHECK (resolution IS NULL OR resolution IN ('buyer', 'farmer', 'split')),
+  split_percent_buyer REAL CHECK (split_percent_buyer IS NULL OR split_percent_buyer BETWEEN 0 AND 100),
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+INSERT INTO disputes (
+  id, order_id, buyer_id, reason, status, resolution, split_percent_buyer, created_at
+)
+SELECT
+  id, order_id, buyer_id, reason,
+  CASE WHEN status = 'cancelled' THEN 'resolved' ELSE status END,
+  resolution, split_percent_buyer, created_at
+FROM disputes_with_deadline_notifications;
+
+DROP TABLE disputes_with_deadline_notifications;
+
+CREATE INDEX IF NOT EXISTS idx_disputes_status_created
+  ON disputes (status, created_at DESC);

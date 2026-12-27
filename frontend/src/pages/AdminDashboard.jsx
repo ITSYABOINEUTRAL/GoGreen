@@ -1379,6 +1379,8 @@ export default function AdminDashboard() {
           </table>
         )}
       </div>
+      {/* Deployed Contract Versions (#412) */}
+      <AdminContractVersionsPanel />
       {/* Contract Invocation History */}
       <div style={{ ...s.card, marginTop: 32 }}>
         <h3 style={{ marginBottom: 16, color: '#333' }}>📑 Contract Invocation History</h3>

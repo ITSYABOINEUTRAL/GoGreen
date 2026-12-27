@@ -39,6 +39,14 @@ subscribers can filter deterministically.
 
 ## Migration notes
 
+## Dispute deadline compatibility
+
+`dispute_opened_at` is the contract-authoritative timestamp for the evidence
+submission deadline. The escrow interface requires evidence within 172,800
+seconds (48 hours) of this timestamp. Backend consumers must use UTC for
+display and must not infer the deadline from application-created disputes
+when contract state is available.
+
 - The legacy string-topic variants (`("escrow", "release", order_id)` and the
   symbol/string mix for refunds) have been removed. Consumers that previously
   matched on string topics must switch to the `symbol_short!` topics above.
