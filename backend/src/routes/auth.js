@@ -730,6 +730,20 @@ router.post('/recover', validate.recover, async (req, res) => {
  */
 router.post('/2fa/setup', auth, async (req, res) => {
   try {
+    const { rows: currentSettings } = await db.query(
+      'SELECT enabled FROM user_2fa_settings WHERE user_id = $1',
+      [req.user.id],
+    );
+    const currentlyEnabled = currentSettings[0]?.enabled === true || Number(currentSettings[0]?.enabled) === 1;
+    if (currentlyEnabled) {
+      return err(
+        res,
+        409,
+        'Two-factor authentication is already enabled. Disable it with a current verification code before setting up a new secret.',
+        'mfa_already_enabled',
+      );
+    }
+
     const secret = speakeasy.generateSecret({
       name: `GoGreen (${req.user.id})`,
       issuer: 'GoGreen',
