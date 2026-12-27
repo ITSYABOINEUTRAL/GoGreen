@@ -1,0 +1,27 @@
+ALTER TABLE disputes
+  ADD COLUMN IF NOT EXISTS response_deadline_at TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS closed_at TIMESTAMPTZ;
+
+UPDATE disputes
+SET response_deadline_at = created_at + INTERVAL '48 hours'
+WHERE response_deadline_at IS NULL AND status = 'open';
+
+ALTER TABLE disputes DROP CONSTRAINT IF EXISTS disputes_status_check;
+ALTER TABLE disputes ADD CONSTRAINT disputes_status_check
+  CHECK (status IN ('open', 'resolved', 'cancelled'));
+
+CREATE TABLE IF NOT EXISTS dispute_reminder_deliveries (
+  id BIGSERIAL PRIMARY KEY,
+  dispute_id BIGINT NOT NULL REFERENCES disputes(id) ON DELETE CASCADE,
+  user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  interval_key TEXT NOT NULL,
+  channel TEXT NOT NULL CHECK (channel IN ('push', 'email')),
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'sent', 'failed')),
+  delivered_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (dispute_id, user_id, interval_key, channel)
+);
+
+CREATE INDEX IF NOT EXISTS idx_dispute_reminder_dispute_status
+  ON dispute_reminder_deliveries (dispute_id, status);

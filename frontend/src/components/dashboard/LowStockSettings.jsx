@@ -55,7 +55,7 @@ export default function LowStockSettings({ products = [], onUpdated }) {
     <div style={s.card}>
       <h3 style={{ marginBottom: 6, color: '#333' }}>🔔 Low-stock alerts</h3>
       <p style={{ fontSize: 13, color: '#666', marginTop: 0 }}>
-        You are notified once when a listing's stock falls to its threshold. The next alert is sent only after stock has been back above it. Set 0 to turn alerts off.
+        You are notified once when a listing&apos;s stock falls to its threshold. The next alert is sent only after stock has been back above it. Set 0 to turn alerts off.
       </p>
       {msg && (
         <div style={{ ...s.msg, background: msg.type === 'ok' ? '#d8f3dc' : '#fee', color: msg.type === 'ok' ? '#2d6a4f' : '#c0392b' }} role="status">{msg.text}</div>

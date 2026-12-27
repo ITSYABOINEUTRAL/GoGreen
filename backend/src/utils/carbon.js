@@ -1,5 +1,17 @@
 // Carbon footprint estimation utilities
 
+/**
+ * Versioned methodology for carbon footprint estimates.
+ *
+ * Any change to the factor table below or to the formulas in this module MUST
+ * bump METHODOLOGY_VERSION and be recorded in docs/carbon-methodology.md with a
+ * migration or comparison note for previously recorded estimates.
+ */
+const METHODOLOGY_VERSION = '1.1.0';
+const METHODOLOGY_UPDATED_AT = '2026-12-27';
+
+const { PRODUCTION_METHODS, PACKAGING_TYPES } = require('./carbonInputs');
+
 // Default carbon estimates by category (kg CO2 per unit)
 const CATEGORY_DEFAULTS = {
   vegetables: 0.4,
@@ -10,6 +22,9 @@ const CATEGORY_DEFAULTS = {
   eggs: 1.5,
   other: 0.8,
 };
+
+// Transport emission factor (kg CO2 per km per unit ordered)
+const TRANSPORT_FACTOR_KG_PER_KM = 0.1;
 
 // Supermarket multiplier (typically 2-3x due to supply chain)
 const SUPERMARKET_MULTIPLIER = 2.5;
@@ -48,28 +63,74 @@ function calculateSavingsPercent(localCarbonKg, supermarketCarbonKg) {
   return Math.round(Math.min(100, Math.max(0, ((supermarket - local) / supermarket) * 100)));
 }
 
+function buildEstimateMetadata(product, quantity, distanceKm, suppliedCarbon, baseCarbon, productionInputs) {
+  const category = product?.category ?? 'other';
+  return {
+    methodologyVersion: METHODOLOGY_VERSION,
+    methodologyUpdatedAt: METHODOLOGY_UPDATED_AT,
+    factorSource: productionInputs?.verifiedFarmData
+      ? FACTOR_SOURCES.production.name
+      : suppliedCarbon === null
+        ? FACTOR_SOURCES.category.name
+        : FACTOR_SOURCES.supplier.name,
+    factorSources: FACTOR_SOURCES,
+    inputs: {
+      category: product?.category ?? null,
+      quantity,
+      distanceKm,
+      suppliedCarbonKgPerUnit: suppliedCarbon,
+      usedCategoryDefault: suppliedCarbon === null,
+      categoryDefaultKgPerUnit: getCategoryDefault(category),
+      baseCarbonKgPerUnit: baseCarbon,
+      productionMethod: productionInputs?.factors?.productionMethod ?? null,
+      packaging: productionInputs?.factors?.packaging ?? null,
+      transportDistance: productionInputs?.factors?.transportDistanceKm ?? null,
+      transportKgPerKm: TRANSPORT_FACTOR_KG_PER_KM,
+      supermarketMultiplier: SUPERMARKET_MULTIPLIER,
+    },
+    factors: productionInputs?.factors ?? {},
+    dataQuality: productionInputs?.dataQuality ?? 'default',
+    verifiedFarmData: Boolean(productionInputs?.verifiedFarmData),
+    reviewStatus: productionInputs?.reviewStatus ?? null,
+    declined: Boolean(productionInputs?.declined),
+  };
+}
+
 /**
  * Estimate carbon footprint for a product
  * @param {Object} product - Product with category and optional carbon_kg_per_unit
  * @param {number} quantity - Quantity ordered
  * @param {number} distanceKm - Distance from farm to buyer (optional)
- * @returns {Object} { carbonKg, supermarketCarbonKg, savingsPercent }
+ * @param {Object} options - Optional verified carbonInputs record
+ * @returns {Object} estimate including methodology version, sources and inputs
  */
-function estimateCarbonFootprint(product, quantity, distanceKm = 0) {
+function estimateCarbonFootprint(product, quantity, distanceKm = 0, options = {}) {
+  const numericQuantity = Number(quantity);
+  const { resolveProductionInputs } = require('./carbonInputs');
+  const productionInputs = resolveProductionInputs(product, options.carbonInputs || null);
+  const distance = productionInputs.transportDistanceKm !== null
+    ? productionInputs.transportDistanceKm
+    : toNonNegativeNumber(distanceKm) ?? 0;
+  const suppliedCarbon = toNonNegativeNumber(product?.carbon_kg_per_unit);
+  const baseCarbon = productionInputs.baseFactorKgPerUnit + productionInputs.packagingKgPerUnit;
+  const metadata = buildEstimateMetadata(
+    product,
+    numericQuantity,
+    distance,
+    suppliedCarbon,
+    baseCarbon,
+    productionInputs,
+  );
+
   // No quantity means no footprint to estimate — avoids dividing by zero
   // below (transportCarbon) which previously produced NaN/Infinity.
-  if (!(quantity > 0)) {
-    return { carbonKg: 0, supermarketCarbonKg: 0, savingsPercent: 0 };
+  if (!(numericQuantity > 0)) {
+    return { carbonKg: 0, supermarketCarbonKg: 0, savingsPercent: 0, ...metadata };
   }
 
-  // Use farmer-provided value or category default
-  const suppliedCarbon = toNonNegativeNumber(product.carbon_kg_per_unit);
-  const baseCarbon = suppliedCarbon ?? getCategoryDefault(product.category);
-  const distance = toNonNegativeNumber(distanceKm) ?? 0;
+  const transportCarbon = calculateTransportEmissions(distance, numericQuantity);
 
-  const transportCarbon = calculateTransportEmissions(distance, quantity);
-
-  const carbonKg = (baseCarbon + transportCarbon) * quantity;
+  const carbonKg = (baseCarbon + transportCarbon) * numericQuantity;
   const supermarketCarbonKg = carbonKg * SUPERMARKET_MULTIPLIER;
   const savingsPercent = calculateSavingsPercent(carbonKg, supermarketCarbonKg);
 
@@ -77,6 +138,7 @@ function estimateCarbonFootprint(product, quantity, distanceKm = 0) {
     carbonKg: parseFloat(carbonKg.toFixed(2)),
     supermarketCarbonKg: parseFloat(supermarketCarbonKg.toFixed(2)),
     savingsPercent,
+    ...metadata,
   };
 }
 
