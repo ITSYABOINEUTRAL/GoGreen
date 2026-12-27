@@ -25,6 +25,7 @@ import DeliveryWindowManager from '../components/DeliveryWindowManager';
 import BundleDiscountPanel from '../components/dashboard/BundleDiscountPanel';
 import PendingMultisigPanel from '../components/dashboard/PendingMultisigPanel';
 import CooperativeGovernancePanel from '../components/CooperativeGovernancePanel';
+import CooperativeWithdrawalsPanel from '../components/CooperativeWithdrawalsPanel';
 import CarbonInputsEditor from '../components/CarbonInputsEditor';
 
 const s = {
@@ -1693,6 +1694,11 @@ export default function Dashboard() {
           cooperativeId={myCoops[0].id}
           key={myCoops[0].id}
         />
+      )}
+
+      {/* Cooperative treasury withdrawal approvals (#416) */}
+      {myCoops.length > 0 && (
+        <CooperativeWithdrawalsPanel cooperativeId={myCoops[0].id} key={`withdrawals-${myCoops[0].id}`} />
       )}
 
             {/* QR Code Modal */}

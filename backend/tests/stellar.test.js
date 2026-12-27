@@ -12,7 +12,10 @@ const mockServerInstance = {
   payments: jest.fn(() => mockPaymentsBuilder),
   submitTransaction: mockSubmitTransaction,
 };
-const mockBuilt = { sign: jest.fn() };
+const mockBuilt = {
+  sign: jest.fn(),
+  hash: jest.fn(() => ({ toString: () => 'TXHASH_PREPARED' })),
+};
 
 let StellarSdk;
 let stellar;
@@ -33,6 +36,7 @@ beforeEach(() => {
   mockPaymentsBuilder.limit.mockReturnThis();
   mockServerInstance.payments.mockReturnValue(mockPaymentsBuilder);
   mockBuilt.sign.mockClear();
+  mockBuilt.hash.mockImplementation(() => ({ toString: () => 'TXHASH_PREPARED' }));
 
   jest.doMock('@stellar/stellar-sdk', () => {
     const mockTxBuilder = {
@@ -177,6 +181,27 @@ describe('sendPayment()', () => {
   it('returns the transaction hash on success', async () => {
     const hash = await stellar.sendPayment(params);
     expect(hash).toBe('TXHASH_ABC');
+  });
+
+  it('persists a prepared transaction hash before submitting the payment', async () => {
+    const onTransactionPrepared = jest.fn().mockResolvedValue(undefined);
+
+    await stellar.sendPayment({ ...params, onTransactionPrepared });
+
+    expect(onTransactionPrepared).toHaveBeenCalledWith('TXHASH_PREPARED');
+    expect(onTransactionPrepared.mock.invocationCallOrder[0]).toBeLessThan(
+      mockSubmitTransaction.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('does not submit when the prepared transaction cannot be persisted', async () => {
+    const onTransactionPrepared = jest.fn().mockRejectedValue(new Error('database unavailable'));
+
+    await expect(stellar.sendPayment({ ...params, onTransactionPrepared })).rejects.toMatchObject({
+      code: 'payment_preparation_failed',
+      txHash: 'TXHASH_PREPARED',
+    });
+    expect(mockSubmitTransaction).not.toHaveBeenCalled();
   });
 
   it('calls submitTransaction with the built & signed transaction', async () => {

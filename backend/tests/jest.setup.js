@@ -72,6 +72,7 @@ jest.mock('../src/utils/stellar', () => ({
   mintRewardTokens: jest.fn().mockResolvedValue({}),
   fundTestnetAccount: jest.fn().mockResolvedValue({}),
   sendPayment:        jest.fn().mockResolvedValue('TXHASH123'),
+  reconcilePayment:   jest.fn().mockResolvedValue(null),
   getPlatformFeeInfo: jest.fn((amount) => ({ feePercent: 0, feeAmount: 0, farmerAmount: amount, platformWallet: null })),
   getPathPaymentSendMax: jest.fn((sourceAmount, slippagePercent = 0.5) => Number(sourceAmount) * (1 + slippagePercent / 100)),
   getPathPaymentEstimate: jest.fn().mockResolvedValue({ sourceAmount: 2, path: [] }),
@@ -309,6 +310,7 @@ beforeEach(() => {
   stellar.getTransactions?.mockResolvedValue({ records: [], next_cursor: null, prev_cursor: null });
   stellar.lookupFederationAddress?.mockResolvedValue(null);
   stellar.sendPayment?.mockResolvedValue('TXHASH123');
+  stellar.reconcilePayment?.mockResolvedValue(null);
   stellar.getOrderBook?.mockResolvedValue({ bids: [], asks: [], base: 'XLM', counter: 'USDC' });
   stellar.createClaimableBalance?.mockResolvedValue({
     txHash: 'ESCROW_TX',

@@ -749,6 +749,15 @@ export const api = {
   updateCooperativeGovernance: (coopId, body) =>
     request(`/cooperatives/${coopId}/governance`, { method: 'PUT', body }),
   getCooperativeGovernanceHistory: (coopId) => request(`/cooperatives/${coopId}/governance/history`),
+  getCooperativeWithdrawals: (coopId) => request(`/cooperatives/${coopId}/withdrawals`),
+  createCooperativeWithdrawal: (coopId, body) =>
+    request(`/cooperatives/${coopId}/withdrawals`, { method: 'POST', body }),
+  updateCooperativeWithdrawal: (coopId, proposalId, body) =>
+    request(`/cooperatives/${coopId}/withdrawals/${proposalId}`, { method: 'PATCH', body }),
+  approveCooperativeWithdrawal: (coopId, proposalId) =>
+    request(`/cooperatives/${coopId}/withdrawals/${proposalId}/approve`, { method: 'POST' }),
+  executeCooperativeWithdrawal: (coopId, proposalId) =>
+    request(`/cooperatives/${coopId}/withdrawals/${proposalId}/execute`, { method: 'POST' }),
   // Coupons
   getMyCoupons: () => request('/coupons'),
   createCoupon: (body) => request('/coupons', { method: 'POST', body }),
