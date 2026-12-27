@@ -19,6 +19,7 @@ import PriceHistoryChart from '../components/PriceHistoryChart';
 import FulfillmentSettingsEditor from '../components/FulfillmentSettingsEditor';
 import DeliveryWindowSelect from '../components/DeliveryWindowSelect';
 import ProductVariantsEditor from '../components/ProductVariantsEditor';
+import ProductCarbonEstimate from '../components/CarbonEstimate';
 import { Helmet } from 'react-helmet-async';
 import { useTranslation } from 'react-i18next';
 import { getNormalizedUnitPrice } from '../utils/produceUnits';
@@ -1313,6 +1314,7 @@ export default function ProductDetail() {
             Comparable price: {comparison.price.toFixed(2)} XLM per {comparison.unit}
           </div> : null;
         })()}
+        <ProductCarbonEstimate productId={product.id} unit={product.unit} />
         {product.pricing_model !== 'fixed' && (
           <div style={{ marginBottom: 20 }}>
             <label style={s.label}>{product.pricing_model === 'pwyw' ? 'Pay What You Want' : 'Donation'}</label>

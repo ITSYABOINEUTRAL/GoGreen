@@ -25,6 +25,8 @@ const CATEGORY_DEFAULTS = {
 
 // Transport emission factor (kg CO2 per km per unit ordered)
 const TRANSPORT_FACTOR_KG_PER_KM = 0.1;
+const TRANSPORT_KG_CO2_PER_KM = TRANSPORT_FACTOR_KG_PER_KM;
+const METHODOLOGY_URL = '/carbon-methodology';
 
 // Supermarket multiplier (typically 2-3x due to supply chain)
 const SUPERMARKET_MULTIPLIER = 2.5;
@@ -231,6 +233,76 @@ function estimateCarbonFootprint(product, quantity, distanceKm = 0, options = {}
 }
 
 /**
+ * Return the current estimate with a buyer-readable explanation and missing
+ * inputs. Verified farm inputs are used by the same calculation as the product
+ * and order carbon endpoints.
+ */
+function explainCarbonFootprint(product = {}, quantity, distanceKm = null, options = {}) {
+  const suppliedDistance = distanceKm === null || distanceKm === undefined || distanceKm === ''
+    ? null
+    : toNonNegativeNumber(distanceKm);
+  const result = estimateCarbonFootprint(product, quantity, suppliedDistance ?? 0, options);
+  const suppliedCarbon = toNonNegativeNumber(product.carbon_kg_per_unit);
+  const hasCategory = Object.prototype.hasOwnProperty.call(CATEGORY_DEFAULTS, product.category);
+  const categoryDefault = getCategoryDefault(product.category);
+  const units = toNonNegativeNumber(quantity);
+  const verifiedDistance = result.factors?.transportDistanceKm?.source === 'verified';
+  const effectiveDistance = result.inputs?.distanceKm ?? 0;
+  const missingInputs = [];
+
+  if (!(units > 0)) {
+    missingInputs.push({
+      field: 'quantity',
+      message: 'No orderable quantity was supplied, so no footprint can be estimated.',
+    });
+  }
+  if (suppliedCarbon === null) {
+    missingInputs.push({
+      field: 'carbon_kg_per_unit',
+      message: hasCategory
+        ? `The farmer did not record a footprint, so the ${product.category} category default (${categoryDefault} kg CO2e per unit) is used.`
+        : `The farmer did not record a footprint and the category is unknown, so the "other" default (${categoryDefault} kg CO2e per unit) is used.`,
+    });
+  }
+  if (!hasCategory && suppliedCarbon === null) {
+    missingInputs.push({
+      field: 'category',
+      message: 'The product has no recognised category, so the "other" default is used.',
+    });
+  }
+  if (!verifiedDistance && (suppliedDistance === null || suppliedDistance === 0)) {
+    missingInputs.push({
+      field: 'distance_km',
+      message: 'The farm-to-buyer distance is unknown, so transport emissions are left out of this estimate.',
+    });
+  }
+
+  return {
+    ...result,
+    isEstimate: true,
+    methodology: {
+      version: METHODOLOGY_VERSION,
+      url: METHODOLOGY_URL,
+    },
+    inputs: {
+      ...result.inputs,
+      quantity: units,
+      farmerProvidedKgPerUnit: suppliedCarbon,
+      categoryDefaultKgPerUnit: categoryDefault,
+      baseKgPerUnit: Number((result.inputs?.baseCarbonKgPerUnit ?? categoryDefault).toFixed(4)),
+      baseSource: result.verifiedFarmData
+        ? 'verified_farm_inputs'
+        : suppliedCarbon === null ? 'category_default' : 'farmer_provided',
+      distanceKm: verifiedDistance || suppliedDistance !== null ? effectiveDistance : null,
+      transportKgPerUnit: calculateTransportEmissions(effectiveDistance, units),
+      transportFactorKgCo2PerKm: TRANSPORT_KG_CO2_PER_KM,
+      supermarketMultiplier: SUPERMARKET_MULTIPLIER,
+    },
+    missingInputs,
+  };
+}
+
+/**
  * Return a copy of the published methodology metadata.
  */
 function getMethodology(version = METHODOLOGY_VERSION) {
@@ -269,6 +341,7 @@ function calculateDistance(lat1, lng1, lat2, lng2) {
 
 module.exports = {
   estimateCarbonFootprint,
+  explainCarbonFootprint,
   calculateDistance,
   CATEGORY_DEFAULTS,
   getCategoryDefault,
@@ -280,6 +353,8 @@ module.exports = {
   METHODOLOGY_VERSION,
   METHODOLOGY_UPDATED_AT,
   TRANSPORT_FACTOR_KG_PER_KM,
+  TRANSPORT_KG_CO2_PER_KM,
+  METHODOLOGY_URL,
   SUPERMARKET_MULTIPLIER,
   getMethodology,
 };

@@ -7,6 +7,7 @@ import Spinner from '../components/Spinner';
 import { useNetwork } from '../context/NetworkContext';
 import { ALL_STATUSES, STATUS_ICON, STATUS_STYLE, getTimeline } from '../utils/orderStatus';
 import { orderDeliverySlot } from '../utils/deliveryWindow';
+import { OrderCarbonEstimate } from '../components/CarbonEstimate';
 
 const FILTER_TABS = ['all', ...ALL_STATUSES];
 
@@ -655,6 +656,7 @@ export default function Orders() {
                         Fulfilled {o.fulfilled_quantity} of {o.quantity}; {Math.max(0, Number(o.quantity) - Number(o.fulfilled_quantity))} remaining
                       </div>}
                       <FulfillmentTimeline orderId={o.id} />
+                      <OrderCarbonEstimate order={o} />
                       {user?.role === 'buyer' && <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
                         {o.status === 'pending' && (pendingCancelId === o.id ? (
                           <span style={{ display: 'inline-flex', gap: 4 }}>
