@@ -3,6 +3,7 @@ import { trackView } from '../utils/listingEvents';
 import { useParams, useNavigate } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import CarbonFootprintCard from '../components/CarbonFootprintCard';
 import { useIdempotencyKey } from '../hooks/useIdempotencyKey';
 import { useFavorites } from '../context/FavoritesContext';
 import { getStellarErrorMessage } from '../utils/stellarErrors';
@@ -18,6 +19,7 @@ import PriceHistoryChart from '../components/PriceHistoryChart';
 import FulfillmentSettingsEditor from '../components/FulfillmentSettingsEditor';
 import DeliveryWindowSelect from '../components/DeliveryWindowSelect';
 import ProductVariantsEditor from '../components/ProductVariantsEditor';
+import ProductCarbonEstimate from '../components/CarbonEstimate';
 import { Helmet } from 'react-helmet-async';
 import { useTranslation } from 'react-i18next';
 import { getNormalizedUnitPrice } from '../utils/produceUnits';
@@ -1144,6 +1146,8 @@ export default function ProductDetail() {
           <StarRating value={product.avg_rating || 0} count={product.review_count || 0} size={18} />
         </div>
 
+        <CarbonFootprintCard productId={product.id} />
+
         <div style={s.desc}>
           {product.description || "Fresh from the farm."}
         </div>
@@ -1310,6 +1314,7 @@ export default function ProductDetail() {
             Comparable price: {comparison.price.toFixed(2)} XLM per {comparison.unit}
           </div> : null;
         })()}
+        <ProductCarbonEstimate productId={product.id} unit={product.unit} />
         {product.pricing_model !== 'fixed' && (
           <div style={{ marginBottom: 20 }}>
             <label style={s.label}>{product.pricing_model === 'pwyw' ? 'Pay What You Want' : 'Donation'}</label>

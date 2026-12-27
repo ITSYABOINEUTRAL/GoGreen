@@ -1,0 +1,17 @@
+-- #422: verifiable carbon offset retirement certificates.
+-- One certificate per order. The public fields never hold buyer data.
+CREATE TABLE IF NOT EXISTS carbon_offset_certificates (
+  id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+  reference           TEXT NOT NULL UNIQUE,
+  order_id            INTEGER NOT NULL UNIQUE,
+  project_name        TEXT NOT NULL,
+  kg_co2              REAL NOT NULL,
+  methodology_version TEXT NOT NULL,
+  retirement_tx_hash  TEXT NOT NULL,
+  offset_tx_hash      TEXT,
+  retired_at          DATETIME,
+  content_hash        TEXT NOT NULL,
+  status              TEXT NOT NULL DEFAULT 'issued',
+  issued_at           DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_carbon_certificates_reference ON carbon_offset_certificates (reference);

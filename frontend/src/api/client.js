@@ -336,6 +336,7 @@ export const api = {
   getCurrentUser: () => request('/auth/me'),
 
   getProducts: (filters = {}) => request(`/products${toQs(filters)}`),
+  getProductCarbon: (id, coords = {}) => request(`/products/${id}/carbon${toQs(coords)}`),
   getCart: () => request('/cart'),
   setCartItem: (productId, quantity) => request(`/cart/items/${productId}`, { method: 'PUT', body: { quantity } }),
   removeCartItem: (productId) => request(`/cart/items/${productId}`, { method: 'DELETE' }),
@@ -344,6 +345,9 @@ export const api = {
   getCategories: () => request('/products/categories'),
   getProduct: (id, options) => request(`/products/${id}`, options),
   getProductVariants: (id) => request(`/products/${id}/variants`),
+  getProductCarbon: (id) => request(`/products/${id}/carbon`),
+  getCarbonInputs: () => request('/carbon-inputs'),
+  saveCarbonInputs: (body) => request('/carbon-inputs', { method: 'PUT', body }),
   createProductVariant: (id, body) => request(`/products/${id}/variants`, { method: 'POST', body }),
   updateProductVariant: (id, variantId, body) => request(`/products/${id}/variants/${variantId}`, { method: 'PATCH', body }),
   deactivateProductVariant: (id, variantId) => request(`/products/${id}/variants/${variantId}`, { method: 'DELETE' }),
@@ -420,6 +424,9 @@ export const api = {
       headers: { 'X-Idempotency-Key': requireIdempotencyKey(idempotencyKey) },
     }),
   getOrders: (params = {}) => request(`/orders${toQs(params)}`),
+  issueCarbonCertificate: (orderId) => request(`/orders/${orderId}/carbon-certificate`, { method: 'POST' }),
+  getCertificate: (reference) => request(`/certificates/${encodeURIComponent(reference)}`),
+  verifyCertificate: (reference) => request(`/certificates/${encodeURIComponent(reference)}/verify`),
   getSales: (params = {}) => request(`/orders/sales${toQs(params)}`),
   updateOrderStatus: (id, status) => request(`/orders/${id}/status`, { method: 'PATCH', body: { status } }),
   cancelOrder: (id) => request(`/orders/${id}/cancel`, { method: 'POST' }),
@@ -538,6 +545,7 @@ export const api = {
   getAnalytics: () => request('/analytics/farmer'),
   getForecast: () => request('/analytics/farmer/forecast'),
   getWaitlistAnalytics: () => request('/analytics/farmer/waitlist'),
+  getCarbonSummary: () => request('/analytics/farmer/carbon'),
 
 
   createAddress: (body) => request('/addresses', { method: 'POST', body }),

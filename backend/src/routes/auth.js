@@ -17,7 +17,7 @@ const { err } = require('../middleware/error');
 const logger = require('../logger');
 const { createPerIpRateLimiter } = require('../middleware/rateLimitPerUser');
 const { csrfTokenHandler, generateCsrfToken } = require('../middleware/csrf');
-const { encrypt } = require('../utils/crypto');
+const { encrypt, decrypt } = require('../utils/crypto');
 const { issueVerificationToken } = require('../services/emailVerificationService');
 const { sendVerificationEmail } = require('../services/emailService');
 
@@ -730,6 +730,20 @@ router.post('/recover', validate.recover, async (req, res) => {
  */
 router.post('/2fa/setup', auth, async (req, res) => {
   try {
+    const { rows: currentSettings } = await db.query(
+      'SELECT enabled FROM user_2fa_settings WHERE user_id = $1',
+      [req.user.id],
+    );
+    const currentlyEnabled = currentSettings[0]?.enabled === true || Number(currentSettings[0]?.enabled) === 1;
+    if (currentlyEnabled) {
+      return err(
+        res,
+        409,
+        'Two-factor authentication is already enabled. Disable it with a current verification code before setting up a new secret.',
+        'mfa_already_enabled',
+      );
+    }
+
     const secret = speakeasy.generateSecret({
       name: `GoGreen (${req.user.id})`,
       issuer: 'GoGreen',
@@ -737,6 +751,18 @@ router.post('/2fa/setup', auth, async (req, res) => {
     });
 
     const qrCode = await QRCode.toDataURL(secret.otpauth_url);
+
+    // #425: persist the pending (not yet active) secret encrypted at rest so the
+    // client never has to send it back and it is never returned after enrollment.
+    const encryptedSecret = await encrypt(secret.base32);
+    const nowExpression = currentTimestamp(db.isPostgres);
+    await db.query(
+      `INSERT INTO user_2fa_settings (user_id, totp_secret, backup_codes, enabled, created_at)
+       VALUES ($1, $2, '[]', 0, ${nowExpression})
+       ON CONFLICT (user_id) DO UPDATE SET
+       totp_secret = $2, backup_codes = '[]', enabled = 0, updated_at = ${nowExpression}`,
+      [req.user.id, encryptedSecret]
+    );
 
     res.json({
       secret: secret.base32,
@@ -755,9 +781,26 @@ router.post('/2fa/setup', auth, async (req, res) => {
  * Body: { secret, code, backupCodes }
  */
 router.post('/2fa/verify', auth, validate.verify2FA, async (req, res) => {
-  const { secret, code, backupCodes } = req.body;
+  const { code, backupCodes } = req.body;
 
   try {
+    // #425: the pending secret is read from encrypted storage, never from the client.
+    const { rows } = await db.query(
+      'SELECT totp_secret FROM user_2fa_settings WHERE user_id = $1',
+      [req.user.id]
+    );
+    const storedSecret = rows[0]?.totp_secret;
+    if (!storedSecret) {
+      return err(res, 400, 'No pending 2FA enrollment found', 'mfa_setup_required');
+    }
+
+    let secret;
+    try {
+      secret = await decrypt(storedSecret);
+    } catch {
+      secret = storedSecret;
+    }
+
     // Verify the TOTP code
     const verified = speakeasy.totp.verify({
       secret,
@@ -770,19 +813,15 @@ router.post('/2fa/verify', auth, validate.verify2FA, async (req, res) => {
       return err(res, 400, 'Invalid verification code', 'invalid_code');
     }
 
-    // Hash backup codes
-    const hashedBackupCodes = backupCodes.map((code) =>
-      crypto.createHash('sha256').update(code).digest('hex')
-    );
+    // #426: store only salted hashes of the one-time recovery codes
+    const hashedBackupCodes = hashRecoveryCodes(backupCodes);
 
-    // Store 2FA settings. SQLite uses datetime('now'); PostgreSQL uses NOW().
+    // Activate 2FA. SQLite uses datetime('now'); PostgreSQL uses NOW().
     const nowExpression = currentTimestamp(db.isPostgres);
     await db.query(
-      `INSERT INTO user_2fa_settings (user_id, totp_secret, backup_codes, enabled, created_at)
-       VALUES ($1, $2, $3, 1, ${nowExpression})
-       ON CONFLICT (user_id) DO UPDATE SET
-       totp_secret = $2, backup_codes = $3, enabled = 1, updated_at = ${nowExpression}`,
-      [req.user.id, secret, JSON.stringify(hashedBackupCodes)]
+      `UPDATE user_2fa_settings SET backup_codes = $1, enabled = 1, updated_at = ${nowExpression}
+       WHERE user_id = $2`,
+      [JSON.stringify(hashedBackupCodes), req.user.id]
     );
 
     res.json({ success: true, message: '2FA enabled successfully' });
@@ -802,7 +841,7 @@ router.get('/2fa/status', auth, async (req, res) => {
       req.user.id,
     ]);
 
-    const enabled = rows[0]?.enabled === 1;
+    const enabled = rows[0]?.enabled === 1 || rows[0]?.enabled === true || rows[0]?.enabled === '1';
     res.json({ enabled });
   } catch (e) {
     logger.error('2fa_status_error', { error: e.message });
@@ -816,10 +855,23 @@ router.get('/2fa/status', auth, async (req, res) => {
  */
 router.post('/2fa/disable', auth, async (req, res) => {
   try {
-    const code = req.body?.code;
+    const { code, password } = req.body || {};
+    if (typeof password !== 'string' || !password) {
+      return err(res, 400, 'Password is required to disable 2FA', 'validation_error');
+    }
     if (typeof code !== 'string' || !code.trim()) {
       return err(res, 400, 'A verification code is required', 'invalid_code');
     }
+
+    // #425: disabling MFA requires re-authentication with the account password.
+    const { rows: userRows } = await db.query('SELECT password FROM users WHERE id = $1', [
+      req.user.id,
+    ]);
+    const user = userRows[0];
+    if (!user || !(await bcrypt.compare(password, user.password))) {
+      return err(res, 401, 'Invalid credentials', 'invalid_credentials');
+    }
+
     const { rows } = await db.query(
       'SELECT enabled, totp_secret, backup_codes FROM user_2fa_settings WHERE user_id = $1',
       [req.user.id],
@@ -843,43 +895,129 @@ router.post('/2fa/disable', auth, async (req, res) => {
 });
 
 async function verifyTwoFactorCode(settings, userId, code) {
-  const secret = settings.totp_secret || settings.secret;
-  if (secret && speakeasy.totp.verify({ secret, encoding: 'base32', token: code, window: 2 })) {
-    return true;
-  }
-
-  let backupCodes = settings.backup_codes || [];
-  if (typeof backupCodes === 'string') {
+  const storedSecret = settings.totp_secret || settings.secret;
+  if (storedSecret) {
+    let secret = storedSecret;
     try {
-      backupCodes = JSON.parse(backupCodes);
+      secret = await decrypt(storedSecret);
     } catch {
-      backupCodes = [];
+      secret = storedSecret;
+    }
+    if (speakeasy.totp.verify({ secret, encoding: 'base32', token: code, window: 2 })) {
+      return true;
     }
   }
-  if (!Array.isArray(backupCodes)) return false;
 
-  const codeHash = crypto.createHash('sha256').update(code).digest('hex');
-  const index = backupCodes.indexOf(codeHash);
-  if (index < 0) return false;
-
-  backupCodes.splice(index, 1);
-  const nowExpression = currentTimestamp(db.isPostgres);
-  await db.query(
-    `UPDATE user_2fa_settings SET backup_codes = $1, updated_at = ${nowExpression} WHERE user_id = $2`,
-    [JSON.stringify(backupCodes), userId],
-  );
-  return true;
+  return consumeRecoveryCode(settings, userId, code);
 }
 
 /**
- * Helper: Generate backup codes
+ * #426: One-time MFA recovery codes.
+ *
+ * Codes are stored only as salted scrypt hashes (never plaintext) and each
+ * entry is consumed atomically: the UPDATE is guarded by the exact stored
+ * hash so two concurrent requests can never redeem the same code twice.
  */
-function generateBackupCodes(count) {
+const RECOVERY_CODE_COUNT = 10;
+const RECOVERY_CODE_BYTES = 5; // 10 hex chars per code
+
+function normalizeRecoveryCode(code) {
+  return String(code || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
+function hashRecoveryCode(code, salt) {
+  return crypto.scryptSync(normalizeRecoveryCode(code), salt, 32).toString('hex');
+}
+
+function parseRecoveryCodes(raw) {
+  let entries = raw || [];
+  if (typeof entries === 'string') {
+    try {
+      entries = JSON.parse(entries);
+    } catch {
+      entries = [];
+    }
+  }
+  return Array.isArray(entries) ? entries : [];
+}
+
+async function consumeRecoveryCode(settings, userId, code) {
+  const normalized = normalizeRecoveryCode(code);
+  if (!normalized) return false;
+
+  const entries = parseRecoveryCodes(settings.backup_codes);
+  const nowExpression = currentTimestamp(db.isPostgres);
+
+  for (let index = 0; index < entries.length; index += 1) {
+    const entry = entries[index];
+    let matched = false;
+    let remaining;
+
+    if (typeof entry === 'string' && /^[a-f0-9]{64}$/i.test(entry)) {
+      // Existing accounts have unsalted SHA-256 entries. Keep them redeemable
+      // through this one-time migration path, then remove the matching entry.
+      const legacyInputs = [...new Set([String(code), normalized])];
+      matched = legacyInputs.some((input) => {
+        const candidate = crypto.createHash('sha256').update(input).digest();
+        const expected = Buffer.from(entry, 'hex');
+        return expected.length === candidate.length && crypto.timingSafeEqual(expected, candidate);
+      });
+      if (matched) remaining = entries.filter((_, entryIndex) => entryIndex !== index);
+    } else if (entry && typeof entry === 'object' && !entry.used && entry.salt && entry.hash) {
+      const candidate = hashRecoveryCode(normalized, entry.salt);
+      const expected = Buffer.from(entry.hash, 'hex');
+      const actual = Buffer.from(candidate, 'hex');
+      matched = expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
+      if (matched) {
+        remaining = entries.map((storedEntry) =>
+          storedEntry && storedEntry.hash === entry.hash && storedEntry.salt === entry.salt
+            ? { ...storedEntry, used: true }
+            : storedEntry,
+        );
+      }
+    }
+    if (!matched) continue;
+
+    // Atomic single-use: the UPDATE is guarded by the exact stored payload, so
+    // only one concurrent request can flip this code to used.
+    const { rowCount } = await db.query(
+      `UPDATE user_2fa_settings
+          SET backup_codes = $1, updated_at = ${nowExpression}
+        WHERE user_id = $2 AND backup_codes = $3`,
+      [JSON.stringify(remaining), userId, JSON.stringify(entries)],
+    );
+    if (!rowCount) return false;
+
+    logger.info('mfa_recovery_code_used', {
+      userId,
+      remaining: remaining.filter((storedEntry) =>
+        typeof storedEntry === 'string' || !storedEntry?.used,
+      ).length,
+    });
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Helper: Generate one-time recovery codes (plaintext, shown once).
+ */
+function generateBackupCodes(count = RECOVERY_CODE_COUNT) {
   const codes = [];
   for (let i = 0; i < count; i++) {
-    codes.push(crypto.randomBytes(4).toString('hex').toUpperCase());
+    codes.push(crypto.randomBytes(RECOVERY_CODE_BYTES).toString('hex').toUpperCase());
   }
   return codes;
+}
+
+/**
+ * Helper: Hash recovery codes for storage (salted, non-reversible).
+ */
+function hashRecoveryCodes(codes) {
+  return codes.map((code) => {
+    const salt = crypto.randomBytes(16).toString('hex');
+    return { salt, hash: hashRecoveryCode(code, salt), used: false };
+  });
 }
 
 module.exports = router;

@@ -269,9 +269,11 @@ module.exports = {
 
   verify2FA: validate(
     z.object({
-      secret: z.string().min(1, 'secret is required'),
       code: z.string().regex(/^\d{6}$/, 'code must be a 6-digit number'),
-      backupCodes: z.array(z.string()).min(1, 'at least one backup code is required'),
+      backupCodes: z
+        .array(z.string())
+        .min(1, 'at least one backup code is required')
+        .max(10, 'at most 10 backup codes are allowed'),
     })
   ),
 };

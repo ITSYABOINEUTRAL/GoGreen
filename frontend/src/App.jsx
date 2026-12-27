@@ -24,6 +24,7 @@ const Dashboard = lazy(() => import('./pages/Dashboard'));
 const HarvestCalendar = lazy(() => import('./pages/HarvestCalendar'));
 const ListingReport = lazy(() => import('./pages/ListingReport'));
 const Reconciliation = lazy(() => import('./pages/Reconciliation'));
+const Insights = lazy(() => import('./pages/Insights'));
 const Team = lazy(() => import('./pages/Team'));
 const Marketplace = lazy(() => import('./pages/Marketplace'));
 const Compare = lazy(() => import('./pages/Compare'));
@@ -38,6 +39,7 @@ const AdminDashboard = lazy(() => import('./pages/AdminDashboard'));
 const AddressBook = lazy(() => import('./pages/AddressBook'));
 const Settings = lazy(() => import('./pages/Settings'));
 const AccountRecovery = lazy(() => import('./pages/Settings').then(m => ({ default: m.AccountRecovery })));
+const Certificate = lazy(() => import('./pages/Certificate'));
 
 function PrivateRoute({ children, role }) {
   const { user, loading } = useAuth();
@@ -109,6 +111,7 @@ export function AppContent() {
             <Route path="/team" element={<PrivateRoute><Team /></PrivateRoute>} />
             <Route path="/listing-report" element={<PrivateRoute role="farmer"><ListingReport /></PrivateRoute>} />
             <Route path="/reconciliation" element={<PrivateRoute role="farmer"><Reconciliation /></PrivateRoute>} />
+            <Route path="/insights" element={<PrivateRoute role="farmer"><Insights /></PrivateRoute>} />
             <Route path="/harvest-calendar" element={<PrivateRoute role="farmer"><HarvestCalendar /></PrivateRoute>} />
             <Route path="/wallet" element={<PrivateRoute><Wallet /></PrivateRoute>} />
             <Route path="/orders" element={<PrivateRoute><Orders /></PrivateRoute>} />
@@ -120,6 +123,7 @@ export function AppContent() {
             <Route path="/addresses" element={<PrivateRoute role="buyer"><AddressBook /></PrivateRoute>} />
             <Route path="/settings" element={<PrivateRoute><Settings /></PrivateRoute>} />
             <Route path="/recover" element={<AccountRecovery />} />
+            <Route path="/certificates/:reference" element={<Certificate />} />
           </Routes>
         </Suspense>
       </main>
