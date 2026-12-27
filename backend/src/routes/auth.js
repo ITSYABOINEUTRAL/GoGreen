@@ -886,18 +886,38 @@ async function consumeRecoveryCode(settings, userId, code) {
   const entries = parseRecoveryCodes(settings.backup_codes);
   const nowExpression = currentTimestamp(db.isPostgres);
 
-  for (const entry of entries) {
-    if (!entry || typeof entry !== 'object' || entry.used || !entry.salt || !entry.hash) continue;
-    const candidate = hashRecoveryCode(normalized, entry.salt);
-    const expected = Buffer.from(entry.hash, 'hex');
-    const actual = Buffer.from(candidate, 'hex');
-    if (expected.length !== actual.length || !crypto.timingSafeEqual(expected, actual)) continue;
+  for (let index = 0; index < entries.length; index += 1) {
+    const entry = entries[index];
+    let matched = false;
+    let remaining;
+
+    if (typeof entry === 'string' && /^[a-f0-9]{64}$/i.test(entry)) {
+      // Existing accounts have unsalted SHA-256 entries. Keep them redeemable
+      // through this one-time migration path, then remove the matching entry.
+      const legacyInputs = [...new Set([String(code), normalized])];
+      matched = legacyInputs.some((input) => {
+        const candidate = crypto.createHash('sha256').update(input).digest();
+        const expected = Buffer.from(entry, 'hex');
+        return expected.length === candidate.length && crypto.timingSafeEqual(expected, candidate);
+      });
+      if (matched) remaining = entries.filter((_, entryIndex) => entryIndex !== index);
+    } else if (entry && typeof entry === 'object' && !entry.used && entry.salt && entry.hash) {
+      const candidate = hashRecoveryCode(normalized, entry.salt);
+      const expected = Buffer.from(entry.hash, 'hex');
+      const actual = Buffer.from(candidate, 'hex');
+      matched = expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
+      if (matched) {
+        remaining = entries.map((storedEntry) =>
+          storedEntry && storedEntry.hash === entry.hash && storedEntry.salt === entry.salt
+            ? { ...storedEntry, used: true }
+            : storedEntry,
+        );
+      }
+    }
+    if (!matched) continue;
 
     // Atomic single-use: the UPDATE is guarded by the exact stored payload, so
     // only one concurrent request can flip this code to used.
-    const remaining = entries.map((e) =>
-      e && e.hash === entry.hash && e.salt === entry.salt ? { ...e, used: true } : e,
-    );
     const { rowCount } = await db.query(
       `UPDATE user_2fa_settings
           SET backup_codes = $1, updated_at = ${nowExpression}
@@ -908,7 +928,9 @@ async function consumeRecoveryCode(settings, userId, code) {
 
     logger.info('mfa_recovery_code_used', {
       userId,
-      remaining: remaining.filter((e) => !e.used).length,
+      remaining: remaining.filter((storedEntry) =>
+        typeof storedEntry === 'string' || !storedEntry?.used,
+      ).length,
     });
     return true;
   }

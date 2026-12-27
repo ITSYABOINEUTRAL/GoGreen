@@ -109,7 +109,20 @@ async function createBackup(options = {}) {
     
     // Encrypt the backup before it leaves the host; remove the plaintext copy
     const encryptedPath = `${backupPath}.enc`;
-    encryptBackupFile(backupPath, encryptedPath);
+    const encryptedTempPath = `${encryptedPath}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`;
+    try {
+      encryptBackupFile(backupPath, encryptedTempPath);
+      fs.renameSync(encryptedTempPath, encryptedPath);
+    } catch (encryptionError) {
+      for (const file of [encryptedTempPath, backupPath]) {
+        try {
+          if (fs.existsSync(file)) fs.unlinkSync(file);
+        } catch {
+          logger.error('Failed to remove an incomplete plaintext or encrypted backup', { file });
+        }
+      }
+      throw encryptionError;
+    }
     fs.unlinkSync(backupPath);
     
     logger.info(`Database backup created and encrypted: ${path.basename(encryptedPath)}`);
@@ -163,4 +176,4 @@ if (require.main === module) {
   createBackup();
 }
 
-module.exports = { createBackup, cleanupOldBackups };
+module.exports = { createBackup, cleanupOldBackups, encryptBackupFile, decryptBackupFile };
