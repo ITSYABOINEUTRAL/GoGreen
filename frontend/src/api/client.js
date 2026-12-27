@@ -701,6 +701,15 @@ export const api = {
   initiateCoopTx: (id, body) => request(`/cooperatives/${id}/transactions`, { method: 'POST', body }),
   signPendingTx: (txId) => request(`/cooperatives/transactions/${txId}/sign`, { method: 'POST' }),
   getPendingTxs: (coopId) => request(`/cooperatives/${coopId}/pending`),
+  getMembershipChanges: (coopId) => request(`/cooperatives/${coopId}/membership-changes`),
+  getMembershipChange: (coopId, changeId) =>
+    request(`/cooperatives/${coopId}/membership-changes/${changeId}`),
+  createMembershipChange: (coopId, body) =>
+    request(`/cooperatives/${coopId}/membership-changes`, { method: 'POST', body }),
+  approveMembershipChange: (coopId, changeId) =>
+    request(`/cooperatives/${coopId}/membership-changes/${changeId}/approve`, { method: 'POST' }),
+  executeMembershipChange: (coopId, changeId, body) =>
+    request(`/cooperatives/${coopId}/membership-changes/${changeId}/execute`, { method: 'POST', body }),
   getCooperativeProposals: (coopId, status) =>
     request(`/cooperatives/${coopId}/proposals${status ? `?status=${encodeURIComponent(status)}` : ''}`),
   getCooperativeProposal: (coopId, proposalId) =>
