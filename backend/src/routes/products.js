@@ -16,6 +16,7 @@ const AutomaticOrderProcessor = require('../services/AutomaticOrderProcessor');
 const WaitlistService = require('../services/WaitlistService');
 const logger = require('../logger');
 const { stockClients, broadcastStockUpdate } = require('../utils/stockUpdates');
+const { notifyFollowersAboutListing } = require('../services/farmerListingNotifications');
 const { UNITS, normalizeUnit, unitPrice } = require('../utils/produceUnits');
 const batchAllocations = require('../utils/batchAllocations');
 const { evaluateLowStock } = require('../utils/lowStock');
@@ -343,6 +344,11 @@ router.post('/', auth, requireEmailVerified, validate.product, async (req, res) 
   }
 
   await cache.delByPattern('products:*');
+  await notifyFollowersAboutListing({
+    id: productId,
+    farmer_id: req.user.id,
+    name,
+  });
   res.json({ success: true, id: productId, message: 'Product listed' });
 });
 
@@ -895,12 +901,17 @@ router.get('/:id/carbon', async (req, res) => {
       supermarketCarbonKg: estimate.supermarketCarbonKg,
       savingsPercent: estimate.savingsPercent,
       distanceKm: Math.round(distanceKm),
+      methodologyVersion: estimate.methodologyVersion,
+      methodologyUpdatedAt: estimate.methodologyUpdatedAt,
+      factorSource: estimate.factorSource,
+      factorSources: estimate.factorSources,
+      inputs: estimate.inputs,
       factors: estimate.factors,
       dataQuality: estimate.dataQuality,
       verifiedFarmData: estimate.verifiedFarmData,
       reviewStatus: estimate.reviewStatus,
       declined: estimate.declined,
-      fallbackMethodology: 'category_default_v1',
+      fallbackMethodology: estimate.methodologyVersion,
     },
   });
 });

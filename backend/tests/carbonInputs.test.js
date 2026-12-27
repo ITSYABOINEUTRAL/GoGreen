@@ -2,6 +2,7 @@
 
 const jwt = require('jsonwebtoken');
 const { request, app, mockQuery } = require('./setup');
+const { METHODOLOGY_VERSION } = require('../src/utils/carbon');
 
 const SECRET = process.env.JWT_SECRET;
 const farmerToken = jwt.sign({ id: 1, role: 'farmer' }, SECRET);
@@ -119,7 +120,7 @@ describe('GET /api/products/:id/carbon', () => {
     expect(res.status).toBe(200);
     expect(res.body.data.dataQuality).toBe('default');
     expect(res.body.data.verifiedFarmData).toBe(false);
-    expect(res.body.data.fallbackMethodology).toBe('category_default_v1');
+    expect(res.body.data.fallbackMethodology).toBe(METHODOLOGY_VERSION);
   });
 
   it('uses verified factors and reports them per factor', async () => {

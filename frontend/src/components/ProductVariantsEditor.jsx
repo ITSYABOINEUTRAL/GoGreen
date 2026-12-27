@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { api } from '../api/client';
 import { PRODUCE_UNITS } from '../utils/produceUnits';
 
@@ -7,11 +7,11 @@ export default function ProductVariantsEditor({ productId }) {
   const [draft, setDraft] = useState({ name: '', price: '', quantity: '', unit: 'unit' });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  async function load() {
+  const load = useCallback(async () => {
     try { const result = await api.getProductVariants(productId); setVariants(result.data || []); }
     catch (e) { setError(e.message || 'Could not load product options.'); }
-  }
-  useEffect(() => { load(); }, [productId]);
+  }, [productId]);
+  useEffect(() => { load(); }, [load]);
 
   async function create(event) {
     event.preventDefault(); setBusy(true); setError('');

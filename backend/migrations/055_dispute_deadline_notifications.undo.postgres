@@ -1,0 +1,7 @@
+DROP TABLE IF EXISTS dispute_reminder_deliveries;
+ALTER TABLE disputes DROP COLUMN IF EXISTS closed_at;
+ALTER TABLE disputes DROP COLUMN IF EXISTS response_deadline_at;
+ALTER TABLE disputes DROP CONSTRAINT IF EXISTS disputes_status_check;
+UPDATE disputes SET status = 'resolved' WHERE status = 'cancelled';
+ALTER TABLE disputes ADD CONSTRAINT disputes_status_check
+  CHECK (status IN ('open', 'resolved'));

@@ -5,7 +5,11 @@ const {
   PACKAGING_TYPES,
   TRANSPORT_DISTANCE,
 } = require('../utils/carbonInputs');
-const { estimateCarbonFootprint } = require('../utils/carbon');
+const {
+  estimateCarbonFootprint,
+  FACTOR_SOURCES,
+  METHODOLOGY_VERSION,
+} = require('../utils/carbon');
 
 describe('carbonInputs — validation', () => {
   it('accepts supported values and normalizes the evidence URL', () => {
@@ -139,6 +143,8 @@ describe('carbonInputs — estimate integration', () => {
     );
     // (0.4 * 0.9 + 0.02 + (100 * 0.1 / 2)) * 2 = 10.76
     expect(estimate.carbonKg).toBe(10.76);
+    expect(estimate.methodologyVersion).toBe(METHODOLOGY_VERSION);
+    expect(estimate.factorSource).toBe(FACTOR_SOURCES.production.name);
     expect(estimate.dataQuality).toBe('verified');
     expect(estimate.factors.transportDistanceKm.source).toBe('verified');
   });

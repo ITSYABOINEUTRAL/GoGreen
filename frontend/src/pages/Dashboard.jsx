@@ -21,8 +21,10 @@ import LowStockSettings from '../components/dashboard/LowStockSettings';
 import CouponManager from '../components/dashboard/CouponManager';
 import CreatorEarningsPanel from '../components/dashboard/CreatorEarningsPanel';
 import OrderManagementPanel from '../components/dashboard/OrderManagementPanel';
+import DeliveryWindowManager from '../components/DeliveryWindowManager';
 import BundleDiscountPanel from '../components/dashboard/BundleDiscountPanel';
 import PendingMultisigPanel from '../components/dashboard/PendingMultisigPanel';
+import CooperativeGovernancePanel from '../components/CooperativeGovernancePanel';
 import CarbonInputsEditor from '../components/CarbonInputsEditor';
 
 const s = {
@@ -380,6 +382,7 @@ export default function Dashboard() {
       setSales(salesRes.data ?? salesRes);
       setHarvestBatches(batchesRes?.data ?? []);
       const coops = coopsRes.data ?? [];
+      setMyCoops(coops);
 
       const forecastMap = {};
       (forecastRes.data ?? []).forEach((item) => {
@@ -1661,6 +1664,9 @@ export default function Dashboard() {
         onRejectReturn={handleRejectReturn}
       />
 
+      {/* Delivery windows and their bookings */}
+      <div style={s.card}><DeliveryWindowManager /></div>
+
             {/* Bundle Discount Tiers */}
       <BundleDiscountPanel
         bundleDiscounts={bundleDiscounts}
@@ -1680,6 +1686,14 @@ export default function Dashboard() {
         signingTxId={signingTxId}
         onSign={handleSignPendingTx}
       />
+
+      {/* Cooperative treasury governance (#415) */}
+      {myCoops.length > 0 && (
+        <CooperativeGovernancePanel
+          cooperativeId={myCoops[0].id}
+          key={myCoops[0].id}
+        />
+      )}
 
             {/* QR Code Modal */}
       {qrProductId && (

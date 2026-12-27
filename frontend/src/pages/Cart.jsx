@@ -2,15 +2,20 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import { useTranslation } from 'react-i18next';
+import DeliveryWindowSelect from '../components/DeliveryWindowSelect';
 
 export default function Cart() {
   const { user, loading: authLoading } = useAuth();
   const navigate = useNavigate();
+  const { t } = useTranslation();
   const [items, setItems] = useState([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [orders, setOrders] = useState([]);
   const [checkoutGroupId, setCheckoutGroupId] = useState('');
+  const [slots, setSlots] = useState({}); // farmer id -> { windows, required }
+  const [chosenWindows, setChosenWindows] = useState({}); // farmer id -> window id
 
   const load = useCallback(async () => {
     if (!user) return;
@@ -34,6 +39,25 @@ export default function Cart() {
     return [...byFarmer.values()];
   }, [items]);
 
+  const farmerKey = groups.map((group) => group.id).filter((id) => id !== 'unavailable').join(',');
+  const loadSlots = useCallback(async () => {
+    const entries = await Promise.all(farmerKey.split(',').filter(Boolean).map(async (farmerId) => {
+      try {
+        const [settings, result] = await Promise.all([api.getFulfillmentSettings(farmerId), api.getDeliveryWindows(farmerId)]);
+        // Cart orders are delivered unless the farm only offers pickup.
+        const delivers = settings.data?.delivery_enabled !== false && settings.data?.delivery_enabled !== 0;
+        return [farmerId, { windows: result.data || [], required: delivers && !!result.selection_required }];
+      } catch {
+        // The server still refuses an order that needs a window.
+        return [farmerId, { windows: [], required: false }];
+      }
+    }));
+    setSlots(Object.fromEntries(entries));
+    setChosenWindows((current) => Object.fromEntries(entries.map(([farmerId, slot]) =>
+      [farmerId, slot.windows.some((window) => String(window.id) === String(current[farmerId])) ? current[farmerId] : ''])));
+  }, [farmerKey]);
+  useEffect(() => { loadSlots(); }, [loadSlots]);
+
   async function setQuantity(item, quantity) {
     setError('');
     try {
@@ -46,11 +70,17 @@ export default function Cart() {
   async function checkout() {
     const unavailable = items.filter((item) => !item.available);
     if (unavailable.length) return setError('Remove or update unavailable items before checkout.');
+    const scheduled = groups.filter((group) => slots[group.id]?.required);
+    if (scheduled.some((group) => !chosenWindows[group.id])) return setError(t('deliveryWindow.requiredPerFarm'));
     setBusy(true); setError(''); setOrders([]);
+    const holds = {}; // farmer id -> slot reservation id, shared by that farm's lines
     const reservationId = crypto.randomUUID();
     const checkoutGroupId = crypto.randomUUID();
     setCheckoutGroupId(checkoutGroupId);
     try {
+      for (const group of scheduled) {
+        holds[group.id] = (await api.reserveDeliverySlot(chosenWindows[group.id])).reservation_id;
+      }
       await api.reserveCartInventory(items.map((item) => ({ product_id: item.product_id, quantity: item.cart_quantity })), reservationId);
       const outcomes = [];
       // Each line is paid independently. A seller or payment failure does not
@@ -63,6 +93,7 @@ export default function Cart() {
               quantity: item.cart_quantity,
               reservation_id: reservationId,
               checkout_group_id: checkoutGroupId,
+              delivery_reservation_id: holds[group.id],
             }, crypto.randomUUID());
             outcomes.push({ product_id: item.product_id, name: item.name, farmer: group.name, orderId: result.orderId, status: result.status || 'pending', error: null });
             await api.removeCartItem(item.product_id);
@@ -78,6 +109,9 @@ export default function Cart() {
       setError(e.message || 'Checkout could not reserve the requested inventory. Review stock and try again.');
     } finally {
       await api.releaseCartReservation(reservationId).catch(() => {});
+      // Gives back only slots that no order ended up using.
+      await Promise.all(Object.values(holds).map((id) => api.releaseDeliverySlot(id).catch(() => {})));
+      if (scheduled.length) await loadSlots();
       setBusy(false);
     }
   }
@@ -101,6 +135,8 @@ export default function Cart() {
         {groups.map((group) => <section key={group.id} style={styles.group}>
           <h2>{group.name}</h2>
           <p>Seller subtotal: {group.items.filter((item) => item.available).reduce((sum, item) => sum + item.current_unit_price * item.cart_quantity, 0).toFixed(2)} XLM</p>
+          <DeliveryWindowSelect windows={slots[group.id]?.windows || []} required={!!slots[group.id]?.required} value={chosenWindows[group.id] || ''}
+            onChange={(value) => setChosenWindows((current) => ({ ...current, [group.id]: value }))} label={`${t('deliveryWindow.label')}: ${group.name}`} />
           {group.items.map((item) => <article key={item.product_id} style={styles.item}>
             <div style={{ flex: 1 }}><Link to={`/product/${item.product_id}`}><strong>{item.name || `Product ${item.product_id}`}</strong></Link>
               <div>{item.available ? `${item.current_unit_price.toFixed(2)} XLM each · ${item.stock} available` : item.availability_message}</div>
