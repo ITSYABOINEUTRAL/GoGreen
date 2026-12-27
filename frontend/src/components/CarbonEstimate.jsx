@@ -46,7 +46,9 @@ function inputRows(inputs) {
     ['Category', display(inputs.category)],
     [
       'Footprint per unit',
-      inputs.baseSource === 'farmer_provided'
+      inputs.baseSource === 'verified_farm_inputs'
+        ? `${display(inputs.baseKgPerUnit)} kg CO2e per unit (base after verified farm inputs)`
+        : inputs.baseSource === 'farmer_provided'
         ? `${display(inputs.farmerProvidedKgPerUnit)} kg CO2e per unit (recorded by the farmer)`
         : `${display(inputs.categoryDefaultKgPerUnit)} kg CO2e per unit (category default)`,
     ],
@@ -58,6 +60,24 @@ function inputRows(inputs) {
     ],
     ['Supermarket baseline', `${display(inputs.supermarketMultiplier)}x multiplier`],
   ];
+  if (inputs.factors?.productionMethod) {
+    rows.push([
+      'Production method',
+      `${display(inputs.factors.productionMethod.value)} (${inputs.factors.productionMethod.source})`,
+    ]);
+  }
+  if (inputs.factors?.packaging) {
+    rows.push([
+      'Packaging',
+      `${display(inputs.factors.packaging.value)} kg CO2e per unit (${inputs.factors.packaging.source})`,
+    ]);
+  }
+  if (inputs.factors?.transportDistanceKm?.source === 'verified') {
+    rows.push([
+      'Farm transport distance',
+      `${display(inputs.factors.transportDistanceKm.value, ' km')} (verified)`,
+    ]);
+  }
   return rows;
 }
 
@@ -135,7 +155,7 @@ export default function ProductCarbonEstimate({ productId, unit }) {
         {data.carbonKgPerUnit} kg CO2e per {unit || 'unit'}
       </div>
       <div style={styles.note}>
-        This is an estimate made from category factors and transport, not a measured value.
+        This is an estimate, not a measured value. Administrator-verified farm inputs are used when available.
       </div>
       <CarbonBreakdown
         inputs={data.inputs}

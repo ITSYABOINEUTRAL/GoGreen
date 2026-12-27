@@ -510,6 +510,16 @@ router.patch('/:id', auth, async (req, res) => {
     if (!Object.prototype.hasOwnProperty.call(UNITS, updates.unit)) return err(res, 400, 'Unsupported produce unit', 'invalid_unit');
   }
   if (updates.category !== undefined) updates.category = sanitizeText(updates.category);
+  if (updates.carbon_kg_per_unit !== undefined) {
+    if (updates.carbon_kg_per_unit === null) {
+      updates.carbon_kg_per_unit = null;
+    } else {
+      updates.carbon_kg_per_unit = parseFloat(updates.carbon_kg_per_unit);
+      if (!Number.isFinite(updates.carbon_kg_per_unit) || updates.carbon_kg_per_unit < 0) {
+        return err(res, 400, 'carbon_kg_per_unit must be a non-negative number or null', 'validation_error');
+      }
+    }
+  }
   if (updates.price !== undefined) {
     updates.price = parseFloat(updates.price);
     if (Number.isNaN(updates.price) || updates.price <= 0) return err(res, 400, 'Price must be a positive number', 'validation_error');
@@ -540,16 +550,6 @@ router.patch('/:id', auth, async (req, res) => {
   if (updates.grade !== undefined) {
     const VALID_GRADES = ['A', 'B', 'C', 'Ungraded'];
     if (!VALID_GRADES.includes(updates.grade)) return err(res, 400, 'grade must be A, B, C, or Ungraded', 'validation_error');
-  }
-  if (updates.carbon_kg_per_unit !== undefined) {
-    if (updates.carbon_kg_per_unit === null) {
-      updates.carbon_kg_per_unit = null;
-    } else {
-      updates.carbon_kg_per_unit = parseFloat(updates.carbon_kg_per_unit);
-      if (!Number.isFinite(updates.carbon_kg_per_unit) || updates.carbon_kg_per_unit < 0) {
-        return err(res, 400, 'carbon_kg_per_unit must be a non-negative number or null', 'validation_error');
-      }
-    }
   }
   if (updates.best_before !== undefined) {
     if (updates.best_before !== null && !/^\d{4}-\d{2}-\d{2}$/.test(updates.best_before)) {
@@ -893,14 +893,14 @@ router.get('/:id/carbon', async (req, res) => {
 
   const product = rows[0];
   const { explainCarbonFootprint, calculateDistance } = require('../utils/carbon');
+  const { getCarbonInputsForProduct } = require('../utils/carbonInputs');
   let distanceKm = null;
   if (lat && lng && product.location) {
     const locMatch = product.location.match(/(-?\d+\.?\d*),\s*(-?\d+\.?\d*)/);
     if (locMatch) distanceKm = calculateDistance(parseFloat(lat), parseFloat(lng), parseFloat(locMatch[1]), parseFloat(locMatch[2]));
   }
-  // #421: return the inputs, the missing inputs and the methodology version
-  // with the value, so the UI can label and explain the estimate.
-  const estimate = explainCarbonFootprint(product, 1, distanceKm);
+  const carbonInputs = await getCarbonInputsForProduct(db, product.farmer_id, product.id);
+  const estimate = explainCarbonFootprint(product, 1, distanceKm, { carbonInputs });
   res.json({
     success: true,
     data: {
@@ -913,7 +913,17 @@ router.get('/:id/carbon', async (req, res) => {
       distanceKm: distanceKm === null ? null : Math.round(distanceKm),
       isEstimate: estimate.isEstimate,
       methodology: estimate.methodology,
+      methodologyVersion: estimate.methodologyVersion,
+      methodologyUpdatedAt: estimate.methodologyUpdatedAt,
+      factorSource: estimate.factorSource,
+      factorSources: estimate.factorSources,
       inputs: estimate.inputs,
+      factors: estimate.factors,
+      dataQuality: estimate.dataQuality,
+      verifiedFarmData: estimate.verifiedFarmData,
+      reviewStatus: estimate.reviewStatus,
+      declined: estimate.declined,
+      fallbackMethodology: estimate.methodologyVersion,
       missingInputs: estimate.missingInputs,
     },
   });

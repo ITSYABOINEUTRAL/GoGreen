@@ -13,7 +13,7 @@ const productEstimate = {
   supermarketCarbonKg: 3.75,
   savingsPercent: 60,
   isEstimate: true,
-  methodology: { version: 'carbon-estimate-v1', url: '/carbon-methodology' },
+  methodology: { version: '1.1.0', url: '/carbon-methodology' },
   inputs: {
     quantity: 1,
     category: 'vegetables',

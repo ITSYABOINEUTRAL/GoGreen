@@ -28,7 +28,7 @@ export default function CarbonMethodology() {
 
       <h2>Method version</h2>
       <p>
-        Method <strong>carbon-estimate-v1</strong>. Every order keeps the version that applied when
+        Method <strong>1.1.0</strong>. Every order keeps the version that applied when
         the buyer placed it. If we change a factor, we raise the version. Past orders keep their old
         figures.
       </p>
@@ -39,6 +39,11 @@ export default function CarbonMethodology() {
           <strong>Footprint per unit.</strong> A farmer can record the footprint of one unit. If the
           farmer does not, we use a category default: vegetables 0.4, fruits 0.5, grains 0.6, dairy
           1.2, meat 5.0, eggs 1.5, other 0.8 kg CO2e per unit.
+        </li>
+        <li>
+          <strong>Verified farm inputs.</strong> An administrator-verified production method can
+          adjust the base factor, packaging adds a per-unit factor, and a verified farm transport
+          distance replaces an estimated route distance. Pending or rejected inputs use defaults.
         </li>
         <li>
           <strong>Transport.</strong> Distance from the farm to the buyer, times 0.1 kg CO2e per km,
@@ -61,7 +66,7 @@ export default function CarbonMethodology() {
       <ul>
         <li>The category defaults are rough averages. They are not specific to a farm or a season.</li>
         <li>Transport uses a straight-line distance in most cases. Real routes are longer.</li>
-        <li>Storage, packaging and processing are not part of the estimate.</li>
+        <li>Storage and processing are not part of the estimate. Packaging is included only through the listed verified package factors.</li>
         <li>The figure is not a measured value, and it is not a certified offset.</li>
       </ul>
 
