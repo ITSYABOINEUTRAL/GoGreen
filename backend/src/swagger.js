@@ -66,6 +66,30 @@ const options = {
             created_at: { type: 'string', format: 'date-time' },
           },
         },
+        DeliveryWindow: {
+          type: 'object',
+          properties: {
+            id: { type: 'integer' },
+            farmer_id: { type: 'integer' },
+            starts_at: { type: 'string', format: 'date-time' },
+            ends_at: { type: 'string', format: 'date-time' },
+            cutoff_at: { type: 'string', format: 'date-time', description: 'Last moment to book' },
+            timezone: { type: 'string', description: 'IANA zone to show the times in', example: 'Africa/Lagos' },
+            capacity: { type: 'integer', description: 'Deliveries the farmer can make in the window' },
+            remaining: { type: 'integer' },
+          },
+        },
+        DeliveryWindowInput: {
+          type: 'object',
+          properties: {
+            starts_at: { type: 'string', format: 'date-time' },
+            ends_at: { type: 'string', format: 'date-time' },
+            cutoff_at: { type: 'string', format: 'date-time' },
+            timezone: { type: 'string', example: 'Africa/Lagos' },
+            capacity: { type: 'integer', minimum: 1, maximum: 10000 },
+            active: { type: 'boolean', description: 'PATCH only' },
+          },
+        },
         Error: {
           type: 'object',
           properties: {

@@ -322,6 +322,10 @@ export const api = {
   saveFulfillmentSettings: (body) => request('/delivery-windows/settings', { method: 'PUT', body }),
   getDeliveryWindows: (farmerId) => request(`/delivery-windows?farmer_id=${encodeURIComponent(farmerId)}`),
   createDeliveryWindow: (body) => request('/delivery-windows', { method: 'POST', body }),
+  getMyDeliveryWindows: () => request('/delivery-windows/mine'),
+  updateDeliveryWindow: (id, body) => request(`/delivery-windows/${id}`, { method: 'PATCH', body }),
+  reserveDeliverySlot: (windowId) => request(`/delivery-windows/${windowId}/reservations`, { method: 'POST' }),
+  releaseDeliverySlot: (reservationId) => request(`/delivery-windows/reservations/${reservationId}`, { method: 'DELETE' }),
   getNetwork: () => request('/network'),
   register: (body) => request('/auth/register', { method: 'POST', body }),
   login: (body) => request('/auth/login', { method: 'POST', body }),
@@ -368,7 +372,7 @@ export const api = {
   getBundles: () => request('/bundles'),
   createBundle: (body) => request('/bundles', { method: 'POST', body }),
   deleteBundle: (id) => request(`/bundles/${id}`, { method: 'DELETE' }),
-  purchaseBundle: (bundle_id) => request('/bundles/purchase', { method: 'POST', body: { bundle_id } }),
+  purchaseBundle: (bundle_id, fulfillment = {}) => request('/bundles/purchase', { method: 'POST', body: { bundle_id, ...fulfillment } }),
   getBundleOrders: () => request('/bundles/orders'),
 
   // Price tiers
