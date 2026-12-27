@@ -170,6 +170,15 @@ async function sendPushToUser(userId, payload) {
   configureWebPush();
   await ensurePushSubscriptionTable();
 
+  // Apply notification preferences at creation time (#430). Critical categories
+  // (order/payment/security) are always delivered; optional ones honour opt-outs.
+  const category = payload && payload.category;
+  if (category) {
+    const prefs = require('./notificationPreferences');
+    const allowed = await prefs.isEnabled(userId, category, 'in_app');
+    if (!allowed) return;
+  }
+
   const query = db.isPostgres
     ? 'SELECT id, subscription FROM push_subscriptions WHERE user_id = $1'
     : 'SELECT id, subscription FROM push_subscriptions WHERE user_id = ?';
