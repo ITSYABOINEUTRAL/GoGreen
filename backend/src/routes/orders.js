@@ -27,7 +27,18 @@ const {
   generatePaymentLink,
   getMemo,
 } = require('../utils/stellar');
-const { estimateCarbonFootprint } = require('../utils/carbon');
+const {
+  estimateCarbonFootprint,
+  explainCarbonFootprint,
+  calculateDistance,
+  METHODOLOGY_URL,
+} = require('../utils/carbon');
+const { getCarbonInputsForProduct } = require('../utils/carbonInputs');
+const {
+  buildCarbonEstimateRecord,
+  saveCarbonEstimate,
+  findCarbonEstimate,
+} = require('../utils/carbonEstimates');
 const { getProjectForProduct, projectCanAcceptOffsets } = require('../utils/carbonProjects');
 const { getPathPaymentSendMax } = require('../utils/stellar-payments');
 const {
@@ -1557,6 +1568,48 @@ router.patch('/:id/status', auth, validate.updateOrderStatus, async (req, res) =
 
   if (status === 'delivered') {
     const project = await getProjectForProduct(db, order.product_id);
+    let storedSnapshot = {};
+    try {
+      storedSnapshot = order.carbon_estimate_inputs ? JSON.parse(order.carbon_estimate_inputs) : {};
+    } catch (error) {
+      logger.warn('[orders] Stored carbon estimate inputs are not valid JSON', { orderId: order.id, error: error.message });
+    }
+    const snapshotKg = Number(order.carbon_estimate_kg);
+    let estimate;
+    if (order.carbon_estimate_kg != null && Number.isFinite(snapshotKg) && snapshotKg >= 0 && order.carbon_methodology_version) {
+      estimate = {
+        carbonKg: snapshotKg,
+        supermarketCarbonKg: storedSnapshot.supermarketCarbonKg ?? 0,
+        savingsPercent: storedSnapshot.savingsPercent ?? 0,
+        methodologyVersion: order.carbon_methodology_version,
+        factorSource: storedSnapshot.factorSource ?? null,
+        inputs: storedSnapshot.inputs ?? {},
+      };
+    } else {
+      const carbonInputs = await getCarbonInputsForProduct(db, order.farmer_id, order.product_id);
+      estimate = estimateCarbonFootprint(
+        { category: order.category, carbon_kg_per_unit: order.carbon_kg_per_unit },
+        order.quantity,
+        0,
+        { carbonInputs },
+      );
+    }
+    // Preserve the methodology version and inputs alongside the estimate so the
+    // recorded result stays reproducible after factor tables change.
+    try {
+      const record = buildCarbonEstimateRecord({
+        orderId: order.id,
+        productId: order.product_id ?? null,
+        estimate,
+      });
+      await saveCarbonEstimate(db, record);
+    } catch (e) {
+      logger.warn('Carbon estimate persistence failed (non-fatal):', {
+        error: e.message,
+        orderId: order.id,
+      });
+    }
+
     if (!projectCanAcceptOffsets(project)) {
       logger.warn('Carbon offset recording blocked by project review status', {
         orderId: order.id,
@@ -1564,16 +1617,12 @@ router.patch('/:id/status', auth, validate.updateOrderStatus, async (req, res) =
         projectStatus: project.status,
       });
     } else {
-      const estimate = estimateCarbonFootprint(
-        { category: order.category, carbon_kg_per_unit: order.carbon_kg_per_unit },
-        order.quantity
-      );
       Promise.resolve(recordCarbonOffset({
         orderId: order.id,
         kgCo2: estimate.carbonKg,
         verifierPublicKey: order.farmer_wallet,
         verifierSecret: order.farmer_secret,
-        projectId: project ? project.id : undefined,
+        projectId: project?.id,
       })).catch((e) => logger.error('Carbon offset recording failed:', { error: e.message, orderId: order.id }));
     }
   }
