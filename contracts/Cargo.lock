@@ -258,6 +258,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "cooperative-governance"
+version = "0.1.0"
+dependencies = [
+ "contract-test-utils",
+ "soroban-sdk",
+]
+
+[[package]]
 name = "cooperative-treasury"
 version = "0.1.0"
 dependencies = [

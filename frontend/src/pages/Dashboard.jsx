@@ -21,8 +21,10 @@ import LowStockSettings from '../components/dashboard/LowStockSettings';
 import CouponManager from '../components/dashboard/CouponManager';
 import CreatorEarningsPanel from '../components/dashboard/CreatorEarningsPanel';
 import OrderManagementPanel from '../components/dashboard/OrderManagementPanel';
+import DeliveryWindowManager from '../components/DeliveryWindowManager';
 import BundleDiscountPanel from '../components/dashboard/BundleDiscountPanel';
 import PendingMultisigPanel from '../components/dashboard/PendingMultisigPanel';
+import CooperativeGovernancePanel from '../components/CooperativeGovernancePanel';
 import CooperativeWithdrawalsPanel from '../components/CooperativeWithdrawalsPanel';
 
 const s = {
@@ -315,7 +317,6 @@ export default function Dashboard() {
   const [calendarSaving, setCalendarSaving] = useState(false);
   // Cooperative / multisig state
   const [pendingTxs, setPendingTxs] = useState([]);
-  const [myCoops, setMyCoops] = useState([]);
   const [signingTxId, setSigningTxId] = useState(null);
 
   async function openGallery(productId) {
@@ -1656,6 +1657,9 @@ export default function Dashboard() {
         onRejectReturn={handleRejectReturn}
       />
 
+      {/* Delivery windows and their bookings */}
+      <div style={s.card}><DeliveryWindowManager /></div>
+
             {/* Bundle Discount Tiers */}
       <BundleDiscountPanel
         bundleDiscounts={bundleDiscounts}
@@ -1676,9 +1680,17 @@ export default function Dashboard() {
         onSign={handleSignPendingTx}
       />
 
+      {/* Cooperative treasury governance (#415) */}
+      {myCoops.length > 0 && (
+        <CooperativeGovernancePanel
+          cooperativeId={myCoops[0].id}
+          key={myCoops[0].id}
+        />
+      )}
+
       {/* Cooperative treasury withdrawal approvals (#416) */}
       {myCoops.length > 0 && (
-        <CooperativeWithdrawalsPanel cooperativeId={myCoops[0].id} key={myCoops[0].id} />
+        <CooperativeWithdrawalsPanel cooperativeId={myCoops[0].id} key={`withdrawals-${myCoops[0].id}`} />
       )}
 
             {/* QR Code Modal */}

@@ -33,6 +33,7 @@ const Orders = lazy(() => import('./pages/Orders'));
 const Cart = lazy(() => import('./pages/Cart'));
 const Subscriptions = lazy(() => import('./pages/Subscriptions'));
 const FarmerProfile = lazy(() => import('./pages/FarmerProfile'));
+const FollowingFarmers = lazy(() => import('./pages/FollowingFarmers'));
 const AdminDashboard = lazy(() => import('./pages/AdminDashboard'));
 const AddressBook = lazy(() => import('./pages/AddressBook'));
 const Settings = lazy(() => import('./pages/Settings'));
@@ -115,6 +116,7 @@ export function AppContent() {
             <Route path="/subscriptions" element={<PrivateRoute role="buyer"><Subscriptions /></PrivateRoute>} />
             <Route path="/admin" element={<PrivateRoute role="admin"><AdminDashboard /></PrivateRoute>} />
             <Route path="/farmer/:id" element={<FarmerProfile />} />
+            <Route path="/following" element={<PrivateRoute role="buyer"><FollowingFarmers /></PrivateRoute>} />
             <Route path="/addresses" element={<PrivateRoute role="buyer"><AddressBook /></PrivateRoute>} />
             <Route path="/settings" element={<PrivateRoute><Settings /></PrivateRoute>} />
             <Route path="/recover" element={<AccountRecovery />} />

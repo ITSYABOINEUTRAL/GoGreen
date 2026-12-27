@@ -1,0 +1,18 @@
+{
+  "testnet": {
+    "contract_name": "gogreen-escrow",
+    "contract_id": "CEXAMPLE_TESTNET_CONTRACT_ID",
+    "artifact_hash": "sha256:abc123",
+    "release_version": "1.2.0",
+    "deployment_ledger": 12345678,
+    "deployed_at": "2026-03-01T10:00:00Z"
+  },
+  "mainnet": {
+    "contract_name": "gogreen-escrow",
+    "contract_id": "CEXAMPLE_MAINNET_CONTRACT_ID",
+    "artifact_hash": "sha256:def456",
+    "release_version": "1.2.0",
+    "deployment_ledger": 55566677,
+    "deployed_at": "2026-03-15T14:30:00Z"
+  }
+}

@@ -35,6 +35,7 @@ const db = require('../db/schema');
 const { getContractEvents } = require('../utils/stellar');
 const { sendStatusUpdateEmail } = require('../utils/mailer');
 const { sendPushToUser } = require('../utils/pushNotifications');
+const { settleSlotSafely } = require('../services/deliverySlots');
 const logger = require('../logger');
 
 const POLL_INTERVAL_MS = 5 * 60 * 1000; // 5 minutes
@@ -180,7 +181,7 @@ async function handleRefund(contractId, topics, data, txHash) {
   // Notify buyer
   try {
     const { rows } = await db.query(
-      `SELECT o.id, o.total_price, u.email, u.name, u.id AS buyer_id
+      `SELECT o.id, o.total_price, o.delivery_reservation_id, u.email, u.name, u.id AS buyer_id
        FROM orders o
        JOIN users u ON u.id = o.buyer_id
        WHERE o.id = $1`,
@@ -188,6 +189,7 @@ async function handleRefund(contractId, topics, data, txHash) {
     );
     if (rows[0]) {
       const order = rows[0];
+      await settleSlotSafely(order.delivery_reservation_id);
       await sendStatusUpdateEmail({ order, newStatus: 'refunded', recipientEmail: order.email, recipientName: order.name })
         .catch((e) => logger.warn('[ContractMonitor] refund email failed (non-fatal):', e.message));
       await sendPushToUser(order.buyer_id, {
