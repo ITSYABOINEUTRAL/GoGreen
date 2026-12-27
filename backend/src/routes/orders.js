@@ -28,6 +28,12 @@ const {
   getMemo,
 } = require('../utils/stellar');
 const { estimateCarbonFootprint } = require('../utils/carbon');
+const { getCarbonInputsForProduct } = require('../utils/carbonInputs');
+const {
+  buildCarbonEstimateRecord,
+  saveCarbonEstimate,
+  findCarbonEstimate,
+} = require('../utils/carbonEstimates');
 const { getPathPaymentSendMax } = require('../utils/stellar-payments');
 const {
   sendOrderEmails,
@@ -47,6 +53,7 @@ const { broadcastStockUpdate } = require('../utils/stockUpdates');
 const batchAllocations = require('../utils/batchAllocations');
 const { couponNowExpression } = require('../utils/couponTime');
 const { isPreorder } = require('../utils/availability');
+const deliverySlots = require('../services/deliverySlots');
 const { decryptUserSecretKey } = require('../utils/crypto');
 
 // XLM per kg per km
@@ -258,16 +265,54 @@ router.get('/path-estimate', async (req, res) => {
   }
 });
 
+/**
+ * Validates the delivery-window part of an order before anything is reserved.
+ * A farmer with open windows takes deliveries only through them: letting an order
+ * in without a slot would bypass the capacity the farmer published.
+ */
+async function checkSlotRequest(body, fulfillmentMethod, listing) {
+  const chosen = body.delivery_window_id || body.delivery_reservation_id;
+  if (fulfillmentMethod !== 'delivery') {
+    if (chosen) return { status: 400, error: 'Delivery windows are only available for delivery orders', code: 'invalid_delivery_window' };
+    // Single orders have already checked the farmer's settings.
+    if (body.bundle_id) {
+      const { rows } = await db.query('SELECT pickup_enabled FROM farmer_fulfillment_settings WHERE farmer_id = $1', [listing.farmer_id]);
+      if (!rows[0]?.pickup_enabled) return { status: 409, error: 'This farmer does not offer pickup', code: 'fulfillment_unavailable' };
+    }
+    return {};
+  }
+  if (!chosen && listing.delivery_window_required) {
+    return { status: 409, error: 'Choose a delivery window before ordering from this farmer', code: 'delivery_window_required' };
+  }
+  return {};
+}
+
+/**
+ * Takes the slot for an order. `explicit` means the buyer already held it, so a
+ * failed payment hands it back to the hold instead of releasing it.
+ */
+async function acquireSlot(body, buyerId, farmerId) {
+  if (body.delivery_reservation_id) return { id: body.delivery_reservation_id, explicit: true };
+  if (!body.delivery_window_id) return { id: null, explicit: false };
+  const hold = await deliverySlots.holdSlot({ windowId: body.delivery_window_id, buyerId, farmerId });
+  return { id: hold.id, explicit: false };
+}
+
 // Handle bundle orders atomically
 async function handleBundleOrder(req, res, bundle_id, address_id, coupon_code, use_soroban_escrow, idempotencyKey) {
   const { rows: bundleRows } = await db.query(
-    `SELECT b.*, u.stellar_public_key as farmer_wallet, u.id as farmer_id
+    `SELECT b.*, u.stellar_public_key as farmer_wallet, u.id as farmer_id,
+            ${deliverySlots.openWindowExistsSql('b.farmer_id', '$2')} AS delivery_window_required
      FROM bundles b JOIN users u ON b.farmer_id = u.id
      WHERE b.id = $1`,
-    [bundle_id]
+    [bundle_id, new Date().toISOString()]
   );
   const bundle = bundleRows[0];
   if (!bundle) return err(res, 404, 'Bundle not found', 'not_found');
+
+  const fulfillmentMethod = req.body.fulfillment_method || 'delivery';
+  const slotRequest = await checkSlotRequest(req.body, fulfillmentMethod, bundle);
+  if (slotRequest.error) return err(res, slotRequest.status, slotRequest.error, slotRequest.code);
 
   const { rows: bundleItems } = await db.query(
     `SELECT bi.*, p.name as product_name, p.quantity as stock, p.price as product_price,
@@ -336,6 +381,16 @@ async function handleBundleOrder(req, res, bundle_id, address_id, coupon_code, u
       return err(res, 409, 'Coupon usage limit reached', 'coupon_exhausted');
   }
 
+  // The whole bundle is one delivery, so its orders share one slot.
+  let slot;
+  try {
+    slot = await acquireSlot(req.body, req.user.id, bundle.farmer_id);
+  } catch (e) {
+    if (couponUseId != null) await releaseCoupon(appliedCoupon.id, req.user.id, couponUseId);
+    if (!e.slotError) throw e;
+    return err(res, e.status, e.message, e.code);
+  }
+
   let orderIds = [];
   const runBundleTransaction = async (work) => {
     if (typeof db.withTransaction === 'function') return db.withTransaction(work);
@@ -368,13 +423,11 @@ async function handleBundleOrder(req, res, bundle_id, address_id, coupon_code, u
       if (!stock || stock.quantity < item.quantity)
         outOfStock.push({ product_id: item.product_id, product_name: item.product_name, available: stock?.quantity ?? 0, required: item.quantity });
     }
-    if (outOfStock.length > 0) {
-      await db.query('ROLLBACK');
-      if (couponUseId != null) await releaseCoupon(appliedCoupon.id, req.user.id, couponUseId);
-      return res.status(409).json({ success: false, code: 'insufficient_stock', outOfStock });
-    }
     if (outOfStock.length > 0) return { outOfStock, orderIds: [] };
 
+    const windowId = slot.id
+      ? await deliverySlots.claimSlot(tx, { reservationId: slot.id, buyerId: req.user.id, farmerId: bundle.farmer_id })
+      : null;
     const createdOrderIds = [];
     for (const item of bundleItems) {
       await tx.query('UPDATE products SET quantity = quantity - $1 WHERE id = $2', [item.quantity, item.product_id]);
@@ -382,12 +435,10 @@ async function handleBundleOrder(req, res, bundle_id, address_id, coupon_code, u
     for (const item of bundleItems) {
       const itemPrice = (item.product_price * item.quantity) / individualTotal * bundle.price;
       const { rows: orderRows } = await tx.query(
-        `INSERT INTO orders (buyer_id, product_id, quantity, total_price, status, address_id, bundle_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
-        [req.user.id, item.product_id, item.quantity, itemPrice, 'pending', address_id || null, bundle_id]
+        `INSERT INTO orders (buyer_id, product_id, quantity, total_price, status, address_id, bundle_id, fulfillment_method, delivery_window_id, delivery_reservation_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
+        [req.user.id, item.product_id, item.quantity, itemPrice, 'pending', address_id || null, bundle_id, fulfillmentMethod, windowId, slot.id]
       );
-      const insertedOrderId = orderRows?.[0]?.id ?? Date.now() + Math.floor(Math.random() * 1000);
-      orderIds.push(insertedOrderId);
       createdOrderIds.push(orderRows[0].id);
     }
     return { outOfStock: [], orderIds: createdOrderIds };
@@ -398,11 +449,15 @@ async function handleBundleOrder(req, res, bundle_id, address_id, coupon_code, u
     orderIds = result.orderIds;
     const { outOfStock } = result;
     if (outOfStock.length > 0) {
+      if (couponUseId != null) await releaseCoupon(appliedCoupon.id, req.user.id, couponUseId);
+      await deliverySlots.settleSlotSafely(slot.id, { keepHold: slot.explicit });
       return res.status(409).json({ success: false, code: 'insufficient_stock', outOfStock });
     }
   } catch (e) {
-    await db.query('ROLLBACK');
+    // runBundleTransaction has already rolled back.
     if (couponUseId != null) await releaseCoupon(appliedCoupon.id, req.user.id, couponUseId);
+    await deliverySlots.settleSlotSafely(slot.id, { keepHold: slot.explicit });
+    if (e.slotError) return err(res, e.status, e.message, e.code);
     return err(res, 400, e.message || 'Failed to process bundle order', 'bundle_order_failed');
   }
 
@@ -418,6 +473,7 @@ async function handleBundleOrder(req, res, bundle_id, address_id, coupon_code, u
     for (const orderId of orderIds) {
       await db.query('UPDATE orders SET status = $1, stellar_tx_hash = $2 WHERE id = $3', ['paid', txHash, orderId]);
     }
+    await deliverySlots.settleSlotSafely(slot.id);
     const savings = parseFloat((individualTotal - totalPrice).toFixed(7));
     const responseData = {
       success: true,
@@ -443,14 +499,6 @@ async function handleBundleOrder(req, res, bundle_id, address_id, coupon_code, u
   } catch (e) {
     if (couponUseId != null && !paymentSubmitted)
       await releaseCoupon(appliedCoupon.id, req.user.id, couponUseId);
-    await db.query('BEGIN');
-    for (const orderId of orderIds) {
-      await db.query('UPDATE orders SET status = $1 WHERE id = $2', ['failed', orderId]);
-    }
-    for (const item of bundleItems) {
-      await db.query('UPDATE products SET quantity = quantity + $1 WHERE id = $2', [item.quantity, item.product_id]);
-    }
-    await db.query('COMMIT');
     await runBundleTransaction(async (tx) => {
       for (const orderId of orderIds) {
         await tx.query('UPDATE orders SET status = $1 WHERE id = $2', ['failed', orderId]);
@@ -459,6 +507,7 @@ async function handleBundleOrder(req, res, bundle_id, address_id, coupon_code, u
         await tx.query('UPDATE products SET quantity = quantity + $1 WHERE id = $2', [item.quantity, item.product_id]);
       }
     });
+    await deliverySlots.settleSlotSafely(slot.id, { keepHold: slot.explicit });
     const errorData = { success: false, message: 'Payment failed: ' + e.message, code: 'payment_failed', orderIds };
     if (idempotencyKey) await cacheResponse(idempotencyKey, { ...errorData, _status: 402 }, undefined, req.user.id);
     return res.status(402).json(errorData);
@@ -523,9 +572,10 @@ router.post('/', auth, requireEmailVerified, orderRateLimit, validate.order, asy
   }
 
   const { rows: prodRows } = await db.query(
-    `SELECT p.*, u.stellar_public_key as farmer_wallet, u.id as farmer_id
+    `SELECT p.*, u.stellar_public_key as farmer_wallet, u.id as farmer_id,
+            ${deliverySlots.openWindowExistsSql('p.farmer_id', '$2')} AS delivery_window_required
      FROM products p JOIN users u ON p.farmer_id = u.id WHERE p.id = $1`,
-    [product_id]
+    [product_id, new Date().toISOString()]
   );
   const product = prodRows[0];
   if (!product) return err(res, 404, 'Product not found', 'not_found');
@@ -544,7 +594,8 @@ router.post('/', auth, requireEmailVerified, orderRateLimit, validate.order, asy
   } else if (substitution_product_id) {
     return err(res, 400, 'A replacement product is only valid with the approved policy', 'invalid_replacement');
   }
-  if (delivery_window_id && fulfillmentMethod !== 'delivery') return err(res, 400, 'Delivery windows are only available for delivery orders', 'invalid_delivery_window');
+  const slotRequest = await checkSlotRequest(req.body, fulfillmentMethod, product);
+  if (slotRequest.error) return err(res, slotRequest.status, slotRequest.error, slotRequest.code);
   let selectedVariant = null;
   if (variant_id) {
     const { rows: variantRows } = await db.query('SELECT * FROM product_variants WHERE id = $1 AND product_id = $2 AND active = true', [variant_id, product_id]);
@@ -748,22 +799,15 @@ router.post('/', auth, requireEmailVerified, orderRateLimit, validate.order, asy
     }
   }
 
-  let reservedWindowId = null;
-  const releaseReservedWindow = async () => {
-    if (!reservedWindowId) return;
-    await db.query('UPDATE delivery_windows SET reserved_count = reserved_count - 1 WHERE id = $1 AND reserved_count > 0', [reservedWindowId]);
-    reservedWindowId = null;
-  };
-  if (delivery_window_id) {
-    const { rows: windowRows } = await db.query(
-      `UPDATE delivery_windows SET reserved_count = reserved_count + 1
-       WHERE id = $1 AND farmer_id = $2 AND active = true AND starts_at > CURRENT_TIMESTAMP
-         AND cutoff_at > CURRENT_TIMESTAMP AND reserved_count < capacity
-       RETURNING id`, [delivery_window_id, product.farmer_id]
-    );
-    if (!windowRows.length) return err(res, 409, 'The selected delivery window is full or closed', 'delivery_window_unavailable');
-    reservedWindowId = windowRows[0].id;
+  let slot;
+  try {
+    slot = await acquireSlot(req.body, req.user.id, product.farmer_id);
+  } catch (e) {
+    if (!e.slotError) throw e;
+    return err(res, e.status, e.message, e.code);
   }
+  // Call after the order's own status has been written: the slot follows the order.
+  const releaseReservedWindow = () => deliverySlots.settleSlotSafely(slot.id, { keepHold: slot.explicit });
 
   if (reservation_id) {
     const reservationExpiryPredicate = db.isPostgres ? 'expires_at > CURRENT_TIMESTAMP' : "datetime(expires_at) > CURRENT_TIMESTAMP";
@@ -835,11 +879,16 @@ router.post('/', auth, requireEmailVerified, orderRateLimit, validate.order, asy
 
   let orderRows;
   try {
-    ({ rows: orderRows } = await db.query(
-      `INSERT INTO orders (buyer_id, product_id, quantity, total_price, custom_price, status, address_id, product_variant_id, variant_name_snapshot, variant_unit_price, checkout_group_id, fulfillment_method, delivery_fee, delivery_window_id, substitution_policy, substitution_product_id)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING id`,
-      [req.user.id, product_id, quantity, totalPrice, custom_price || null, 'pending', address_id || null, selectedVariant?.id || null, selectedVariant?.name || null, selectedVariant?.price || null, checkout_group_id || null, fulfillmentMethod, deliveryFee, reservedWindowId, substitutionPolicy, substitution_product_id || null]
-    ));
+    const insertOrder = (q, windowId) => q.query(
+      `INSERT INTO orders (buyer_id, product_id, quantity, total_price, custom_price, status, address_id, product_variant_id, variant_name_snapshot, variant_unit_price, checkout_group_id, fulfillment_method, delivery_fee, delivery_window_id, substitution_policy, substitution_product_id, delivery_reservation_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING id`,
+      [req.user.id, product_id, quantity, totalPrice, custom_price || null, 'pending', address_id || null, selectedVariant?.id || null, selectedVariant?.name || null, selectedVariant?.price || null, checkout_group_id || null, fulfillmentMethod, deliveryFee, windowId, substitutionPolicy, substitution_product_id || null, slot.id]
+    );
+    ({ rows: orderRows } = slot.id
+      ? await db.withTransaction(async (tx) => insertOrder(tx, await deliverySlots.claimSlot(tx, {
+        reservationId: slot.id, buyerId: req.user.id, farmerId: product.farmer_id,
+      })))
+      : await insertOrder(db, null));
   } catch (error) {
     try {
       await restoreReservedStock();
@@ -849,6 +898,7 @@ router.post('/', auth, requireEmailVerified, orderRateLimit, validate.order, asy
         error: restoreError.message,
       });
     }
+    if (error.slotError) return err(res, error.status, error.message, error.code);
     logger.error('[orders] Failed to create order after stock reservation', { error: error.message });
     return err(res, 500, 'Unable to create order', 'order_creation_failed');
   }
@@ -901,7 +951,7 @@ router.post('/', auth, requireEmailVerified, orderRateLimit, validate.order, asy
     if (couponUseId == null) {
       await db.query('UPDATE orders SET status = $1 WHERE id = $2', ['failed', orderId]);
       await restoreProductStock(product_id, quantity);
-      if (reservedWindowId) await db.query('UPDATE delivery_windows SET reserved_count = reserved_count - 1 WHERE id = $1 AND reserved_count > 0', [reservedWindowId]);
+      await releaseReservedWindow();
       return err(res, 409, 'Coupon usage limit reached', 'coupon_exhausted');
     }
   }
@@ -997,6 +1047,8 @@ router.post('/', auth, requireEmailVerified, orderRateLimit, validate.order, asy
       paymentSubmitted = true;
       await db.query('UPDATE orders SET status = $1, stellar_tx_hash = $2 WHERE id = $3', ['paid', txHash, orderId]);
     }
+
+    await deliverySlots.settleSlotSafely(slot.id);
 
     const { rows: farmerRows } = await db.query(
       'SELECT id, name, email, stellar_public_key FROM users WHERE id = $1',
@@ -1111,6 +1163,7 @@ router.get('/', auth, async (req, res) => {
             a.country as address_country, a.postal_code as address_postal_code,
             rr.status as return_status, rr.reason as return_reason, rr.reject_reason, rr.refund_tx_hash,
             dw.starts_at as delivery_window_starts_at, dw.ends_at as delivery_window_ends_at,
+            dw.timezone as delivery_window_timezone, dsr.status as delivery_slot_status,
             sp.name as substitution_product_name
      FROM orders o
      JOIN products p ON o.product_id = p.id
@@ -1119,6 +1172,7 @@ router.get('/', auth, async (req, res) => {
      LEFT JOIN addresses a ON o.address_id = a.id
      LEFT JOIN return_requests rr ON rr.order_id = o.id
      LEFT JOIN delivery_windows dw ON dw.id = o.delivery_window_id
+     LEFT JOIN delivery_slot_reservations dsr ON dsr.id = o.delivery_reservation_id
      LEFT JOIN products sp ON sp.id = o.substitution_product_id
      ${where}
      ORDER BY o.created_at DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
@@ -1166,6 +1220,7 @@ router.get('/sales', auth, async (req, res) => {
             a.country as address_country, a.postal_code as address_postal_code,
             rr.status as return_status, rr.reason as return_reason, rr.reject_reason, rr.refund_tx_hash,
             dw.starts_at as delivery_window_starts_at, dw.ends_at as delivery_window_ends_at,
+            dw.timezone as delivery_window_timezone, dsr.status as delivery_slot_status,
             sp.name as substitution_product_name
      FROM orders o
      JOIN products p ON o.product_id = p.id
@@ -1174,6 +1229,7 @@ router.get('/sales', auth, async (req, res) => {
      LEFT JOIN addresses a ON o.address_id = a.id
      LEFT JOIN return_requests rr ON rr.order_id = o.id
      LEFT JOIN delivery_windows dw ON dw.id = o.delivery_window_id
+     LEFT JOIN delivery_slot_reservations dsr ON dsr.id = o.delivery_reservation_id
      LEFT JOIN products sp ON sp.id = o.substitution_product_id
      WHERE p.farmer_id = $1
      ORDER BY o.created_at DESC
@@ -1315,7 +1371,7 @@ router.post('/:id/cancel', auth, async (req, res) => {
     const { rows } = await tx.query(
       `UPDATE orders SET buyer_cancelled = 1
        WHERE id = $1 AND buyer_id = $2 AND status = 'pending' AND buyer_cancelled = 0
-       RETURNING id, product_id, quantity`, [req.params.id, req.user.id]
+       RETURNING id, product_id, quantity, delivery_reservation_id`, [req.params.id, req.user.id]
     );
     if (!rows[0]) {
       const { rows: existing } = await tx.query('SELECT status FROM orders WHERE id = $1 AND buyer_id = $2', [req.params.id, req.user.id]);
@@ -1328,6 +1384,8 @@ router.post('/:id/cancel', auth, async (req, res) => {
       'UPDATE products SET quantity = quantity + $1 WHERE id = $2 RETURNING quantity',
       [cancelled.quantity, cancelled.product_id]
     );
+    // Products before window, the order bundle checkout locks them in.
+    if (cancelled.delivery_reservation_id) await deliverySlots.settleSlot(cancelled.delivery_reservation_id, { tx });
     return { kind: 'cancelled', orderId: cancelled.id, productId: cancelled.product_id, quantity: stock[0]?.quantity };
   });
   if (result.kind === 'missing') return err(res, 404, 'Order not found', 'not_found');
@@ -1400,6 +1458,7 @@ router.patch('/:id/status', auth, validate.updateOrderStatus, async (req, res) =
   const { status } = req.body;
   const { rows } = await db.query(
     `SELECT o.*, p.name as product_name, p.unit, p.category, p.carbon_kg_per_unit,
+            p.farmer_id as farmer_id,
             u.name as buyer_name, u.email as buyer_email, u.stellar_public_key as buyer_stellar_address,
            f.stellar_public_key as farmer_wallet, f.stellar_secret_key as farmer_secret
      FROM orders o
@@ -1465,10 +1524,28 @@ router.patch('/:id/status', auth, validate.updateOrderStatus, async (req, res) =
   })).catch((pushErr) => logger.error('Push notification failed:', { error: pushErr.message }));
 
   if (status === 'delivered') {
+    const carbonInputs = await getCarbonInputsForProduct(db, order.farmer_id, order.product_id);
     const estimate = estimateCarbonFootprint(
       { category: order.category, carbon_kg_per_unit: order.carbon_kg_per_unit },
-      order.quantity
+      order.quantity,
+      0,
+      { carbonInputs }
     );
+    // Preserve the methodology version and inputs alongside the estimate so the
+    // recorded result stays reproducible after factor tables change.
+    try {
+      const record = buildCarbonEstimateRecord({
+        orderId: order.id,
+        productId: order.product_id ?? null,
+        estimate,
+      });
+      await saveCarbonEstimate(db, record);
+    } catch (e) {
+      logger.warn('Carbon estimate persistence failed (non-fatal):', {
+        error: e.message,
+        orderId: order.id,
+      });
+    }
     Promise.resolve(recordCarbonOffset({
       orderId: order.id,
       kgCo2: estimate.carbonKg,
@@ -1493,6 +1570,8 @@ router.post('/:id/escrow', auth, async (req, res) => {
   const order = rows[0];
   if (!order) return err(res, 404, 'Order not found', 'not_found');
   if (order.escrow_status === 'funded') return err(res, 409, 'Escrow already funded', 'already_funded');
+  if (order.delivery_reservation_id && !(await deliverySlots.slotIsActive(order.delivery_reservation_id)))
+    return err(res, 409, 'The delivery slot for this order was released. Place a new order to choose another window.', 'delivery_window_unavailable');
 
   const { rows: buyerRows } = await db.query(
     'SELECT stellar_public_key, stellar_secret_key FROM users WHERE id = $1',
@@ -1529,6 +1608,7 @@ router.post('/:id/escrow', auth, async (req, res) => {
       'UPDATE orders SET status = $1, stellar_tx_hash = $2, escrow_balance_id = $3, escrow_status = $4 WHERE id = $5',
       ['paid', result.txHash, `soroban:${order.id}`, 'funded', order.id]
     );
+    await deliverySlots.settleSlotSafely(order.delivery_reservation_id);
     return res.json({ success: true, txHash: result.txHash });
   } catch (e) {
     return res.status(402).json({ success: false, message: 'Escrow funding failed: ' + e.message, code: 'escrow_failed' });
@@ -1565,6 +1645,7 @@ router.post('/:id/refund', auth, async (req, res) => {
   try {
     const result = await invokeEscrowContract({ action: 'refund', senderSecret: await decryptUserSecretKey(uRows[0].stellar_secret_key), orderId: Number(order.id), userId: req.user.id });
     await db.query('UPDATE orders SET escrow_status = $1, stellar_tx_hash = $2 WHERE id = $3', ['refunded', result.txHash, order.id]);
+    await deliverySlots.settleSlotSafely(order.delivery_reservation_id);
     return res.json({ success: true, txHash: result.txHash });
   } catch (e) {
     const escrowErr = parseEscrowError(e);

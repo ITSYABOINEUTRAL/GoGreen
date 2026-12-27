@@ -103,6 +103,11 @@ const JOBS = [
     run: () => require('../routes/cart').releaseExpiredReservations(),
   },
   {
+    name: 'delivery-slot-expiry',
+    intervalMs: MINUTE,
+    run: () => require('../services/deliverySlots').releaseExpiredHolds(),
+  },
+  {
     name: 'contract-monitor',
     intervalMs: 5 * MINUTE,
     runOnStart: true,
@@ -120,6 +125,12 @@ const JOBS = [
     runOnStart: true,
     enabled: () => !!config.sorobanCreatorEarningsContractId,
     run: () => require('./creatorEarningsMonitor').runMonitoringJob(),
+  },
+  {
+    name: 'dispute-deadline-reminders',
+    intervalMs: 5 * MINUTE,
+    runOnStart: true,
+    run: () => require('./disputeDeadlineReminders').processDisputeReminders(),
   },
 ];
 

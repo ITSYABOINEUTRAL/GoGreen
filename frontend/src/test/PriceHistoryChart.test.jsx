@@ -47,6 +47,53 @@ describe('PriceHistoryChart (#432)', () => {
     expect(screen.getByRole('button', { name: 'All' })).toBeInTheDocument();
   });
 
+  it('shows a text summary with metric, period and trend', () => {
+    render(<PriceHistoryChart data={twoPoints} />);
+    const summary = screen.getByTestId('price-history-summary');
+    expect(summary).toHaveTextContent(/Price summary/);
+    expect(summary).toHaveTextContent(/last 30 days/);
+    expect(summary).toHaveTextContent(/rose/);
+    expect(summary).toHaveTextContent(/1.5 XLM/);
+    expect(summary).toHaveTextContent(/2 XLM/);
+  });
+
+  it('shows a legend marker and text label for the price series', () => {
+    render(<PriceHistoryChart data={twoPoints} />);
+    const legend = screen.getByRole('list', { name: /price history series/i });
+    expect(legend).toHaveTextContent('●');
+    expect(legend).toHaveTextContent('Price (XLM)');
+  });
+
+  it('exposes the underlying values in an accessible table', () => {
+    render(<PriceHistoryChart data={twoPoints} />);
+    const table = screen.getByRole('table');
+    expect(table).toHaveTextContent(/Date/);
+    expect(table).toHaveTextContent(/Price \(XLM\)/);
+    expect(table).toHaveTextContent('1.50');
+    expect(table).toHaveTextContent('2.00');
+  });
+
+  it('updates the summary and table when the range changes', async () => {
+    api.getPriceHistory
+      .mockResolvedValueOnce({ data: twoPoints })
+      .mockResolvedValueOnce({
+        data: [
+          { recorded_at: '2024-02-01', price: '5.0' },
+          { recorded_at: '2024-02-02', price: '2.0' },
+        ],
+      });
+    render(<PriceHistoryChart productId={42} />);
+    await waitFor(() =>
+      expect(screen.getByTestId('price-history-summary')).toHaveTextContent(/rose/)
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '7D' }));
+    await waitFor(() =>
+      expect(screen.getByTestId('price-history-summary')).toHaveTextContent(/fell/)
+    );
+    expect(screen.getByRole('table')).toHaveTextContent('2.00');
+  });
+
   it('fetches with 7d range when productId provided and 7D clicked', async () => {
     api.getPriceHistory.mockResolvedValue({ data: twoPoints });
     render(<PriceHistoryChart productId={42} />);

@@ -1,0 +1,44 @@
+ALTER TABLE disputes RENAME TO disputes_before_deadline_notifications;
+
+CREATE TABLE disputes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  order_id INTEGER NOT NULL UNIQUE REFERENCES orders(id) ON DELETE CASCADE,
+  buyer_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  reason TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'resolved', 'cancelled')),
+  resolution TEXT CHECK (resolution IS NULL OR resolution IN ('buyer', 'farmer', 'split')),
+  split_percent_buyer REAL CHECK (split_percent_buyer IS NULL OR split_percent_buyer BETWEEN 0 AND 100),
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  response_deadline_at DATETIME,
+  closed_at DATETIME
+);
+
+INSERT INTO disputes (
+  id, order_id, buyer_id, reason, status, resolution, split_percent_buyer, created_at,
+  response_deadline_at
+)
+SELECT
+  id, order_id, buyer_id, reason, status, resolution, split_percent_buyer, created_at,
+  CASE WHEN status = 'open' THEN datetime(created_at, '+48 hours') ELSE NULL END
+FROM disputes_before_deadline_notifications;
+
+DROP TABLE disputes_before_deadline_notifications;
+
+CREATE INDEX IF NOT EXISTS idx_dispute_status_created
+  ON disputes (status, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS dispute_reminder_deliveries (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  dispute_id INTEGER NOT NULL REFERENCES disputes(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  interval_key TEXT NOT NULL,
+  channel TEXT NOT NULL CHECK (channel IN ('push', 'email')),
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'sent', 'failed')),
+  delivered_at DATETIME,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE (dispute_id, user_id, interval_key, channel)
+);
+
+CREATE INDEX IF NOT EXISTS idx_dispute_reminder_dispute_status
+  ON dispute_reminder_deliveries (dispute_id, status);
