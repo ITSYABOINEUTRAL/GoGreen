@@ -32,7 +32,15 @@ SOROBAN_CARBON_OFFSET_CONTRACT_ID=<deployed_contract_id>
 
 After delivery is confirmed, the backend first calls `authorize_offset(order_id,
 kg_co2, verifier)` signed by the farmer/verifier, then calls
-`record_offset(order_id, kg_co2, verifier)` signed by the platform admin. The
+`record_offset(order_id, kg_co2, verifier)` signed by the platform admin. When
+the listing is linked to a reviewed carbon project, the backend calls
+`record_project_offset(project_id, order_id, kg_co2, verifier)` instead. That
+entrypoint rejects every project status except `Approved`, so a suspended
+project cannot accept new offsets. See `docs/carbon-project-review.md`.
+
+Administrators register projects with `submit_project(project_id, owner)` and
+change their review status with `review_project(project_id, status, reviewer)`.
+`get_project` returns the project, status, reviewer, and review timestamp. The
 record call requires that exact verifier approval and rejects zero kilograms.
 The returned `offset_paid` field remains false because this contract does not
 verify or process an offset payment.

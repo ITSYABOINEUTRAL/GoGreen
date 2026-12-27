@@ -39,6 +39,7 @@ const {
   saveCarbonEstimate,
   findCarbonEstimate,
 } = require('../utils/carbonEstimates');
+const { getProjectForProduct, projectCanAcceptOffsets } = require('../utils/carbonProjects');
 const { getPathPaymentSendMax } = require('../utils/stellar-payments');
 const {
   sendOrderEmails,
@@ -1566,6 +1567,7 @@ router.patch('/:id/status', auth, validate.updateOrderStatus, async (req, res) =
   })).catch((pushErr) => logger.error('Push notification failed:', { error: pushErr.message }));
 
   if (status === 'delivered') {
+    const project = await getProjectForProduct(db, order.product_id);
     let storedSnapshot = {};
     try {
       storedSnapshot = order.carbon_estimate_inputs ? JSON.parse(order.carbon_estimate_inputs) : {};
@@ -1574,7 +1576,7 @@ router.patch('/:id/status', auth, validate.updateOrderStatus, async (req, res) =
     }
     const snapshotKg = Number(order.carbon_estimate_kg);
     let estimate;
-    if (Number.isFinite(snapshotKg) && snapshotKg > 0 && order.carbon_methodology_version) {
+    if (order.carbon_estimate_kg != null && Number.isFinite(snapshotKg) && snapshotKg >= 0 && order.carbon_methodology_version) {
       estimate = {
         carbonKg: snapshotKg,
         supermarketCarbonKg: storedSnapshot.supermarketCarbonKg ?? 0,
@@ -1607,12 +1609,22 @@ router.patch('/:id/status', auth, validate.updateOrderStatus, async (req, res) =
         orderId: order.id,
       });
     }
-    Promise.resolve(recordCarbonOffset({
-      orderId: order.id,
-      kgCo2: estimate.carbonKg,
-      verifierPublicKey: order.farmer_wallet,
-      verifierSecret: order.farmer_secret,
-    })).catch((e) => logger.error('Carbon offset recording failed:', { error: e.message, orderId: order.id }));
+
+    if (!projectCanAcceptOffsets(project)) {
+      logger.warn('Carbon offset recording blocked by project review status', {
+        orderId: order.id,
+        projectId: project.id,
+        projectStatus: project.status,
+      });
+    } else {
+      Promise.resolve(recordCarbonOffset({
+        orderId: order.id,
+        kgCo2: estimate.carbonKg,
+        verifierPublicKey: order.farmer_wallet,
+        verifierSecret: order.farmer_secret,
+        projectId: project?.id,
+      })).catch((e) => logger.error('Carbon offset recording failed:', { error: e.message, orderId: order.id }));
+    }
   }
 
   res.json({ success: true, message: 'Order status updated' });
