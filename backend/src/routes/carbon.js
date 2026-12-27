@@ -7,32 +7,27 @@
 
 const router = require('express').Router();
 const {
-  CARBON_METHODOLOGY,
-  METHODOLOGY_VERSION,
   getMethodology,
 } = require('../utils/carbon');
 const { err } = require('../middleware/error');
 
-const PUBLISHED_VERSIONS = {
-  [METHODOLOGY_VERSION]: getMethodology,
-};
-
 router.get('/methodology', (_req, res) => {
+  const methodology = getMethodology();
   res.json({
     success: true,
     data: {
-      ...CARBON_METHODOLOGY,
+      ...methodology,
       documentation: 'docs/carbon-methodology.md',
     },
   });
 });
 
 router.get('/methodology/:version', (req, res) => {
-  const getter = PUBLISHED_VERSIONS[req.params.version];
-  if (!getter) {
+  const methodology = getMethodology(req.params.version);
+  if (!methodology) {
     return err(res, 404, 'Unknown carbon methodology version', 'not_found');
   }
-  res.json({ success: true, data: getter() });
+  res.json({ success: true, data: methodology });
 });
 
 module.exports = router;

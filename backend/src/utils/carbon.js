@@ -7,8 +7,10 @@
  * bump METHODOLOGY_VERSION and be recorded in docs/carbon-methodology.md with a
  * migration or comparison note for previously recorded estimates.
  */
-const METHODOLOGY_VERSION = '1.0.0';
-const METHODOLOGY_UPDATED_AT = '2026-12-18';
+const METHODOLOGY_VERSION = '1.1.0';
+const METHODOLOGY_UPDATED_AT = '2026-12-27';
+
+const { PRODUCTION_METHODS, PACKAGING_TYPES } = require('./carbonInputs');
 
 // Default carbon estimates by category (kg CO2 per unit)
 const CATEGORY_DEFAULTS = {
@@ -49,11 +51,56 @@ const FACTOR_SOURCES = {
     version: METHODOLOGY_VERSION,
     detail: `${SUPERMARKET_MULTIPLIER}x local footprint baseline.`,
   },
+  production: {
+    name: 'Administrator-verified farm production method',
+    version: METHODOLOGY_VERSION,
+    detail: 'Verified method multipliers are applied to the base category or farmer-supplied factor.',
+  },
+  packaging: {
+    name: 'Administrator-verified packaging type',
+    version: METHODOLOGY_VERSION,
+    detail: 'Verified packaging emissions are added per produce unit.',
+  },
 };
 
 const CARBON_METHODOLOGY = {
   version: METHODOLOGY_VERSION,
   updatedAt: METHODOLOGY_UPDATED_AT,
+  includedInputs: [
+    'Product category',
+    'Farmer-supplied carbon_kg_per_unit (optional)',
+    'Administrator-verified production method and packaging (optional)',
+    'Ordered quantity',
+    'Verified farm transport distance, or farm-to-buyer distance in km (optional)',
+    'Category and transport emission factors',
+    'Supermarket comparison multiplier',
+  ],
+  exclusions: [
+    'Packaging materials beyond the listed package type factors',
+    'Cold-chain and storage energy',
+    'Last-mile transport beyond the farm-to-buyer distance',
+    'Land-use change and lifecycle emissions',
+    'Offset purchases or verification fees',
+  ],
+  factors: {
+    categoryKgPerUnit: CATEGORY_DEFAULTS,
+    productionMethodMultipliers: Object.fromEntries(
+      Object.entries(PRODUCTION_METHODS).map(([key, value]) => [key, value.multiplier]),
+    ),
+    packagingKgPerUnit: Object.fromEntries(
+      Object.entries(PACKAGING_TYPES).map(([key, value]) => [key, value.kgPerUnit]),
+    ),
+    transportKgPerKm: TRANSPORT_FACTOR_KG_PER_KM,
+    supermarketMultiplier: SUPERMARKET_MULTIPLIER,
+  },
+  factorSources: FACTOR_SOURCES,
+};
+
+// Keep the first published definition available for estimates that were
+// recorded before verified farm inputs became part of the formula.
+const CARBON_METHODOLOGY_V1_0_0 = {
+  version: '1.0.0',
+  updatedAt: '2026-12-18',
   includedInputs: [
     'Product category',
     'Farmer-supplied carbon_kg_per_unit (optional)',
@@ -74,7 +121,11 @@ const CARBON_METHODOLOGY = {
     transportKgPerKm: TRANSPORT_FACTOR_KG_PER_KM,
     supermarketMultiplier: SUPERMARKET_MULTIPLIER,
   },
-  factorSources: FACTOR_SOURCES,
+  factorSources: Object.fromEntries(
+    Object.entries(FACTOR_SOURCES)
+      .filter(([key]) => !['production', 'packaging'].includes(key))
+      .map(([key, value]) => [key, { ...value, version: '1.0.0' }]),
+  ),
 };
 
 function toNonNegativeNumber(value) {
@@ -100,14 +151,16 @@ function calculateSavingsPercent(localCarbonKg, supermarketCarbonKg) {
   return Math.round(Math.min(100, Math.max(0, ((supermarket - local) / supermarket) * 100)));
 }
 
-function buildEstimateMetadata(product, quantity, distanceKm, suppliedCarbon, baseCarbon) {
+function buildEstimateMetadata(product, quantity, distanceKm, suppliedCarbon, baseCarbon, productionInputs) {
   const category = product?.category ?? 'other';
   return {
     methodologyVersion: METHODOLOGY_VERSION,
     methodologyUpdatedAt: METHODOLOGY_UPDATED_AT,
-    factorSource: suppliedCarbon === null
-      ? FACTOR_SOURCES.category.name
-      : FACTOR_SOURCES.supplier.name,
+    factorSource: productionInputs?.verifiedFarmData
+      ? FACTOR_SOURCES.production.name
+      : suppliedCarbon === null
+        ? FACTOR_SOURCES.category.name
+        : FACTOR_SOURCES.supplier.name,
     factorSources: FACTOR_SOURCES,
     inputs: {
       category: product?.category ?? null,
@@ -117,9 +170,17 @@ function buildEstimateMetadata(product, quantity, distanceKm, suppliedCarbon, ba
       usedCategoryDefault: suppliedCarbon === null,
       categoryDefaultKgPerUnit: getCategoryDefault(category),
       baseCarbonKgPerUnit: baseCarbon,
+      productionMethod: productionInputs?.factors?.productionMethod ?? null,
+      packaging: productionInputs?.factors?.packaging ?? null,
+      transportDistance: productionInputs?.factors?.transportDistanceKm ?? null,
       transportKgPerKm: TRANSPORT_FACTOR_KG_PER_KM,
       supermarketMultiplier: SUPERMARKET_MULTIPLIER,
     },
+    factors: productionInputs?.factors ?? {},
+    dataQuality: productionInputs?.dataQuality ?? 'default',
+    verifiedFarmData: Boolean(productionInputs?.verifiedFarmData),
+    reviewStatus: productionInputs?.reviewStatus ?? null,
+    declined: Boolean(productionInputs?.declined),
   };
 }
 
@@ -128,14 +189,26 @@ function buildEstimateMetadata(product, quantity, distanceKm, suppliedCarbon, ba
  * @param {Object} product - Product with category and optional carbon_kg_per_unit
  * @param {number} quantity - Quantity ordered
  * @param {number} distanceKm - Distance from farm to buyer (optional)
- * @returns {Object} estimate including methodology version, factor sources and inputs
+ * @param {Object} options - Optional verified carbonInputs record
+ * @returns {Object} estimate including methodology version, sources and inputs
  */
-function estimateCarbonFootprint(product, quantity, distanceKm = 0) {
+function estimateCarbonFootprint(product, quantity, distanceKm = 0, options = {}) {
   const numericQuantity = Number(quantity);
-  const distance = toNonNegativeNumber(distanceKm) ?? 0;
+  const { resolveProductionInputs } = require('./carbonInputs');
+  const productionInputs = resolveProductionInputs(product, options.carbonInputs || null);
+  const distance = productionInputs.transportDistanceKm !== null
+    ? productionInputs.transportDistanceKm
+    : toNonNegativeNumber(distanceKm) ?? 0;
   const suppliedCarbon = toNonNegativeNumber(product?.carbon_kg_per_unit);
-  const baseCarbon = suppliedCarbon ?? getCategoryDefault(product?.category);
-  const metadata = buildEstimateMetadata(product, numericQuantity, distance, suppliedCarbon, baseCarbon);
+  const baseCarbon = productionInputs.baseFactorKgPerUnit + productionInputs.packagingKgPerUnit;
+  const metadata = buildEstimateMetadata(
+    product,
+    numericQuantity,
+    distance,
+    suppliedCarbon,
+    baseCarbon,
+    productionInputs,
+  );
 
   // No quantity means no footprint to estimate — avoids dividing by zero
   // below (transportCarbon) which previously produced NaN/Infinity.
@@ -160,8 +233,13 @@ function estimateCarbonFootprint(product, quantity, distanceKm = 0) {
 /**
  * Return a copy of the published methodology metadata.
  */
-function getMethodology() {
-  return JSON.parse(JSON.stringify(CARBON_METHODOLOGY));
+function getMethodology(version = METHODOLOGY_VERSION) {
+  const methodology = version === METHODOLOGY_VERSION
+    ? CARBON_METHODOLOGY
+    : version === CARBON_METHODOLOGY_V1_0_0.version
+      ? CARBON_METHODOLOGY_V1_0_0
+      : null;
+  return methodology ? JSON.parse(JSON.stringify(methodology)) : null;
 }
 
 /**
@@ -197,6 +275,7 @@ module.exports = {
   calculateTransportEmissions,
   calculateSavingsPercent,
   CARBON_METHODOLOGY,
+  CARBON_METHODOLOGY_V1_0_0,
   FACTOR_SOURCES,
   METHODOLOGY_VERSION,
   METHODOLOGY_UPDATED_AT,

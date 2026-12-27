@@ -22,13 +22,14 @@ const {
 
 describe('carbon methodology metadata', () => {
   it('publishes version, update date, inputs, exclusions, and factor sources', () => {
-    expect(METHODOLOGY_VERSION).toBe('1.0.0');
-    expect(METHODOLOGY_UPDATED_AT).toBe('2026-12-18');
+    expect(METHODOLOGY_VERSION).toBe('1.1.0');
+    expect(METHODOLOGY_UPDATED_AT).toBe('2026-12-27');
     expect(CARBON_METHODOLOGY.version).toBe(METHODOLOGY_VERSION);
     expect(CARBON_METHODOLOGY.updatedAt).toBe(METHODOLOGY_UPDATED_AT);
     expect(CARBON_METHODOLOGY.includedInputs.length).toBeGreaterThan(0);
     expect(CARBON_METHODOLOGY.exclusions.length).toBeGreaterThan(0);
     expect(CARBON_METHODOLOGY.factors.categoryKgPerUnit).toHaveProperty('vegetables');
+    expect(CARBON_METHODOLOGY.factors.productionMethodMultipliers).toHaveProperty('organic');
     expect(FACTOR_SOURCES.transport.version).toBe(METHODOLOGY_VERSION);
   });
 
@@ -148,6 +149,10 @@ describe('GET /api/carbon/methodology', () => {
     const known = await request(app).get(`/api/carbon/methodology/${METHODOLOGY_VERSION}`);
     expect(known.status).toBe(200);
     expect(known.body.data.version).toBe(METHODOLOGY_VERSION);
+
+    const archived = await request(app).get('/api/carbon/methodology/1.0.0');
+    expect(archived.status).toBe(200);
+    expect(archived.body.data.version).toBe('1.0.0');
 
     const unknown = await request(app).get('/api/carbon/methodology/9.9.9');
     expect(unknown.status).toBe(404);

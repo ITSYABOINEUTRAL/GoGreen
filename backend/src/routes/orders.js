@@ -28,6 +28,7 @@ const {
   getMemo,
 } = require('../utils/stellar');
 const { estimateCarbonFootprint } = require('../utils/carbon');
+const { getCarbonInputsForProduct } = require('../utils/carbonInputs');
 const {
   buildCarbonEstimateRecord,
   saveCarbonEstimate,
@@ -1457,6 +1458,7 @@ router.patch('/:id/status', auth, validate.updateOrderStatus, async (req, res) =
   const { status } = req.body;
   const { rows } = await db.query(
     `SELECT o.*, p.name as product_name, p.unit, p.category, p.carbon_kg_per_unit,
+            p.farmer_id as farmer_id,
             u.name as buyer_name, u.email as buyer_email, u.stellar_public_key as buyer_stellar_address,
            f.stellar_public_key as farmer_wallet, f.stellar_secret_key as farmer_secret
      FROM orders o
@@ -1522,9 +1524,12 @@ router.patch('/:id/status', auth, validate.updateOrderStatus, async (req, res) =
   })).catch((pushErr) => logger.error('Push notification failed:', { error: pushErr.message }));
 
   if (status === 'delivered') {
+    const carbonInputs = await getCarbonInputsForProduct(db, order.farmer_id, order.product_id);
     const estimate = estimateCarbonFootprint(
       { category: order.category, carbon_kg_per_unit: order.carbon_kg_per_unit },
-      order.quantity
+      order.quantity,
+      0,
+      { carbonInputs }
     );
     // Preserve the methodology version and inputs alongside the estimate so the
     // recorded result stays reproducible after factor tables change.

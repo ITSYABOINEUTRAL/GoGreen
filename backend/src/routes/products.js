@@ -883,12 +883,14 @@ router.get('/:id/carbon', async (req, res) => {
 
   const product = rows[0];
   const { estimateCarbonFootprint, calculateDistance } = require('../utils/carbon');
+  const { getCarbonInputsForProduct } = require('../utils/carbonInputs');
   let distanceKm = 0;
   if (lat && lng && product.location) {
     const locMatch = product.location.match(/(-?\d+\.?\d*),\s*(-?\d+\.?\d*)/);
     if (locMatch) distanceKm = calculateDistance(parseFloat(lat), parseFloat(lng), parseFloat(locMatch[1]), parseFloat(locMatch[2]));
   }
-  const estimate = estimateCarbonFootprint(product, 1, distanceKm);
+  const carbonInputs = await getCarbonInputsForProduct(db, product.farmer_id, product.id);
+  const estimate = estimateCarbonFootprint(product, 1, distanceKm, { carbonInputs });
   res.json({
     success: true,
     data: {
@@ -904,6 +906,12 @@ router.get('/:id/carbon', async (req, res) => {
       factorSource: estimate.factorSource,
       factorSources: estimate.factorSources,
       inputs: estimate.inputs,
+      factors: estimate.factors,
+      dataQuality: estimate.dataQuality,
+      verifiedFarmData: estimate.verifiedFarmData,
+      reviewStatus: estimate.reviewStatus,
+      declined: estimate.declined,
+      fallbackMethodology: estimate.methodologyVersion,
     },
   });
 });
