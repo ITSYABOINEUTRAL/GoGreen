@@ -62,6 +62,18 @@ export function groupByFarmer(products) {
   return Array.from(map.values());
 }
 
+// Great-circle distance in km between two lat/lng points.
+export function distanceKm(lat1, lng1, lat2, lng2) {
+  const toRad = (d) => (d * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(a));
+}
+
 // Farm location groups are keyed by coordinates, which are unique per group.
 function clusterItemKey(group) {
   return `${group.lat},${group.lng}`;
@@ -232,6 +244,148 @@ const GEO_FALLBACK_MESSAGES = {
   timeout: "We couldn't get your location in time. Showing the default view — try again or continue browsing.",
 };
 
+const listStyles = {
+  wrap: { marginTop: 16 },
+  controls: {
+    display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center',
+    marginBottom: 12, fontSize: 13, color: '#333',
+  },
+  control: { display: 'flex', alignItems: 'center', gap: 6 },
+  select: {
+    padding: '6px 8px', borderRadius: 6, border: '1px solid #ccc',
+    fontSize: 13, background: '#fff', color: '#333',
+  },
+  list: { listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 10 },
+  item: {
+    border: '1px solid #e0e0e0', borderRadius: 10, padding: '12px 14px',
+    background: '#fff',
+  },
+  itemName: { fontWeight: 700, fontSize: 14, color: '#2d6a4f', marginBottom: 4 },
+  itemMeta: { fontSize: 12, color: '#555', marginBottom: 2 },
+  itemBtn: {
+    display: 'inline-block', background: '#2d6a4f', color: '#fff',
+    border: 'none', borderRadius: 6, padding: '5px 12px', cursor: 'pointer',
+    fontSize: 12, fontWeight: 600, marginTop: 8,
+  },
+  empty: { color: '#888', fontSize: 13, padding: '12px 0' },
+};
+
+/**
+ * Accessible, keyboard-operable list alternative to the map pins.
+ * Mirrors the map's data (same products) and actions (navigate to product,
+ * select farmer) and exposes distance, availability and seller as text.
+ */
+export function NearbyFarmList({ products = [], userLat, userLng, onFarmerClick }) {
+  const navigate = useNavigate();
+  const [sortBy, setSortBy] = useState('distance');
+  const [availability, setAvailability] = useState('all');
+
+  const hasUserLocation = userLat != null && userLng != null;
+
+  const rows = products
+    .filter((p) => p.farmer_lat != null && p.farmer_lng != null)
+    .map((p) => ({
+      product: p,
+      distance: hasUserLocation
+        ? distanceKm(userLat, userLng, p.farmer_lat, p.farmer_lng)
+        : null,
+      available: p.available !== false && p.in_stock !== false && p.stock !== 0,
+    }))
+    .filter((row) => {
+      if (availability === 'available') return row.available;
+      if (availability === 'unavailable') return !row.available;
+      return true;
+    })
+    .sort((a, b) => {
+      if (sortBy === 'name') {
+        return (a.product.name || '').localeCompare(b.product.name || '');
+      }
+      if (sortBy === 'seller') {
+        return (a.product.farmer_name || '').localeCompare(b.product.farmer_name || '');
+      }
+      if (a.distance == null && b.distance == null) return 0;
+      if (a.distance == null) return 1;
+      if (b.distance == null) return -1;
+      return a.distance - b.distance;
+    });
+
+  return (
+    <section style={listStyles.wrap} aria-label="Nearby farms and products list">
+      <div style={listStyles.controls}>
+        <label style={listStyles.control}>
+          <span>Sort by</span>
+          <select
+            style={listStyles.select}
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value)}
+            aria-label="Sort nearby farms by"
+          >
+            <option value="distance">Distance</option>
+            <option value="name">Product name</option>
+            <option value="seller">Seller name</option>
+          </select>
+        </label>
+        <label style={listStyles.control}>
+          <span>Availability</span>
+          <select
+            style={listStyles.select}
+            value={availability}
+            onChange={(e) => setAvailability(e.target.value)}
+            aria-label="Filter nearby farms by availability"
+          >
+            <option value="all">All</option>
+            <option value="available">Available</option>
+            <option value="unavailable">Unavailable</option>
+          </select>
+        </label>
+      </div>
+
+      {rows.length === 0 ? (
+        <div style={listStyles.empty} role="status">
+          No farms match the current filters.
+        </div>
+      ) : (
+        <ul style={listStyles.list}>
+          {rows.map(({ product: p, distance, available }) => (
+            <li key={p.id} style={listStyles.item}>
+              <div style={listStyles.itemName}>{p.name}</div>
+              <div style={listStyles.itemMeta}>
+                Seller: {p.farmer_name || 'Unknown seller'}
+              </div>
+              <div style={listStyles.itemMeta}>
+                Availability: {available ? 'Available' : 'Unavailable'}
+              </div>
+              <div style={listStyles.itemMeta}>
+                Distance:{' '}
+                {distance != null ? `${distance.toFixed(1)} km` : 'Distance unavailable'}
+              </div>
+              {p.farmer_farm_address && (
+                <div style={listStyles.itemMeta}>Address: {p.farmer_farm_address}</div>
+              )}
+              <button
+                type="button"
+                style={listStyles.itemBtn}
+                onClick={() => navigate(`/products/${p.id}`)}
+              >
+                View &amp; Buy {p.name}
+              </button>
+              {onFarmerClick && p.farmer_name && (
+                <button
+                  type="button"
+                  style={{ ...listStyles.itemBtn, marginLeft: 8, background: '#40916c' }}
+                  onClick={() => onFarmerClick(p.farmer_name)}
+                >
+                  View seller {p.farmer_name}
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 /**
  * MapView renders product pins on a Leaflet map.
  *
@@ -367,6 +521,14 @@ export default function MapView({ products = [], lat, lng, farmerName, onFarmerC
           </>
         )}
       </MapContainer>
+      {!hasSingleLocation && (
+        <NearbyFarmList
+          products={products}
+          userLat={userLat}
+          userLng={userLng}
+          onFarmerClick={onFarmerClick}
+        />
+      )}
     </div>
   );
 }

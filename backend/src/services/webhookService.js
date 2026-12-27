@@ -67,6 +67,7 @@ async function fireOrderWebhook(db, event, order) {
   if (!farmer?.webhook_url || !farmer?.webhook_secret) return;
 
   const payload = buildPayload(event, order);
+  const idempotencyKey = `webhook-${order.id}-${event}`;
   for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
     const result = await deliverWebhook(
       farmer.webhook_url,
@@ -84,6 +85,9 @@ async function fireOrderWebhook(db, event, order) {
         success: result.ok,
         response_body: result.body?.slice(0, 1000),
         attempt,
+        farmer_id: farmer.id,
+        idempotency_key: idempotencyKey,
+        payload,
       });
     } catch (err) {
       logger.error(`[webhook] Failed to record delivery attempt for order ${order.id}`, {
