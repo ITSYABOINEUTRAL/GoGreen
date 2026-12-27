@@ -407,6 +407,7 @@ registerRoute('/', '/cooperatives', require('./cooperatives'));
 registerRoute('/', '/carbon', require('./carbon'));
 registerRoute('/', '/analytics', require('./analytics'));
 registerRoute('/', '/admin/contract-alerts', require('./adminContractAlerts'));
+registerRoute('/', '/admin/contract-versions', require('./adminContractVersions'));
 registerRoute('/', '/admin', require('./admin'));
 registerRoute('/', '/admin', require('./adminBan'));
 registerRoute('/', '/admin/audit-log', require('./adminAuditLog'));
