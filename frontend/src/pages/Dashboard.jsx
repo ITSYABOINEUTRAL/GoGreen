@@ -21,6 +21,7 @@ import LowStockSettings from '../components/dashboard/LowStockSettings';
 import CouponManager from '../components/dashboard/CouponManager';
 import CreatorEarningsPanel from '../components/dashboard/CreatorEarningsPanel';
 import OrderManagementPanel from '../components/dashboard/OrderManagementPanel';
+import DeliveryWindowManager from '../components/DeliveryWindowManager';
 import BundleDiscountPanel from '../components/dashboard/BundleDiscountPanel';
 import PendingMultisigPanel from '../components/dashboard/PendingMultisigPanel';
 import CooperativeGovernancePanel from '../components/CooperativeGovernancePanel';
@@ -1654,6 +1655,9 @@ export default function Dashboard() {
         onApproveReturn={handleApproveReturn}
         onRejectReturn={handleRejectReturn}
       />
+
+      {/* Delivery windows and their bookings */}
+      <div style={s.card}><DeliveryWindowManager /></div>
 
             {/* Bundle Discount Tiers */}
       <BundleDiscountPanel

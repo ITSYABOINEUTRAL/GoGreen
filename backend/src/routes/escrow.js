@@ -80,6 +80,16 @@ router.get('/:orderId/state', auth, async (req, res) => {
       farmer: escrow.farmer,
       amount_xlm: escrow.amount,
       timeout_at: escrow.timeoutUnix ? new Date(escrow.timeoutUnix * 1000).toISOString() : null,
+      dispute_opened_at: escrow.disputeOpenedUnix
+        ? new Date(escrow.disputeOpenedUnix * 1000).toISOString()
+        : null,
+      dispute_deadline_at: escrow.disputeOpenedUnix
+        ? new Date((escrow.disputeOpenedUnix + 48 * 60 * 60) * 1000).toISOString()
+        : null,
+      dispute_deadline_timezone: 'UTC',
+      dispute_time_remaining_seconds: escrow.disputeOpenedUnix
+        ? Math.max(0, Math.floor(((escrow.disputeOpenedUnix + 48 * 60 * 60) * 1000 - Date.now()) / 1000))
+        : null,
       escrow_address: escrow.escrowAddress,
       last_updated_ledger: escrow.lastUpdatedLedger,
     };

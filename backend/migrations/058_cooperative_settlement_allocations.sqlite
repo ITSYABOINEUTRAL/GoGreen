@@ -1,0 +1,51 @@
+-- Issue #419: cooperative fee rule versions and per-farm settlement allocations.
+CREATE TABLE IF NOT EXISTS cooperative_fee_rules (
+  id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+  cooperative_id     INTEGER NOT NULL REFERENCES cooperatives(id) ON DELETE CASCADE,
+  fee_bps            INTEGER NOT NULL CHECK (fee_bps >= 0 AND fee_bps <= 10000),
+  status             TEXT NOT NULL DEFAULT 'pending'
+                       CHECK (status IN ('pending', 'approved', 'rejected')),
+  proposed_by        INTEGER NOT NULL REFERENCES users(id),
+  threshold_required INTEGER NOT NULL DEFAULT 1 CHECK (threshold_required >= 1),
+  effective_from     DATETIME,
+  approved_at        DATETIME,
+  created_at         DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_cooperative_fee_rules_coop
+  ON cooperative_fee_rules (cooperative_id, status, effective_from);
+
+CREATE TABLE IF NOT EXISTS cooperative_fee_rule_approvals (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  rule_id     INTEGER NOT NULL REFERENCES cooperative_fee_rules(id) ON DELETE CASCADE,
+  approver_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE (rule_id, approver_id)
+);
+
+CREATE TABLE IF NOT EXISTS cooperative_settlements (
+  id                     INTEGER PRIMARY KEY AUTOINCREMENT,
+  cooperative_id         INTEGER NOT NULL REFERENCES cooperatives(id) ON DELETE CASCADE,
+  checkout_group_id      TEXT,
+  settled_payment_amount REAL NOT NULL,
+  fee_rule_id            INTEGER REFERENCES cooperative_fee_rules(id),
+  fee_bps                INTEGER NOT NULL DEFAULT 0,
+  status                 TEXT NOT NULL DEFAULT 'settled',
+  created_at             DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS cooperative_settlement_allocations (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  settlement_id INTEGER NOT NULL REFERENCES cooperative_settlements(id) ON DELETE CASCADE,
+  order_id      INTEGER NOT NULL UNIQUE REFERENCES orders(id),
+  farm_id       INTEGER NOT NULL REFERENCES users(id),
+  gross_amount  REAL NOT NULL,
+  fee_amount    REAL NOT NULL,
+  net_amount    REAL NOT NULL,
+  created_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_settlement_allocations_settlement
+  ON cooperative_settlement_allocations (settlement_id);
+CREATE INDEX IF NOT EXISTS idx_settlement_allocations_farm
+  ON cooperative_settlement_allocations (farm_id);
