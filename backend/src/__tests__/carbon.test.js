@@ -4,6 +4,9 @@
 
 const {
   estimateCarbonFootprint,
+  explainCarbonFootprint,
+  METHODOLOGY_VERSION,
+  METHODOLOGY_URL,
   calculateDistance,
   CATEGORY_DEFAULTS,
   getCategoryDefault,
@@ -111,6 +114,65 @@ describe('carbon.js — estimateCarbonFootprint', () => {
     
     // Negative distance treated as 0
     expect(result.carbonKg).toBe(4.0);
+  });
+});
+
+describe('carbon.js — explainCarbonFootprint', () => {
+  it('returns the same value as estimateCarbonFootprint', () => {
+    const product = { category: 'fruits', carbon_kg_per_unit: 0.5 };
+    const explained = explainCarbonFootprint(product, 5, 100);
+    const plain = estimateCarbonFootprint(product, 5, 100);
+    expect(explained.carbonKg).toBe(plain.carbonKg);
+    expect(explained.supermarketCarbonKg).toBe(plain.supermarketCarbonKg);
+    expect(explained.savingsPercent).toBe(plain.savingsPercent);
+  });
+
+  it('marks the value as an estimate and names the methodology', () => {
+    const result = explainCarbonFootprint({ category: 'vegetables' }, 2, 10);
+    expect(result.isEstimate).toBe(true);
+    expect(result.methodology).toEqual({ version: METHODOLOGY_VERSION, url: METHODOLOGY_URL });
+  });
+
+  it('reports the inputs used in the calculation', () => {
+    const result = explainCarbonFootprint({ category: 'fruits', carbon_kg_per_unit: 0.5 }, 5, 100);
+    expect(result.inputs).toMatchObject({
+      quantity: 5,
+      category: 'fruits',
+      farmerProvidedKgPerUnit: 0.5,
+      baseKgPerUnit: 0.5,
+      baseSource: 'farmer_provided',
+      distanceKm: 100,
+      transportKgPerUnit: 2,
+    });
+    expect(result.missingInputs).toEqual([]);
+  });
+
+  it('discloses a missing farmer footprint instead of treating it as zero', () => {
+    const result = explainCarbonFootprint({ category: 'vegetables' }, 10, 20);
+    expect(result.inputs.baseSource).toBe('category_default');
+    expect(result.missingInputs.map((m) => m.field)).toContain('carbon_kg_per_unit');
+    // (0.4 default + 20 km * 0.1 / 10 units) * 10 units = 6 kg
+    expect(result.carbonKg).toBe(6);
+  });
+
+  it('discloses a missing distance instead of silently using zero', () => {
+    const result = explainCarbonFootprint({ category: 'vegetables', carbon_kg_per_unit: 0.4 }, 10, null);
+    expect(result.inputs.distanceKm).toBeNull();
+    expect(result.missingInputs.map((m) => m.field)).toContain('distance_km');
+  });
+
+  it('discloses an unknown category', () => {
+    const result = explainCarbonFootprint({ category: 'mystery' }, 1, 10);
+    expect(result.inputs.baseSource).toBe('category_default');
+    expect(result.missingInputs.map((m) => m.field)).toEqual(
+      expect.arrayContaining(['carbon_kg_per_unit', 'category'])
+    );
+  });
+
+  it('discloses a missing quantity', () => {
+    const result = explainCarbonFootprint({ category: 'vegetables' }, 0, 10);
+    expect(result.carbonKg).toBe(0);
+    expect(result.missingInputs.map((m) => m.field)).toContain('quantity');
   });
 });
 

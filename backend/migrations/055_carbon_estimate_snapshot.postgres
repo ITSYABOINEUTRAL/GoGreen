@@ -1,0 +1,10 @@
+-- #421: explainable carbon estimates.
+-- products.carbon_kg_per_unit lets a farmer record the footprint of one unit.
+ALTER TABLE products ADD COLUMN IF NOT EXISTS carbon_kg_per_unit REAL;
+
+-- Snapshot of the estimate that applied when the order was placed, so later
+-- factor updates cannot rewrite a past purchase.
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS carbon_estimate_kg REAL;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS carbon_methodology_version TEXT;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS carbon_estimate_inputs TEXT;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS carbon_estimated_at TIMESTAMPTZ;
