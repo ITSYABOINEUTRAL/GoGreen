@@ -3,6 +3,7 @@ import { trackView } from '../utils/listingEvents';
 import { useParams, useNavigate } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import CarbonFootprintCard from '../components/CarbonFootprintCard';
 import { useIdempotencyKey } from '../hooks/useIdempotencyKey';
 import { useFavorites } from '../context/FavoritesContext';
 import { getStellarErrorMessage } from '../utils/stellarErrors';
@@ -16,7 +17,9 @@ import FlashSaleCountdown from '../components/FlashSaleCountdown';
 import ShareButtons from '../components/ShareButtons';
 import PriceHistoryChart from '../components/PriceHistoryChart';
 import FulfillmentSettingsEditor from '../components/FulfillmentSettingsEditor';
+import DeliveryWindowSelect from '../components/DeliveryWindowSelect';
 import ProductVariantsEditor from '../components/ProductVariantsEditor';
+import ProductCarbonEstimate from '../components/CarbonEstimate';
 import { Helmet } from 'react-helmet-async';
 import { useTranslation } from 'react-i18next';
 import { getNormalizedUnitPrice } from '../utils/produceUnits';
@@ -138,6 +141,15 @@ export default function ProductDetail() {
   const [deliveryWindows, setDeliveryWindows] = useState([]);
   const [fulfillmentMethod, setFulfillmentMethod] = useState('delivery');
   const [deliveryWindowId, setDeliveryWindowId] = useState('');
+  const [deliveryWindowRequired, setDeliveryWindowRequired] = useState(false);
+  const loadDeliveryWindows = useCallback((farmerId) => api.getDeliveryWindows(farmerId).then((result) => {
+    const windows = result.data || [];
+    setDeliveryWindows(windows);
+    setDeliveryWindowRequired(!!result.selection_required);
+    setDeliveryWindowId((current) => (windows.some((window) => String(window.id) === String(current)) ? current : ''));
+  }).catch(() => { setDeliveryWindows([]); setDeliveryWindowRequired(false); }), []);
+  const needsDeliveryWindow = fulfillmentMethod === 'delivery' && deliveryWindowRequired;
+  const chosenDeliveryWindow = needsDeliveryWindow && deliveryWindowId ? Number(deliveryWindowId) : undefined;
   const [substitutionPolicy, setSubstitutionPolicy] = useState('none');
   const [substitutionProductId, setSubstitutionProductId] = useState('');
   const [variants, setVariants] = useState([]);
@@ -340,7 +352,7 @@ export default function ProductDetail() {
         setFulfillmentSettings(settings);
         if (!settings.delivery_enabled && settings.pickup_enabled) setFulfillmentMethod('pickup');
       }).catch(() => {});
-      api.getDeliveryWindows(p.farmer_id).then((result) => setDeliveryWindows(result.data || [])).catch(() => setDeliveryWindows([]));
+      loadDeliveryWindows(p.farmer_id);
       setQty(p.min_order_quantity || 1);
       if (p.pricing_model === 'pwyw') setCustomPrice(String(p.min_price));
       else if (p.pricing_model === 'donation') setCustomPrice('1.00');
@@ -361,7 +373,7 @@ export default function ProductDetail() {
       const first = weeks.find(w => w.available);
       if (first) setSelectedWeek(first.week_start);
     }).catch(() => {});
-  }, [id, loadReviews, navigate]);
+  }, [id, loadDeliveryWindows, loadReviews, navigate]);
 
   useEffect(() => {
     if (user?.role !== 'buyer') return;
@@ -442,13 +454,16 @@ export default function ProductDetail() {
     if (user.role === 'farmer') return setPaymentLinkError(t('productDetail.farmersCannotOrder'));
     if (addresses.length > 0 && !selectedAddressId) return setPaymentLinkError(t('productDetail.selectAddress'));
     if (!product) return;
-    generatePaymentLink({
+    if (needsDeliveryWindow && !chosenDeliveryWindow) return setPaymentLinkError(t('deliveryWindow.required'));
+    Promise.resolve(generatePaymentLink({
       productId: product.id,
       quantity: qty,
       addressId: selectedAddressId,
-      couponCode: couponResult ? couponCode : undefined
-    });
-  }, [user, navigate, addresses.length, selectedAddressId, generatePaymentLink, product, qty, couponResult, couponCode, t, setPaymentLinkError]);
+      couponCode: couponResult ? couponCode : undefined,
+      fulfillmentMethod,
+      deliveryWindowId: chosenDeliveryWindow,
+    })).finally(() => { if (chosenDeliveryWindow) loadDeliveryWindows(product.farmer_id); });
+  }, [user, navigate, addresses.length, selectedAddressId, generatePaymentLink, product, qty, couponResult, couponCode, t, setPaymentLinkError, fulfillmentMethod, needsDeliveryWindow, chosenDeliveryWindow, loadDeliveryWindows]);
 
   // Compute total for fee preview (safe to call before product loads)
   const _previewTotal = product
@@ -555,6 +570,15 @@ export default function ProductDetail() {
     return () => clearInterval(timer);
   }, [auctionData]);
 
+  useEffect(() => {
+    if (!user || user.role !== 'buyer' || !viewedId) return;
+    api.getProductPriceAlerts().then((result) => {
+      const match = (result.data || []).find((alert) => Number(alert.product_id) === Number(viewedId));
+      setPriceAlert(match || null);
+      if (match) setPriceTarget(String(match.target_price));
+    }).catch(() => {});
+  }, [viewedId, user?.id, user?.role]);
+
   if (productNotFound) {
     return (
       <div style={s.page}>
@@ -622,15 +646,6 @@ export default function ProductDetail() {
     } catch { /* ignore */ }
     setAlertLoading(false);
   }
-
-  useEffect(() => {
-    if (!user || user.role !== 'buyer' || !id) return;
-    api.getProductPriceAlerts().then((result) => {
-      const match = (result.data || []).find((alert) => Number(alert.product_id) === Number(id));
-      setPriceAlert(match || null);
-      if (match) setPriceTarget(String(match.target_price));
-    }).catch(() => {});
-  }, [id, user?.id, user?.role]);
 
   async function savePriceAlert() {
     const target = Number(priceTarget);
@@ -738,6 +753,7 @@ export default function ProductDetail() {
       if (addresses.length === 0) return setError('Add a delivery address before checkout (Manage addresses).');
       if (!selectedAddressId) return setError(t('productDetail.selectAddress'));
       if (!addresses.some(a => a.id === selectedAddressId)) return setError('Your selected address is no longer available. Choose another or add a new one.');
+      if (needsDeliveryWindow && !chosenDeliveryWindow) return setError(t('deliveryWindow.required'));
     }
     if (product.pricing_type === 'weight') {
       const w = parseFloat(weight);
@@ -758,7 +774,7 @@ export default function ProductDetail() {
     const orderBody = {
       product_id: product.id,
       fulfillment_method: fulfillmentMethod,
-      delivery_window_id: deliveryWindowId ? Number(deliveryWindowId) : undefined,
+      delivery_window_id: chosenDeliveryWindow,
       substitution_policy: substitutionPolicy,
       substitution_product_id: substitutionPolicy === 'approved' && substitutionProductId ? Number(substitutionProductId) : undefined,
       variant_id: selectedVariant ? Number(selectedVariant.id) : undefined,
@@ -786,6 +802,7 @@ export default function ProductDetail() {
       if (e?.code === 'quote_changed') setQuoteKey((k) => k + 1); // show the new total for confirmation
     } finally {
       setLoading(false);
+      if (chosenDeliveryWindow) loadDeliveryWindows(product.farmer_id);
     }
   }
 
@@ -812,6 +829,7 @@ export default function ProductDetail() {
       if (addresses.length === 0) return setError('Add a delivery address before checkout (Manage addresses).');
       if (!selectedAddressId) return setError(t('productDetail.selectAddress'));
       if (!addresses.some(a => a.id === selectedAddressId)) return setError('Your selected address is no longer available. Choose another or add a new one.');
+      if (needsDeliveryWindow && !chosenDeliveryWindow) return setError(t('deliveryWindow.required'));
     }
     if (walletPollingIntervalRef.current) {
       clearInterval(walletPollingIntervalRef.current);
@@ -825,7 +843,7 @@ export default function ProductDetail() {
     const orderBody = {
       product_id: product.id,
       fulfillment_method: fulfillmentMethod,
-      delivery_window_id: deliveryWindowId ? Number(deliveryWindowId) : undefined,
+      delivery_window_id: chosenDeliveryWindow,
       substitution_policy: substitutionPolicy,
       substitution_product_id: substitutionPolicy === 'approved' && substitutionProductId ? Number(substitutionProductId) : undefined,
       variant_id: selectedVariant ? Number(selectedVariant.id) : undefined,
@@ -891,6 +909,7 @@ export default function ProductDetail() {
       setError(getErrorMessage(e));
     } finally {
       setWalletLoading(false);
+      if (chosenDeliveryWindow) loadDeliveryWindows(product.farmer_id);
     }
   }
 
@@ -1127,6 +1146,8 @@ export default function ProductDetail() {
           <StarRating value={product.avg_rating || 0} count={product.review_count || 0} size={18} />
         </div>
 
+        <CarbonFootprintCard productId={product.id} />
+
         <div style={s.desc}>
           {product.description || "Fresh from the farm."}
         </div>
@@ -1293,6 +1314,7 @@ export default function ProductDetail() {
             Comparable price: {comparison.price.toFixed(2)} XLM per {comparison.unit}
           </div> : null;
         })()}
+        <ProductCarbonEstimate productId={product.id} unit={product.unit} />
         {product.pricing_model !== 'fixed' && (
           <div style={{ marginBottom: 20 }}>
             <label style={s.label}>{product.pricing_model === 'pwyw' ? 'Pay What You Want' : 'Donation'}</label>
@@ -1403,10 +1425,7 @@ export default function ProductDetail() {
               {fulfillmentSettings.pickup_enabled && <option value="pickup">Pickup</option>}
             </select></label>
             {fulfillmentMethod === 'pickup' && fulfillmentSettings.pickup_instructions && <p>{fulfillmentSettings.pickup_instructions}</p>}
-            {fulfillmentMethod === 'delivery' && deliveryWindows.length > 0 && <label style={{ display: 'block', marginTop: 8 }}>Delivery window <select aria-label="Delivery window" value={deliveryWindowId} onChange={(event) => setDeliveryWindowId(event.target.value)}>
-              <option value="">Choose an available time</option>
-              {deliveryWindows.map((window) => <option key={window.id} value={window.id}>{new Date(window.starts_at).toLocaleString()} – {new Date(window.ends_at).toLocaleTimeString()} ({window.remaining} spots)</option>)}
-            </select></label>}
+            <DeliveryWindowSelect windows={deliveryWindows} required={needsDeliveryWindow} value={deliveryWindowId} onChange={setDeliveryWindowId} />
             <label style={{ display: 'block', marginTop: 8 }}>If unavailable <select aria-label="Substitution preference" value={substitutionPolicy} onChange={(event) => setSubstitutionPolicy(event.target.value)}>
               <option value="none">No substitution</option><option value="contact">Contact me for approval</option><option value="approved">Use a replacement I approve</option>
             </select></label>

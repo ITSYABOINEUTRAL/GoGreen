@@ -1,0 +1,4 @@
+-- Per-field disclosure flags for optional farmer profile contact/location fields.
+ALTER TABLE users ADD COLUMN show_location BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE users ADD COLUMN show_farm_address BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE users ADD COLUMN show_coordinates BOOLEAN NOT NULL DEFAULT TRUE;

@@ -138,6 +138,7 @@ module.exports = {
     substitution_policy: z.enum(['none', 'contact', 'approved']).optional(),
     substitution_product_id: z.coerce.number().int().positive().optional(),
     delivery_window_id: z.coerce.number().int().positive().optional(),
+    delivery_reservation_id: z.string().uuid().optional(),
     reservation_id: z.string().uuid().optional(),
     checkout_group_id: z.string().uuid().optional(),
     bundle_id: z.coerce.number().int().positive('bundle_id must be a positive integer').optional(),
@@ -178,6 +179,9 @@ module.exports = {
         ])
         .optional(),
       federation_name: z.string().optional().nullable(),
+      show_location: z.boolean().optional(),
+      show_farm_address: z.boolean().optional(),
+      show_coordinates: z.boolean().optional(),
     })
   ),
 
@@ -268,9 +272,11 @@ module.exports = {
 
   verify2FA: validate(
     z.object({
-      secret: z.string().min(1, 'secret is required'),
       code: z.string().regex(/^\d{6}$/, 'code must be a 6-digit number'),
-      backupCodes: z.array(z.string()).min(1, 'at least one backup code is required'),
+      backupCodes: z
+        .array(z.string())
+        .min(1, 'at least one backup code is required')
+        .max(10, 'at most 10 backup codes are allowed'),
     })
   ),
 };

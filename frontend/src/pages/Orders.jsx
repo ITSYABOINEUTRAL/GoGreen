@@ -6,6 +6,7 @@ import { useAuth } from '../context/AuthContext';
 import Spinner from '../components/Spinner';
 import { useNetwork } from '../context/NetworkContext';
 import { ALL_STATUSES, STATUS_ICON, STATUS_STYLE, getTimeline } from '../utils/orderStatus';
+import CarbonCertificateButton from '../components/CarbonCertificateButton';
 
 const FILTER_TABS = ['all', ...ALL_STATUSES];
 
@@ -201,6 +202,7 @@ export default function Orders() {
   const [exportError, setExportError] = useState(null);
   const [receiptError, setReceiptError] = useState({});
   const [cancelingId, setCancelingId] = useState(null);
+  const [pendingCancelId, setPendingCancelId] = useState(null);
   const [cancelError, setCancelError] = useState('');
   const [reorderingId, setReorderingId] = useState(null);
   const [reorderMessage, setReorderMessage] = useState('');
@@ -286,7 +288,12 @@ export default function Orders() {
   }
 
   async function handleCancel(orderId) {
-    if (!window.confirm('Cancel this unpaid order? Paid orders must use the return or refund flow.')) return;
+    if (pendingCancelId !== orderId) {
+      setCancelError('');
+      setPendingCancelId(orderId);
+      return;
+    }
+    setPendingCancelId(null);
     setCancelingId(orderId); setCancelError('');
     try { await api.cancelOrder(orderId); await load(); }
     catch (e) { setCancelError(e.message || 'This order could not be cancelled.'); }
@@ -648,10 +655,18 @@ export default function Orders() {
                         Fulfilled {o.fulfilled_quantity} of {o.quantity}; {Math.max(0, Number(o.quantity) - Number(o.fulfilled_quantity))} remaining
                       </div>}
                       <FulfillmentTimeline orderId={o.id} />
+                      {o.status === 'delivered' && <CarbonCertificateButton orderId={o.id} />}
                       {user?.role === 'buyer' && <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-                        {o.status === 'pending' && <button type="button" disabled={cancelingId === o.id} onClick={() => handleCancel(o.id)}>
-                          {cancelingId === o.id ? 'Cancelling…' : 'Cancel unpaid order'}
-                        </button>}
+                        {o.status === 'pending' && (pendingCancelId === o.id ? (
+                          <span style={{ display: 'inline-flex', gap: 4 }}>
+                            <button type="button" disabled={cancelingId === o.id} onClick={() => handleCancel(o.id)}>
+                              {cancelingId === o.id ? 'Cancelling…' : 'Confirm cancellation'}
+                            </button>
+                            <button type="button" disabled={cancelingId === o.id} onClick={() => setPendingCancelId(null)}>Keep order</button>
+                          </span>
+                        ) : (
+                          <button type="button" onClick={() => handleCancel(o.id)}>Cancel unpaid order</button>
+                        ))}
                         {!['failed', 'cancelled'].includes(o.status) && <button type="button" disabled={reorderingId === o.id} onClick={() => handleReorder(o)}>
                           {reorderingId === o.id ? 'Adding…' : 'Reorder'}
                         </button>}
@@ -688,7 +703,7 @@ export default function Orders() {
                       ) : null}
                       {o.fulfillment_method && <div style={{ fontSize: 12, color: '#555', marginTop: 6 }}>
                         {o.fulfillment_method === 'pickup' ? 'Pickup' : `Delivery${Number(o.delivery_fee || 0) > 0 ? ` · ${Number(o.delivery_fee).toFixed(2)} XLM fee` : ''}`}
-                        {o.delivery_window_starts_at ? ` · ${new Date(o.delivery_window_starts_at).toLocaleString()} – ${new Date(o.delivery_window_ends_at).toLocaleTimeString()}` : ''}
+                        {orderDeliverySlot(o) && ` · ${orderDeliverySlot(o)}`}
                       </div>}
                       {o.substitution_policy && o.substitution_policy !== 'none' && <div style={{ fontSize: 12, color: '#555', marginTop: 4 }}>
                         Substitution preference: {o.substitution_policy === 'contact' ? 'contact me for approval' : `approved replacement: ${o.substitution_product_name || `product #${o.substitution_product_id}`}`}
@@ -930,6 +945,7 @@ export default function Orders() {
                 <div>
                   <div style={s.name}>{o.bundle_name}</div>
                   {o.bundle_description && <div style={s.meta}>{o.bundle_description}</div>}
+                  {orderDeliverySlot(o) && <div style={s.meta}>Delivery · {orderDeliverySlot(o)}</div>}
                   <div style={s.meta}>
                     {new Date(o.created_at).toLocaleDateString(undefined, {
                       year: 'numeric',

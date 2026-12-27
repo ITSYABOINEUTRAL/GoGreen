@@ -1,0 +1,2 @@
+-- Undo: 034_product_image_alt_text
+-- SQLite cannot drop columns directly; product_images.alt_text is kept on rollback.

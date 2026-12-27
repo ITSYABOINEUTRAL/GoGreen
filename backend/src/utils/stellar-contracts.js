@@ -410,7 +410,7 @@ async function invokeEscrowContract({ action, senderSecret, orderId, buyerPublic
  * (read-only — no transaction is submitted). Returns `null` when the record does
  * not exist on-chain so callers can respond with a 404.
  * @param {number|string} orderId
- * @returns {Promise<null | { status: string, buyer: string|null, farmer: string|null, amount: number|null, timeoutUnix: number|null, escrowAddress: string, lastUpdatedLedger: number|null }>}
+ * @returns {Promise<null | { status: string, buyer: string|null, farmer: string|null, amount: number|null, timeoutUnix: number|null, disputeOpenedUnix: number|null, escrowAddress: string, lastUpdatedLedger: number|null }>}
  */
 async function getEscrowState(orderId) {
   const contractId = config.sorobanEscrowContractId;
@@ -438,6 +438,8 @@ async function getEscrowState(orderId) {
   const amountRaw = data.amount ?? data.amount_stroops ?? null;
   const amount = amountRaw == null ? null : Number(amountRaw) / 10_000_000;
   const timeoutUnix = data.timeout ?? data.timeout_unix ?? data.timeout_at ?? null;
+  const disputeOpenedUnix =
+    data.dispute_opened_at ?? data.disputeOpenedAt ?? data.dispute_opened ?? null;
 
   return {
     status: data.status != null ? String(data.status) : 'unknown',
@@ -445,6 +447,7 @@ async function getEscrowState(orderId) {
     farmer: data.farmer ?? null,
     amount,
     timeoutUnix: timeoutUnix != null ? Number(timeoutUnix) : null,
+    disputeOpenedUnix: disputeOpenedUnix != null ? Number(disputeOpenedUnix) : null,
     escrowAddress: contractId,
     lastUpdatedLedger: data.last_updated_ledger ?? null,
   };
@@ -527,6 +530,60 @@ async function recordCarbonOffset({ orderId, kgCo2, verifierPublicKey, verifierS
     verifierTxHash: verifierAuthorization.hash,
     txHash: record.hash,
   };
+}
+
+/**
+ * Retire a recorded carbon offset so a certificate can be issued for it (#422).
+ * The contract allows one retirement per record, signed by the platform admin.
+ * @param {{ orderId: number|string, project: string, methodology: string }} params
+ * @returns {Promise<{ contractId: string, txHash: string }>}
+ */
+async function retireCarbonOffset({ orderId, project, methodology }) {
+  const contractId = process.env.SOROBAN_CARBON_OFFSET_CONTRACT_ID;
+  const adminSecret = process.env.CARBON_OFFSET_ADMIN_SECRET;
+  if (!contractId) throw new Error('SOROBAN_CARBON_OFFSET_CONTRACT_ID is not configured');
+  if (!adminSecret) throw new Error('CARBON_OFFSET_ADMIN_SECRET is not configured');
+
+  const numericOrderId = Number(orderId);
+  if (!Number.isSafeInteger(numericOrderId) || numericOrderId < 0) {
+    throw new Error('orderId must be a non-negative safe integer');
+  }
+  const projectName = String(project ?? '').trim();
+  const methodologyVersion = String(methodology ?? '').trim();
+  if (!projectName) throw new Error('project is required to retire an offset');
+  if (!methodologyVersion) throw new Error('methodology is required to retire an offset');
+
+  const result = await invokeContract({
+    contractId,
+    method: 'retire_offset',
+    args: [
+      { type: 'u64', value: numericOrderId },
+      { type: 'string', value: projectName },
+      { type: 'string', value: methodologyVersion },
+    ],
+    signerSecret: adminSecret,
+  });
+
+  return { contractId, txHash: result.hash };
+}
+
+/**
+ * Read the retirement record for an order. Returns null when the offset has not
+ * been retired (or was voided).
+ */
+async function getCarbonRetirement(orderId) {
+  const contractId = process.env.SOROBAN_CARBON_OFFSET_CONTRACT_ID;
+  if (!contractId) throw new Error('SOROBAN_CARBON_OFFSET_CONTRACT_ID is not configured');
+
+  const sim = await simulateContractCall(contractId, 'get_retirement', [
+    { type: 'u64', value: Number(orderId) },
+  ]);
+  if (!sim.success) {
+    const error = new Error(`Failed to read carbon retirement: ${sim.error || 'simulation failed'}`);
+    error.code = 'carbon_retirement_read_failed';
+    throw error;
+  }
+  return sim.result ?? null;
 }
 
 async function getCarbonOffset(orderId) {
@@ -833,7 +890,9 @@ module.exports = {
   getEscrowState,
   invokeContract,
   recordCarbonOffset,
+  retireCarbonOffset,
   getCarbonOffset,
+  getCarbonRetirement,
   simulateContract,
   getContractABI,
   analyzeContractFees,

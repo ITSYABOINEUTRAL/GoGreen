@@ -1,4 +1,5 @@
 const router = require('express').Router();
+const jwt = require('jsonwebtoken');
 const db = require('../db/schema');
 const auth = require('../middleware/auth');
 const validate = require('../middleware/validate');
@@ -8,12 +9,28 @@ const crypto = require('crypto');
 const { webhookMiddleware } = require('../services/webhookVerify');
 const { rewriteImageUrl } = require('../utils/cdn');
 
-// Required verification/fulfillment fields are always public; optional contact and
-// location fields are gated by the farmer's disclosure flags.
 const PUBLIC_FIELDS =
   'u.id, u.name, u.bio, u.location, u.avatar_url, u.created_at, u.latitude, u.longitude, u.farm_address, u.verification_status, u.preparation_lead_time_hours, u.timezone, u.show_location, u.show_farm_address, u.show_coordinates';
 
-// Build the buyer-facing view of a farmer row, applying disclosure flags.
+function optionalAuth(req, _res, next) {
+  const token = req.headers.authorization?.split(' ')[1];
+  if (!token) return next();
+
+  try {
+    req.user = jwt.verify(token, process.env.JWT_SECRET, { clockTolerance: 30 });
+  } catch (_e) {
+    // A public profile stays public when the token is absent or invalid.
+  }
+  return next();
+}
+
+function parseBool(value, fallback = false) {
+  if (value === undefined || value === null) return fallback;
+  if (typeof value === 'boolean') return value;
+  if (typeof value === 'number') return value === 1;
+  return ['1', 'true', 't', 'yes', 'y', 'on'].includes(String(value).trim().toLowerCase());
+}
+
 function toPublicProfile(row) {
   const {
     verification_status,
@@ -22,11 +39,9 @@ function toPublicProfile(row) {
     show_coordinates,
     ...farmer
   } = row;
-  const showLocation = show_location === undefined || show_location === null ? true : Boolean(show_location);
-  const showFarmAddress =
-    show_farm_address === undefined || show_farm_address === null ? true : Boolean(show_farm_address);
-  const showCoordinates =
-    show_coordinates === undefined || show_coordinates === null ? true : Boolean(show_coordinates);
+  const showLocation = show_location == null ? true : parseBool(show_location);
+  const showFarmAddress = show_farm_address == null ? true : parseBool(show_farm_address);
+  const showCoordinates = show_coordinates == null ? true : parseBool(show_coordinates);
 
   return {
     ...farmer,
@@ -37,6 +52,203 @@ function toPublicProfile(row) {
     verified: verification_status === 'verified',
   };
 }
+
+function requestedNotifySetting(body, fallback = false) {
+  const keys = [
+    'notify_listings',
+    'notifyListings',
+    'notify',
+    'notifications_enabled',
+    'notificationsEnabled',
+  ];
+  const source = body || {};
+  for (const key of keys) {
+    if (Object.prototype.hasOwnProperty.call(source, key)) return parseBool(source[key], fallback);
+  }
+  return fallback;
+}
+
+function hasNotifySetting(body) {
+  return [
+    'notify_listings',
+    'notifyListings',
+    'notify',
+    'notifications_enabled',
+    'notificationsEnabled',
+  ].some((key) => Object.prototype.hasOwnProperty.call(body || {}, key));
+}
+
+function dbBool(value) {
+  return db.isPostgres ? value : Number(value);
+}
+
+function followState(isFollowing = false, notifyListings = false) {
+  return {
+    isFollowing,
+    notifyListings,
+    is_following: isFollowing,
+    notify_listings: notifyListings,
+  };
+}
+
+// GET /api/farmers/following — the signed-in buyer's manageable following list
+router.get('/following', auth, async (req, res) => {
+  if (req.user.role !== 'buyer')
+    return err(res, 403, 'Only buyers can follow farmers', 'forbidden');
+
+  const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+  const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 20));
+  const offset = (page - 1) * limit;
+
+  const { rows: countRows } = await db.query(
+    `SELECT COUNT(*) AS count FROM farmer_follows ff
+     JOIN users u ON u.id = ff.farmer_id
+     WHERE ff.follower_id = $1 AND u.role = 'farmer'`,
+    [req.user.id]
+  );
+  const total = parseInt(countRows[0]?.count || 0, 10);
+
+  const { rows } = await db.query(
+    `SELECT ff.farmer_id, ff.notify_listings, ff.created_at AS followed_at,
+            u.id, u.name, u.bio, u.location, u.avatar_url, u.verification_status
+     FROM farmer_follows ff
+     JOIN users u ON u.id = ff.farmer_id
+     WHERE ff.follower_id = $1 AND u.role = 'farmer'
+     ORDER BY ff.created_at DESC
+     LIMIT $2 OFFSET $3`,
+    [req.user.id, limit, offset]
+  );
+
+  const data = rows.map((row) => ({
+    id: row.farmer_id,
+    farmer_id: row.farmer_id,
+    name: row.name,
+    bio: row.bio,
+    location: row.location,
+    avatar_url: row.avatar_url,
+    verified: row.verification_status === 'verified',
+    notify_listings: parseBool(row.notify_listings),
+    notifyListings: parseBool(row.notify_listings),
+    followed_at: row.followed_at,
+  }));
+
+  res.json({
+    success: true,
+    data,
+    total,
+    page,
+    limit,
+    totalPages: Math.ceil(total / limit),
+  });
+});
+
+// GET /api/farmers/:id/follow — a buyer's follow state, without follower emails
+router.get('/:id/follow', optionalAuth, async (req, res) => {
+  const state = followState();
+  if (req.user?.role !== 'buyer') return res.json({ success: true, ...state });
+
+  const { rows } = await db.query(
+    'SELECT notify_listings FROM farmer_follows WHERE follower_id = $1 AND farmer_id = $2',
+    [req.user.id, req.params.id]
+  );
+  if (rows[0]) {
+    Object.assign(state, followState(true, parseBool(rows[0].notify_listings)));
+  }
+  res.json({ success: true, ...state });
+});
+
+// POST /api/farmers/:id/follow — follow a farmer (idempotent)
+router.post('/:id/follow', auth, async (req, res) => {
+  if (req.user.role !== 'buyer')
+    return err(res, 403, 'Only buyers can follow farmers', 'forbidden');
+
+  const { rows: farmers } = await db.query(
+    "SELECT id FROM users WHERE id = $1 AND role = 'farmer'",
+    [req.params.id]
+  );
+  if (!farmers[0]) return err(res, 404, 'Farmer not found', 'not_found');
+
+  const notifyListings = requestedNotifySetting(req.body);
+  await db.query(
+    `INSERT INTO farmer_follows (follower_id, farmer_id, notify_listings)
+     VALUES ($1, $2, $3)
+     ON CONFLICT (follower_id, farmer_id)
+     DO UPDATE SET notify_listings = EXCLUDED.notify_listings
+     RETURNING follower_id, farmer_id, notify_listings`,
+    [req.user.id, req.params.id, dbBool(notifyListings)]
+  );
+
+  res.json({
+    success: true,
+    message: 'Following farmer',
+    data: { farmerId: Number(req.params.id), ...followState(true, notifyListings) },
+  });
+});
+
+// PATCH /api/farmers/:id/follow — update new-listing notification preference
+router.patch('/:id/follow', auth, async (req, res) => {
+  if (req.user.role !== 'buyer')
+    return err(res, 403, 'Only buyers can follow farmers', 'forbidden');
+  if (!hasNotifySetting(req.body))
+    return err(res, 400, 'notify_listings is required', 'validation_error');
+
+  const notifyListings = requestedNotifySetting(req.body);
+  const { rows } = await db.query(
+    `UPDATE farmer_follows SET notify_listings = $3
+     WHERE follower_id = $1 AND farmer_id = $2
+     RETURNING follower_id, farmer_id, notify_listings`,
+    [req.user.id, req.params.id, dbBool(notifyListings)]
+  );
+  if (!rows[0]) return err(res, 404, 'Follow not found', 'not_found');
+
+  res.json({
+    success: true,
+    message: 'Follow preferences updated',
+    data: { farmerId: Number(req.params.id), ...followState(true, notifyListings) },
+  });
+});
+
+// DELETE /api/farmers/:id/follow — unfollow a farmer (idempotent)
+router.delete('/:id/follow', auth, async (req, res) => {
+  if (req.user.role !== 'buyer')
+    return err(res, 403, 'Only buyers can follow farmers', 'forbidden');
+
+  await db.query('DELETE FROM farmer_follows WHERE follower_id = $1 AND farmer_id = $2', [
+    req.user.id,
+    req.params.id,
+  ]);
+
+  res.json({
+    success: true,
+    message: 'Unfollowed farmer',
+    data: { farmerId: Number(req.params.id), ...followState() },
+  });
+});
+
+// GET /api/farmers/:id
+router.get('/:id', optionalAuth, async (req, res) => {
+  const profile = await loadPublicProfile(req.params.id);
+  if (!profile) return err(res, 404, 'Farmer not found', 'not_found');
+
+  let followStateForBuyer = followState();
+  if (req.user?.role === 'buyer') {
+    const { rows: followRows } = await db.query(
+      'SELECT notify_listings FROM farmer_follows WHERE follower_id = $1 AND farmer_id = $2',
+      [req.user.id, req.params.id]
+    );
+    if (followRows[0]) {
+      followStateForBuyer = followState(true, parseBool(followRows[0].notify_listings));
+    }
+  }
+
+  res.json({
+    success: true,
+    data: {
+      ...profile,
+      ...followStateForBuyer,
+    },
+  });
+});
 
 async function loadPublicProfile(id) {
   const { rows } = await db.query(
@@ -56,22 +268,17 @@ async function loadPublicProfile(id) {
      WHERE cm.user_id = $1`,
     [id]
   );
-  const listingsWithImages = listings.map((l) => ({ ...l, image_url: rewriteImageUrl(l.image_url) }));
+  const listingsWithImages = listings.map((listing) => ({
+    ...listing,
+    image_url: rewriteImageUrl(listing.image_url),
+  }));
   return { ...toPublicProfile(rows[0]), cooperatives, listings: listingsWithImages };
 }
 
-// GET /api/farmers/:id
-router.get('/:id', async (req, res) => {
-  const profile = await loadPublicProfile(req.params.id);
-  if (!profile) return err(res, 404, 'Farmer not found', 'not_found');
-  res.json({ success: true, data: profile });
-});
-
-// GET /api/farmers/me/preview — buyer-view storefront preview for the authenticated farmer
 router.get('/me/preview', auth, async (req, res) => {
-  if (req.user.role !== 'farmer')
+  if (req.user.role !== 'farmer') {
     return err(res, 403, 'Only farmers can preview a farmer profile', 'forbidden');
-
+  }
   const profile = await loadPublicProfile(req.user.id);
   if (!profile) return err(res, 404, 'Farmer not found', 'not_found');
   res.json({ success: true, data: profile });
@@ -93,21 +300,16 @@ router.patch('/me', auth, validate.farmerProfile, async (req, res) => {
     show_location,
     show_farm_address,
     show_coordinates,
-  } = req.body;
+  } =
+    req.body;
   const updates = [];
   const params = [];
 
-  if (show_location !== undefined) {
-    updates.push(`show_location = $${params.length + 1}`);
-    params.push(Boolean(show_location));
-  }
-  if (show_farm_address !== undefined) {
-    updates.push(`show_farm_address = $${params.length + 1}`);
-    params.push(Boolean(show_farm_address));
-  }
-  if (show_coordinates !== undefined) {
-    updates.push(`show_coordinates = $${params.length + 1}`);
-    params.push(Boolean(show_coordinates));
+  for (const [field, value] of Object.entries({ show_location, show_farm_address, show_coordinates })) {
+    if (value !== undefined) {
+      updates.push(`${field} = $${params.length + 1}`);
+      params.push(dbBool(value));
+    }
   }
 
   if (bio !== undefined) {
@@ -172,7 +374,7 @@ router.patch('/me', auth, validate.farmerProfile, async (req, res) => {
     `SELECT ${PUBLIC_FIELDS}, federation_name FROM users u WHERE u.id = $1`,
     [req.user.id]
   );
-  res.json({ success: true, data: rows[0] });
+  res.json({ success: true, data: toPublicProfile(rows[0]) });
 });
 
 // GET /api/farmers/me/onboarding — guided onboarding checklist derived from persisted state

@@ -322,6 +322,10 @@ export const api = {
   saveFulfillmentSettings: (body) => request('/delivery-windows/settings', { method: 'PUT', body }),
   getDeliveryWindows: (farmerId) => request(`/delivery-windows?farmer_id=${encodeURIComponent(farmerId)}`),
   createDeliveryWindow: (body) => request('/delivery-windows', { method: 'POST', body }),
+  getMyDeliveryWindows: () => request('/delivery-windows/mine'),
+  updateDeliveryWindow: (id, body) => request(`/delivery-windows/${id}`, { method: 'PATCH', body }),
+  reserveDeliverySlot: (windowId) => request(`/delivery-windows/${windowId}/reservations`, { method: 'POST' }),
+  releaseDeliverySlot: (reservationId) => request(`/delivery-windows/reservations/${reservationId}`, { method: 'DELETE' }),
   getNetwork: () => request('/network'),
   register: (body) => request('/auth/register', { method: 'POST', body }),
   login: (body) => request('/auth/login', { method: 'POST', body }),
@@ -332,6 +336,7 @@ export const api = {
   getCurrentUser: () => request('/auth/me'),
 
   getProducts: (filters = {}) => request(`/products${toQs(filters)}`),
+  getProductCarbon: (id, coords = {}) => request(`/products/${id}/carbon${toQs(coords)}`),
   getCart: () => request('/cart'),
   setCartItem: (productId, quantity) => request(`/cart/items/${productId}`, { method: 'PUT', body: { quantity } }),
   removeCartItem: (productId) => request(`/cart/items/${productId}`, { method: 'DELETE' }),
@@ -340,6 +345,9 @@ export const api = {
   getCategories: () => request('/products/categories'),
   getProduct: (id, options) => request(`/products/${id}`, options),
   getProductVariants: (id) => request(`/products/${id}/variants`),
+  getProductCarbon: (id) => request(`/products/${id}/carbon`),
+  getCarbonInputs: () => request('/carbon-inputs'),
+  saveCarbonInputs: (body) => request('/carbon-inputs', { method: 'PUT', body }),
   createProductVariant: (id, body) => request(`/products/${id}/variants`, { method: 'POST', body }),
   updateProductVariant: (id, variantId, body) => request(`/products/${id}/variants/${variantId}`, { method: 'PATCH', body }),
   deactivateProductVariant: (id, variantId) => request(`/products/${id}/variants/${variantId}`, { method: 'DELETE' }),
@@ -368,7 +376,7 @@ export const api = {
   getBundles: () => request('/bundles'),
   createBundle: (body) => request('/bundles', { method: 'POST', body }),
   deleteBundle: (id) => request(`/bundles/${id}`, { method: 'DELETE' }),
-  purchaseBundle: (bundle_id) => request('/bundles/purchase', { method: 'POST', body: { bundle_id } }),
+  purchaseBundle: (bundle_id, fulfillment = {}) => request('/bundles/purchase', { method: 'POST', body: { bundle_id, ...fulfillment } }),
   getBundleOrders: () => request('/bundles/orders'),
 
   // Price tiers
@@ -416,14 +424,15 @@ export const api = {
       headers: { 'X-Idempotency-Key': requireIdempotencyKey(idempotencyKey) },
     }),
   getOrders: (params = {}) => request(`/orders${toQs(params)}`),
+  issueCarbonCertificate: (orderId) => request(`/orders/${orderId}/carbon-certificate`, { method: 'POST' }),
+  getCertificate: (reference) => request(`/certificates/${encodeURIComponent(reference)}`),
+  verifyCertificate: (reference) => request(`/certificates/${encodeURIComponent(reference)}/verify`),
   getSales: (params = {}) => request(`/orders/sales${toQs(params)}`),
   updateOrderStatus: (id, status) => request(`/orders/${id}/status`, { method: 'PATCH', body: { status } }),
   cancelOrder: (id) => request(`/orders/${id}/cancel`, { method: 'POST' }),
   updateFulfilledQuantity: (id, fulfilled_quantity) => request(`/orders/${id}/fulfillment`, { method: 'PATCH', body: { fulfilled_quantity } }),
   createFulfillmentEvent: (id, body) => request(`/orders/${id}/fulfillment-events`, { method: 'POST', body }),
   getFulfillmentEvents: (id) => request(`/orders/${id}/fulfillment-events`),
-  getCart: () => request('/cart'),
-  setCartItem: (productId, quantity) => request(`/cart/items/${productId}`, { method: 'PUT', body: { quantity } }),
 
   fundEscrow: (orderId) => request(`/orders/${orderId}/escrow`, { method: 'POST' }),
   claimEscrow: (orderId) => request(`/orders/${orderId}/claim`, { method: 'POST' }),
@@ -486,6 +495,20 @@ export const api = {
   getUnreadMessageCount: () => request('/messages/unread-count'),
 
   getFarmer: (id) => request(`/farmers/${id}`),
+  getFarmerFollowStatus: (farmerId) => request(`/farmers/${encodeURIComponent(farmerId)}/follow`),
+  followFarmer: (farmerId, notifyListings = false) =>
+    request(`/farmers/${encodeURIComponent(farmerId)}/follow`, {
+      method: 'POST',
+      body: { notify_listings: Boolean(notifyListings) },
+    }),
+  unfollowFarmer: (farmerId) =>
+    request(`/farmers/${encodeURIComponent(farmerId)}/follow`, { method: 'DELETE' }),
+  updateFarmerFollowPreferences: (farmerId, notifyListings) =>
+    request(`/farmers/${encodeURIComponent(farmerId)}/follow`, {
+      method: 'PATCH',
+      body: { notify_listings: Boolean(notifyListings) },
+    }),
+  getFollowingFarmers: (params = {}) => request(`/farmers/following${toQs(params)}`),
   updateProfile: (body) => request('/auth/me', { method: 'PATCH', body }),
   updateFarmerProfile: (body) => request('/farmers/me', { method: 'PATCH', body }),
 
@@ -522,6 +545,7 @@ export const api = {
   getAnalytics: () => request('/analytics/farmer'),
   getForecast: () => request('/analytics/farmer/forecast'),
   getWaitlistAnalytics: () => request('/analytics/farmer/waitlist'),
+  getCarbonSummary: () => request('/analytics/farmer/carbon'),
 
 
   createAddress: (body) => request('/addresses', { method: 'POST', body }),
@@ -544,6 +568,8 @@ export const api = {
   adminGetStats: () => request('/admin/stats'),
   adminGetDisputes: () => request('/disputes'),
   adminResolveDispute: (id, body) => request(`/disputes/${id}/resolve`, { method: 'PATCH', body }),
+  getMyDisputes: () => request('/disputes/mine'),
+  cancelDispute: (id) => request(`/disputes/${id}/cancel`, { method: 'PATCH' }),
   adminGetContracts: (qs = '') => request(`/admin/contracts${qs}`),
   adminRegisterContract: (body) => request('/admin/contracts', { method: 'POST', body }),
   adminDeployContract: (formData) => request('/admin/contracts/deploy', { method: 'POST', body: formData }),
@@ -556,6 +582,7 @@ export const api = {
   adminRevokeContractAcl: (registryId, address) => request(`/admin/contracts/${registryId}/acl/${encodeURIComponent(address)}`, { method: 'DELETE' }),
   adminCompareContractVersions: (registryId, v1, v2) =>
     request(`/admin/contracts/${registryId}/compare?v1=${encodeURIComponent(v1)}&v2=${encodeURIComponent(v2)}`),
+  adminGetContractVersions: (network) => request(`/admin/contract-versions${network ? `?network=${encodeURIComponent(network)}` : ''}`),
   adminGetContractAlerts: (acknowledged) => request(`/admin/contract-alerts${acknowledged !== undefined ? `?acknowledged=${acknowledged}` : ''}`),
   adminAcknowledgeContractAlert: (id) => request(`/admin/contract-alerts/${id}/acknowledge`, { method: 'PATCH' }),
   adminGetContractInvocations: (registryId, params = {}) => request(`/admin/contracts/${registryId}/invocations${toQs(params)}`),
@@ -648,6 +675,8 @@ export const api = {
     request(`/harvest-plans/${id}/draft-listing`, { method: 'POST', body: { price } }),
   withdrawFunds: (destination, amount) => request('/wallet/withdraw', { method: 'POST', body: { destination, amount } }),
   getContractEvents: (contractId, params = {}) => request(`/contracts/${contractId}/events${toQs(params)}`),
+  simulateContractCall: (body) => request('/contract-simulations', { method: 'POST', body }),
+  validateContractSimulation: (body) => request('/contract-simulations/validate', { method: 'POST', body }),
 
   // Subscriptions
   getSubscriptions: () => request('/subscriptions'),
@@ -659,6 +688,15 @@ export const api = {
   getPushPublicKey: () => request('/notifications/vapid-public-key'),
   subscribePush: (subscription) => request('/notifications/subscribe', { method: 'POST', body: { subscription } }),
   unsubscribePush: () => request('/notifications/subscribe', { method: 'DELETE' }),
+  getNotifications: (params = {}) => request(`/notifications${toQs(params)}`),
+  getNotificationPreferences: () => request('/notifications/preferences'),
+  updateNotificationPreferences: (farmerListingNotifications) =>
+    request('/notifications/preferences', {
+      method: 'PATCH',
+      body: { farmer_listing_notifications: Boolean(farmerListingNotifications) },
+    }),
+  markNotificationRead: (id) => request(`/notifications/${encodeURIComponent(id)}/read`, { method: 'PATCH' }),
+  markAllNotificationsRead: () => request('/notifications/read-all', { method: 'PATCH' }),
   // Product import (AgroAPI / JSON)
   importProductsPreview: (products) => request('/products/import', { method: 'POST', body: { products } }),
   importProductsConfirm: (products) => request('/products/import/confirm', { method: 'POST', body: { products } }),
@@ -676,6 +714,41 @@ export const api = {
   initiateCoopTx: (id, body) => request(`/cooperatives/${id}/transactions`, { method: 'POST', body }),
   signPendingTx: (txId) => request(`/cooperatives/transactions/${txId}/sign`, { method: 'POST' }),
   getPendingTxs: (coopId) => request(`/cooperatives/${coopId}/pending`),
+  getMembershipChanges: (coopId) => request(`/cooperatives/${coopId}/membership-changes`),
+  getMembershipChange: (coopId, changeId) =>
+    request(`/cooperatives/${coopId}/membership-changes/${changeId}`),
+  createMembershipChange: (coopId, body) =>
+    request(`/cooperatives/${coopId}/membership-changes`, { method: 'POST', body }),
+  approveMembershipChange: (coopId, changeId) =>
+    request(`/cooperatives/${coopId}/membership-changes/${changeId}/approve`, { method: 'POST' }),
+  executeMembershipChange: (coopId, changeId, body) =>
+    request(`/cooperatives/${coopId}/membership-changes/${changeId}/execute`, { method: 'POST', body }),
+  getCooperativeProposals: (coopId, status) =>
+    request(`/cooperatives/${coopId}/proposals${status ? `?status=${encodeURIComponent(status)}` : ''}`),
+  getCooperativeProposal: (coopId, proposalId) =>
+    request(`/cooperatives/${coopId}/proposals/${proposalId}`),
+  createCooperativeProposal: (coopId, body) =>
+    request(`/cooperatives/${coopId}/proposals`, { method: 'POST', body }),
+  voteCooperativeProposal: (coopId, proposalId, body) =>
+    request(`/cooperatives/${coopId}/proposals/${proposalId}/vote`, { method: 'POST', body }),
+  executeCooperativeProposal: (coopId, proposalId, body) =>
+    request(`/cooperatives/${coopId}/proposals/${proposalId}/execute`, { method: 'POST', body }),
+  getCooperativeFeeRules: (coopId) => request(`/cooperatives/${coopId}/fee-rules`),
+  proposeCooperativeFeeRule: (coopId, body) =>
+    request(`/cooperatives/${coopId}/fee-rules`, { method: 'POST', body }),
+  approveCooperativeFeeRule: (coopId, ruleId) =>
+    request(`/cooperatives/${coopId}/fee-rules/${ruleId}/approve`, { method: 'POST' }),
+  getCooperativeSettlements: (coopId) => request(`/cooperatives/${coopId}/settlements`),
+  createCooperativeSettlement: (coopId, body) =>
+    request(`/cooperatives/${coopId}/settlements`, { method: 'POST', body }),
+  getCooperativeSettlement: (coopId, settlementId) =>
+    request(`/cooperatives/${coopId}/settlements/${settlementId}`),
+  getCooperativeGovernance: (coopId) => request(`/cooperatives/${coopId}/governance`),
+  previewCooperativeGovernance: (coopId, body) =>
+    request(`/cooperatives/${coopId}/governance/preview`, { method: 'POST', body }),
+  updateCooperativeGovernance: (coopId, body) =>
+    request(`/cooperatives/${coopId}/governance`, { method: 'PUT', body }),
+  getCooperativeGovernanceHistory: (coopId) => request(`/cooperatives/${coopId}/governance/history`),
   // Coupons
   getMyCoupons: () => request('/coupons'),
   createCoupon: (body) => request('/coupons', { method: 'POST', body }),
