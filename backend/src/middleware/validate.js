@@ -179,6 +179,9 @@ module.exports = {
         ])
         .optional(),
       federation_name: z.string().optional().nullable(),
+      show_location: z.boolean().optional(),
+      show_farm_address: z.boolean().optional(),
+      show_coordinates: z.boolean().optional(),
     })
   ),
 

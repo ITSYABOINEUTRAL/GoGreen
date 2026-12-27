@@ -1,0 +1,2 @@
+-- Undo: 036_farmer_profile_visibility
+-- SQLite cannot drop columns directly; visibility flags are kept on rollback.

@@ -88,25 +88,25 @@ async function createBackup(options = {}) {
   try {
     const timestamp = new Date().toISOString().split('T')[0]; // YYYY-MM-DD format
     const backupsDir = options.backupsDir || path.join(__dirname, '../backups');
-    
+
     // Ensure backups directory exists
     if (!fs.existsSync(backupsDir)) {
       fs.mkdirSync(backupsDir, { recursive: true });
       logger.info('Created backups directory');
     }
-    
+
     // Determine database file path
     const dbPath = options.dbPath || databasePath();
     if (!fs.existsSync(dbPath)) {
       throw new Error(`Database file not found: ${dbPath}`);
     }
-    
+
     const backupFileName = `market-${timestamp}.db`;
     const backupPath = path.join(backupsDir, backupFileName);
-    
+
     // Copy database file
     fs.copyFileSync(dbPath, backupPath);
-    
+
     // Encrypt the backup before it leaves the host; remove the plaintext copy
     const encryptedPath = `${backupPath}.enc`;
     const encryptedTempPath = `${encryptedPath}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`;
@@ -124,16 +124,16 @@ async function createBackup(options = {}) {
       throw encryptionError;
     }
     fs.unlinkSync(backupPath);
-    
+
     logger.info(`Database backup created and encrypted: ${path.basename(encryptedPath)}`);
-    
+
     // Prune expired backups, always keeping the most recent valid recovery point
     await cleanupOldBackups(backupsDir);
-    
+
     console.log(`Backup created successfully: ${path.basename(encryptedPath)}`);
     console.log(`Location: ${encryptedPath}`);
     return encryptedPath;
-    
+
   } catch (error) {
     logger.error('Backup failed:', { error: error.message });
     console.error('Backup failed:', error.message);
@@ -154,15 +154,15 @@ async function cleanupOldBackups(backupsDir, options = {}) {
         mtime: fs.statSync(path.join(backupsDir, file)).mtime
       }))
       .sort((a, b) => b.mtime - a.mtime); // Sort by modification time, newest first
-    
+
     // Never delete the most recent valid recovery point
     const filesToDelete = backupFiles.slice(1).filter(file => file.mtime.getTime() < cutoff);
-    
+
     for (const file of filesToDelete) {
       fs.unlinkSync(file.path);
       logger.info(`Deleted expired backup: ${file.name}`);
     }
-    
+
     if (filesToDelete.length) {
       console.log(`Cleaned up ${filesToDelete.length} expired backup(s)`);
     }

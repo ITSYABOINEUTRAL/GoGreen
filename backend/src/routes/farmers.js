@@ -10,7 +10,7 @@ const { webhookMiddleware } = require('../services/webhookVerify');
 const { rewriteImageUrl } = require('../utils/cdn');
 
 const PUBLIC_FIELDS =
-  'u.id, u.name, u.bio, u.location, u.avatar_url, u.created_at, u.latitude, u.longitude, u.farm_address, u.verification_status, u.preparation_lead_time_hours, u.timezone';
+  'u.id, u.name, u.bio, u.location, u.avatar_url, u.created_at, u.latitude, u.longitude, u.farm_address, u.verification_status, u.preparation_lead_time_hours, u.timezone, u.show_location, u.show_farm_address, u.show_coordinates';
 
 function optionalAuth(req, _res, next) {
   const token = req.headers.authorization?.split(' ')[1];
@@ -29,6 +29,28 @@ function parseBool(value, fallback = false) {
   if (typeof value === 'boolean') return value;
   if (typeof value === 'number') return value === 1;
   return ['1', 'true', 't', 'yes', 'y', 'on'].includes(String(value).trim().toLowerCase());
+}
+
+function toPublicProfile(row) {
+  const {
+    verification_status,
+    show_location,
+    show_farm_address,
+    show_coordinates,
+    ...farmer
+  } = row;
+  const showLocation = show_location == null ? true : parseBool(show_location);
+  const showFarmAddress = show_farm_address == null ? true : parseBool(show_farm_address);
+  const showCoordinates = show_coordinates == null ? true : parseBool(show_coordinates);
+
+  return {
+    ...farmer,
+    location: showLocation ? farmer.location : null,
+    farm_address: showFarmAddress ? farmer.farm_address : null,
+    latitude: showCoordinates ? farmer.latitude : null,
+    longitude: showCoordinates ? farmer.longitude : null,
+    verified: verification_status === 'verified',
+  };
 }
 
 function requestedNotifySetting(body, fallback = false) {
@@ -205,25 +227,8 @@ router.delete('/:id/follow', auth, async (req, res) => {
 
 // GET /api/farmers/:id
 router.get('/:id', optionalAuth, async (req, res) => {
-  const { rows } = await db.query(
-    `SELECT ${PUBLIC_FIELDS} FROM users u WHERE u.id = $1 AND u.role = 'farmer'`,
-    [req.params.id]
-  );
-  if (!rows[0]) return err(res, 404, 'Farmer not found', 'not_found');
-
-  const { rows: listings } = await db.query(
-    `SELECT id, name, description, category, price, quantity, unit, image_url, created_at
-     FROM products WHERE farmer_id = $1 AND quantity > 0 ORDER BY created_at DESC`,
-    [req.params.id]
-  );
-  const { rows: cooperatives } = await db.query(
-    `SELECT c.id, c.name FROM cooperatives c
-     JOIN cooperative_members cm ON cm.cooperative_id = c.id
-     WHERE cm.user_id = $1`,
-    [req.params.id]
-  );
-  const { verification_status, ...farmer } = rows[0];
-  const listingsWithImages = listings.map((l) => ({ ...l, image_url: rewriteImageUrl(l.image_url) }));
+  const profile = await loadPublicProfile(req.params.id);
+  if (!profile) return err(res, 404, 'Farmer not found', 'not_found');
 
   let followStateForBuyer = followState();
   if (req.user?.role === 'buyer') {
@@ -239,13 +244,44 @@ router.get('/:id', optionalAuth, async (req, res) => {
   res.json({
     success: true,
     data: {
-      ...farmer,
-      verified: verification_status === 'verified',
-      cooperatives,
-      listings: listingsWithImages,
+      ...profile,
       ...followStateForBuyer,
     },
   });
+});
+
+async function loadPublicProfile(id) {
+  const { rows } = await db.query(
+    `SELECT ${PUBLIC_FIELDS} FROM users u WHERE u.id = $1 AND u.role = 'farmer'`,
+    [id]
+  );
+  if (!rows[0]) return null;
+
+  const { rows: listings } = await db.query(
+    `SELECT id, name, description, category, price, quantity, unit, image_url, created_at
+     FROM products WHERE farmer_id = $1 AND quantity > 0 ORDER BY created_at DESC`,
+    [id]
+  );
+  const { rows: cooperatives } = await db.query(
+    `SELECT c.id, c.name FROM cooperatives c
+     JOIN cooperative_members cm ON cm.cooperative_id = c.id
+     WHERE cm.user_id = $1`,
+    [id]
+  );
+  const listingsWithImages = listings.map((listing) => ({
+    ...listing,
+    image_url: rewriteImageUrl(listing.image_url),
+  }));
+  return { ...toPublicProfile(rows[0]), cooperatives, listings: listingsWithImages };
+}
+
+router.get('/me/preview', auth, async (req, res) => {
+  if (req.user.role !== 'farmer') {
+    return err(res, 403, 'Only farmers can preview a farmer profile', 'forbidden');
+  }
+  const profile = await loadPublicProfile(req.user.id);
+  if (!profile) return err(res, 404, 'Farmer not found', 'not_found');
+  res.json({ success: true, data: profile });
 });
 
 // PATCH /api/farmers/me
@@ -253,10 +289,28 @@ router.patch('/me', auth, validate.farmerProfile, async (req, res) => {
   if (req.user.role !== 'farmer')
     return err(res, 403, 'Only farmers can update a farmer profile', 'forbidden');
 
-  const { bio, location, avatar_url, federation_name, latitude, longitude, farm_address } =
+  const {
+    bio,
+    location,
+    avatar_url,
+    federation_name,
+    latitude,
+    longitude,
+    farm_address,
+    show_location,
+    show_farm_address,
+    show_coordinates,
+  } =
     req.body;
   const updates = [];
   const params = [];
+
+  for (const [field, value] of Object.entries({ show_location, show_farm_address, show_coordinates })) {
+    if (value !== undefined) {
+      updates.push(`${field} = $${params.length + 1}`);
+      params.push(dbBool(value));
+    }
+  }
 
   if (bio !== undefined) {
     updates.push(`bio = $${params.length + 1}`);
@@ -320,7 +374,7 @@ router.patch('/me', auth, validate.farmerProfile, async (req, res) => {
     `SELECT ${PUBLIC_FIELDS}, federation_name FROM users u WHERE u.id = $1`,
     [req.user.id]
   );
-  res.json({ success: true, data: rows[0] });
+  res.json({ success: true, data: toPublicProfile(rows[0]) });
 });
 
 // GET /api/farmers/me/onboarding — guided onboarding checklist derived from persisted state

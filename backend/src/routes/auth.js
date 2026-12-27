@@ -116,26 +116,71 @@ function hashToken(token) {
   return crypto.createHash('sha256').update(token).digest('hex');
 }
 
-async function storeRefreshToken(userId, rawToken, familyId = null) {
+// #427: session metadata. Only coarse, non-identifying values are stored so the
+// session list can never leak raw tokens or exact location data.
+function describeClient(userAgent) {
+  const ua = typeof userAgent === 'string' ? userAgent : '';
+  const browser = /Edg\//i.test(ua)
+    ? 'Edge'
+    : /OPR\/|Opera/i.test(ua)
+      ? 'Opera'
+      : /Chrome\//i.test(ua)
+        ? 'Chrome'
+        : /Firefox\//i.test(ua)
+          ? 'Firefox'
+          : /Safari\//i.test(ua)
+            ? 'Safari'
+            : /curl|node|axios|python/i.test(ua)
+              ? 'API client'
+              : 'Unknown browser';
+  const os = /Windows/i.test(ua)
+    ? 'Windows'
+    : /Android/i.test(ua)
+      ? 'Android'
+      : /iPhone|iPad|iOS/i.test(ua)
+        ? 'iOS'
+        : /Mac OS X|Macintosh/i.test(ua)
+          ? 'macOS'
+          : /Linux/i.test(ua)
+            ? 'Linux'
+            : 'Unknown OS';
+  return `${browser} on ${os}`;
+}
+
+// Coarse region only (e.g. "US"), never a full IP address or city.
+function approximateLocation(req) {
+  const country =
+    req?.headers?.['cf-ipcountry'] ||
+    req?.headers?.['x-country-code'] ||
+    req?.headers?.['x-vercel-ip-country'];
+  if (typeof country === 'string' && /^[A-Za-z]{2}$/.test(country.trim())) {
+    return country.trim().toUpperCase();
+  }
+  return null;
+}
+
+async function storeRefreshToken(userId, rawToken, familyId = null, meta = {}) {
   const hash = hashToken(rawToken);
   const family = familyId || hash; // new family starts with its own hash as ID
   const expiresAt = new Date(Date.now() + REFRESH_TOKEN_TTL).toISOString();
+  const device = meta.device || null;
+  const location = meta.location || null;
   await db.query(
-    'INSERT INTO refresh_tokens (user_id, token_hash, expires_at, family_id, used) VALUES ($1, $2, $3, $4, 0)',
-    [userId, hash, expiresAt, family]
+    'INSERT INTO refresh_tokens (user_id, token_hash, expires_at, family_id, used, device, location, last_used_at) VALUES ($1, $2, $3, $4, 0, $5, $6, $7)',
+    [userId, hash, expiresAt, family, device, location, new Date().toISOString()]
   );
   return family;
 }
 
-async function storeRefreshTokenWithRetry(userId, rawToken, familyId = null) {
+async function storeRefreshTokenWithRetry(userId, rawToken, familyId = null, meta = {}) {
   try {
-    await storeRefreshToken(userId, rawToken, familyId);
+    await storeRefreshToken(userId, rawToken, familyId, meta);
     return rawToken;
   } catch (error) {
     const uniqueViolation = error.code === '23505' || error.code === 'SQLITE_CONSTRAINT_UNIQUE' || /unique/i.test(error.message);
     if (!uniqueViolation) throw error;
     const replacement = generateRefreshToken();
-    await storeRefreshToken(userId, replacement, familyId);
+    await storeRefreshToken(userId, replacement, familyId, meta);
     return replacement;
   }
 }
@@ -167,7 +212,10 @@ async function rotateRefreshToken(userId, oldRawToken) {
   // Mark old token as used (soft-delete keeps it for reuse detection)
   await db.query('UPDATE refresh_tokens SET used = 1 WHERE id = $1', [existing.id]);
   let newRawToken = generateRefreshToken();
-  newRawToken = await storeRefreshTokenWithRetry(userId, newRawToken, existing.family_id);
+  newRawToken = await storeRefreshTokenWithRetry(userId, newRawToken, existing.family_id, {
+    device: existing.device,
+    location: existing.location,
+  });
   return { newToken: newRawToken, familyId: existing.family_id };
 }
 
