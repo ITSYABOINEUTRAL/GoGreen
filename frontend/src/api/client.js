@@ -720,6 +720,16 @@ export const api = {
     request(`/cooperatives/${coopId}/proposals/${proposalId}/vote`, { method: 'POST', body }),
   executeCooperativeProposal: (coopId, proposalId, body) =>
     request(`/cooperatives/${coopId}/proposals/${proposalId}/execute`, { method: 'POST', body }),
+  getCooperativeFeeRules: (coopId) => request(`/cooperatives/${coopId}/fee-rules`),
+  proposeCooperativeFeeRule: (coopId, body) =>
+    request(`/cooperatives/${coopId}/fee-rules`, { method: 'POST', body }),
+  approveCooperativeFeeRule: (coopId, ruleId) =>
+    request(`/cooperatives/${coopId}/fee-rules/${ruleId}/approve`, { method: 'POST' }),
+  getCooperativeSettlements: (coopId) => request(`/cooperatives/${coopId}/settlements`),
+  createCooperativeSettlement: (coopId, body) =>
+    request(`/cooperatives/${coopId}/settlements`, { method: 'POST', body }),
+  getCooperativeSettlement: (coopId, settlementId) =>
+    request(`/cooperatives/${coopId}/settlements/${settlementId}`),
   // Coupons
   getMyCoupons: () => request('/coupons'),
   createCoupon: (body) => request('/coupons', { method: 'POST', body }),

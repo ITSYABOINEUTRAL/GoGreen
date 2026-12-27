@@ -402,6 +402,7 @@ registerRoute('/', '/wallet/alerts', require('./walletAlerts'));
 registerRoute('/', '/wallet', require('./wallet'));
 registerRoute('/', '/cooperatives', require('./cooperativeMembership'));
 registerRoute('/', '/cooperatives', require('./cooperativeProposals'));
+registerRoute('/', '/cooperatives', require('./cooperativeSettlements'));
 registerRoute('/', '/cooperatives', require('./cooperatives'));
 registerRoute('/', '/carbon', require('./carbon'));
 registerRoute('/', '/analytics', require('./analytics'));
