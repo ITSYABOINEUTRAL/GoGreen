@@ -62,6 +62,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   cryptoUtils.decrypt.mockResolvedValue('STREASURYSECRET');
   stellar.sendPayment.mockResolvedValue('TXHASH_EXEC');
+  stellar.reconcilePayment.mockResolvedValue(null);
   mockQuery.mockResolvedValue({ rows: [], rowCount: 0 });
 });
 
@@ -296,7 +297,14 @@ describe('POST /api/cooperatives/:id/withdrawals/:proposalId/execute', () => {
       .mockResolvedValueOnce({ rows: [membership()], rowCount: 1 })
       .mockResolvedValueOnce({ rows: [proposalRow({ proposal_hash: 'h1', amount: 100 })], rowCount: 1 })
       .mockResolvedValueOnce({ rows: [{ user_id: 1 }, { user_id: 2 }], rowCount: 2 })
-      .mockResolvedValueOnce({ rows: [], rowCount: 1 });
+      .mockResolvedValueOnce({ rows: [{ id: 10 }], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [{ id: 10 }], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [{ id: 10 }], rowCount: 1 });
+
+    stellar.sendPayment.mockImplementationOnce(async ({ onTransactionPrepared }) => {
+      await onTransactionPrepared('TXHASH_EXEC');
+      return 'TXHASH_EXEC';
+    });
 
     const res = await request(app)
       .post('/api/cooperatives/5/withdrawals/10/execute')
@@ -322,6 +330,54 @@ describe('POST /api/cooperatives/:id/withdrawals/:proposalId/execute', () => {
     );
     expect(updateCall).toBeTruthy();
     expect(updateCall[1]).toEqual(['TXHASH_EXEC', 1, 10, 5]);
+  });
+
+  it('does not submit when another request already claimed execution', async () => {
+    mockQuery
+      .mockResolvedValueOnce({ rows: [membership()], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [proposalRow()], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [{ user_id: 1 }, { user_id: 2 }], rowCount: 2 })
+      .mockResolvedValueOnce({ rows: [], rowCount: 0 });
+
+    const res = await request(app)
+      .post('/api/cooperatives/5/withdrawals/10/execute')
+      .set('Authorization', `Bearer ${signerToken}`);
+
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe('invalid_state');
+    expect(stellar.sendPayment).not.toHaveBeenCalled();
+  });
+
+  it('keeps an uncertain payment locked and reconciles it on a later request', async () => {
+    const uncertainError = Object.assign(new Error('Horizon timed out'), {
+      code: 'payment_uncertain',
+      txHash: 'TXHASH_UNCERTAIN',
+    });
+    stellar.sendPayment.mockRejectedValueOnce(uncertainError);
+    stellar.reconcilePayment.mockResolvedValueOnce('TXHASH_UNCERTAIN');
+    mockQuery
+      .mockResolvedValueOnce({ rows: [membership()], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [proposalRow()], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [{ user_id: 1 }, { user_id: 2 }], rowCount: 2 })
+      .mockResolvedValueOnce({ rows: [{ id: 10 }], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [membership()], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [proposalRow({ status: 'executing', tx_hash: 'TXHASH_UNCERTAIN' })], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [{ id: 10 }], rowCount: 1 });
+
+    const first = await request(app)
+      .post('/api/cooperatives/5/withdrawals/10/execute')
+      .set('Authorization', `Bearer ${signerToken}`);
+    expect(first.status).toBe(503);
+    expect(first.body.code).toBe('payment_uncertain');
+
+    const second = await request(app)
+      .post('/api/cooperatives/5/withdrawals/10/execute')
+      .set('Authorization', `Bearer ${signerToken}`);
+    expect(second.status).toBe(200);
+    expect(second.body.data).toMatchObject({ status: 'executed', tx_hash: 'TXHASH_UNCERTAIN' });
+    expect(stellar.sendPayment).toHaveBeenCalledTimes(1);
+    expect(stellar.reconcilePayment).toHaveBeenCalledWith('TXHASH_UNCERTAIN');
   });
 
   it('rejects execution after expiration', async () => {

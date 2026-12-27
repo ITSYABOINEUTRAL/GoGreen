@@ -15,6 +15,10 @@ destination, asset, amount and expiration.
   signers are cooperative members with a Stellar public key. The threshold is
   the cooperative's configured `multisig_threshold` (minimum 1).
 - Expired proposals cannot be approved or executed.
+- Execution atomically claims a proposal before submitting its payment, so two
+  concurrent requests cannot both send funds. An uncertain Horizon response
+  keeps the proposal locked with its prepared transaction hash; another execute
+  request reconciles that hash before changing the proposal to `executed`.
 - Execution requires the threshold of approvals and records the final
   transaction hash, execution time and executor for members.
 

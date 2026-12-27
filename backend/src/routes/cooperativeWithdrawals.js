@@ -370,6 +370,52 @@ router.post('/:id/withdrawals/:proposalId/execute', auth, async (req, res) => {
     );
     const proposal = rows[0];
     if (!proposal) return err(res, 404, 'Withdrawal proposal not found', 'not_found');
+    if (proposal.status === 'executing') {
+      if (!proposal.tx_hash) {
+        return err(
+          res,
+          409,
+          'Payment submission is still being reconciled. Check the treasury account before retrying.',
+          'execution_pending',
+        );
+      }
+
+      const { reconcilePayment } = require('../utils/stellar');
+      const reconciledHash = await reconcilePayment(proposal.tx_hash);
+      if (!reconciledHash) {
+        return err(
+          res,
+          409,
+          'Payment is not visible on Stellar yet. Retry this request later to reconcile it.',
+          'execution_pending',
+        );
+      }
+
+      const { rows: completedRows } = await db.query(
+        `UPDATE cooperative_withdrawal_proposals
+         SET status = 'executed', tx_hash = $1, executed_at = CURRENT_TIMESTAMP, executed_by = $2
+         WHERE id = $3 AND cooperative_id = $4 AND status = 'executing'
+         RETURNING id`,
+        [reconciledHash, req.user.id, proposalId, coopId],
+      );
+      if (!completedRows.length) {
+        return err(res, 409, 'Withdrawal state changed while reconciling payment', 'invalid_state');
+      }
+
+      const executed = serializeProposal(
+        {
+          ...proposal,
+          status: 'executed',
+          tx_hash: reconciledHash,
+          executed_at: new Date().toISOString(),
+          executed_by: req.user.id,
+        },
+        { requiredApprovals: requiredApprovalsFor(membership) },
+      );
+      executed.can_execute = false;
+      executed.expired = false;
+      return res.json({ success: true, data: executed });
+    }
     if (proposal.status !== 'pending') {
       return err(res, 400, `Proposal is ${proposal.status}`, 'invalid_state');
     }
@@ -397,6 +443,19 @@ router.post('/:id/withdrawals/:proposalId/execute', auth, async (req, res) => {
       return err(res, 400, 'Cooperative treasury wallet is not configured', 'treasury_wallet_missing');
     }
 
+    // Claim the proposal in one conditional update so concurrent execute
+    // requests cannot both submit the same Stellar payment.
+    const { rows: claimedRows } = await db.query(
+      `UPDATE cooperative_withdrawal_proposals
+       SET status = 'executing'
+       WHERE id = $1 AND cooperative_id = $2 AND status = 'pending'
+       RETURNING id`,
+      [proposalId, coopId],
+    );
+    if (!claimedRows.length) {
+      return err(res, 409, 'Withdrawal is already being executed or its state changed', 'invalid_state');
+    }
+
     const { sendPayment } = require('../utils/stellar');
     const { decrypt } = require('../utils/crypto');
 
@@ -407,17 +466,60 @@ router.post('/:id/withdrawals/:proposalId/execute', auth, async (req, res) => {
         receiverPublicKey: proposal.destination,
         amount: Number(proposal.amount),
         memo: `Coop withdrawal #${proposalId}`.slice(0, 28),
+        onTransactionPrepared: async (preparedHash) => {
+          const { rows: preparedRows } = await db.query(
+            `UPDATE cooperative_withdrawal_proposals
+             SET tx_hash = $1
+             WHERE id = $2 AND cooperative_id = $3 AND status = 'executing'
+             RETURNING id`,
+            [preparedHash, proposalId, coopId],
+          );
+          if (!preparedRows.length) {
+            throw new Error('Withdrawal state changed before payment submission');
+          }
+        },
       });
     } catch (error) {
-      return err(res, 502, `Submission failed: ${error.message}`, 'payment_failed');
+      if (
+        error.code === 'payment_rejected' ||
+        error.code === 'payment_preparation_failed' ||
+        !error.txHash
+      ) {
+        await db.query(
+          `UPDATE cooperative_withdrawal_proposals
+           SET status = 'pending', tx_hash = NULL
+           WHERE id = $1 AND cooperative_id = $2 AND status = 'executing'`,
+          [proposalId, coopId],
+        );
+        return err(res, 502, `Submission was rejected: ${error.message}`, 'payment_failed');
+      }
+
+      if (error.txHash) {
+        await db.query(
+          `UPDATE cooperative_withdrawal_proposals
+           SET tx_hash = $1
+           WHERE id = $2 AND cooperative_id = $3 AND status = 'executing'`,
+          [error.txHash, proposalId, coopId],
+        );
+      }
+      return err(
+        res,
+        503,
+        'Payment outcome is uncertain. The proposal is locked while its transaction is reconciled; retry later.',
+        'payment_uncertain',
+      );
     }
 
-    await db.query(
+    const { rows: completedRows } = await db.query(
       `UPDATE cooperative_withdrawal_proposals
        SET status = 'executed', tx_hash = $1, executed_at = CURRENT_TIMESTAMP, executed_by = $2
-       WHERE id = $3 AND cooperative_id = $4`,
+       WHERE id = $3 AND cooperative_id = $4 AND status = 'executing'
+       RETURNING id`,
       [txHash, req.user.id, proposalId, coopId],
     );
+    if (!completedRows.length) {
+      return err(res, 409, 'Payment was submitted, but withdrawal state needs reconciliation', 'execution_pending');
+    }
 
     const executed = serializeProposal(
       {

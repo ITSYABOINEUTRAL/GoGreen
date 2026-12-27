@@ -9,7 +9,7 @@ CREATE TABLE IF NOT EXISTS cooperative_withdrawal_proposals (
   proposal_hash  TEXT NOT NULL,
   expires_at     TIMESTAMPTZ NOT NULL,
   status         TEXT NOT NULL DEFAULT 'pending'
-                 CHECK (status IN ('pending', 'executed', 'expired', 'cancelled')),
+                 CHECK (status IN ('pending', 'executing', 'executed', 'expired', 'cancelled')),
   tx_hash        TEXT,
   executed_at    TIMESTAMPTZ,
   executed_by    INTEGER REFERENCES users (id) ON DELETE SET NULL,

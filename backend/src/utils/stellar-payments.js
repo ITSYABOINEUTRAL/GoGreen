@@ -18,11 +18,19 @@ async function wrapWithFeeBump(innerTx, feeAccountSecret) {
 /**
  * Sends XLM from one account to another, splitting off the platform fee when configured.
  * Wraps the transaction in a fee-bump if the sender's balance is below `FEE_BUMP_THRESHOLD_XLM`.
- * @param {{ senderSecret: string, receiverPublicKey: string, amount: number, memo?: string, requestId?: string }} params
+ * @param {{ senderSecret: string, receiverPublicKey: string, amount: number, memo?: string, requestId?: string, onTransactionPrepared?: (txHash: string) => Promise<void> }} params
  * @returns {Promise<string>} Transaction hash
  * @throws {{ code: 'account_not_found' }} if the sender account is not funded
  */
-async function sendPayment({ senderSecret, receiverPublicKey, amount, memo, requestId, idempotencyKey }) {
+async function sendPayment({
+  senderSecret,
+  receiverPublicKey,
+  amount,
+  memo,
+  requestId,
+  idempotencyKey,
+  onTransactionPrepared,
+}) {
   const senderKeypair = StellarSdk.Keypair.fromSecret(senderSecret);
   let senderAccount;
   try {
@@ -81,6 +89,21 @@ async function sendPayment({ senderSecret, receiverPublicKey, amount, memo, requ
     txToSubmit = await wrapWithFeeBump(transaction, feeAccountSecret);
   }
 
+  // Persist the hash of the actual envelope being submitted (fee-bumped when
+  // enabled) before network submission so an uncertain response can reconcile.
+  const preparedTxHash = txToSubmit.hash().toString('hex');
+  if (onTransactionPrepared) {
+    try {
+      await onTransactionPrepared(preparedTxHash);
+    } catch (cause) {
+      const error = new Error('Could not persist the prepared Stellar transaction');
+      error.code = 'payment_preparation_failed';
+      error.txHash = preparedTxHash;
+      error.cause = cause;
+      throw error;
+    }
+  }
+
   let result;
   try {
     result = await server.submitTransaction(txToSubmit);
@@ -96,7 +119,7 @@ async function sendPayment({ senderSecret, receiverPublicKey, amount, memo, requ
     err.code = definite ? 'payment_rejected' : 'payment_uncertain';
     err.definite = Boolean(definite);
     err.idempotencyKey = idempotencyKey || null;
-    err.txHash = transaction.hash().toString('hex');
+    err.txHash = preparedTxHash;
     err.resultCodes = resultCodes || null;
     throw err;
   }
@@ -667,6 +690,7 @@ async function getOrderBook(
 module.exports = {
   wrapWithFeeBump,
   sendPayment,
+  reconcilePayment,
   getTransactions,
   buildOrderMemo,
   parseOrderMemo,
