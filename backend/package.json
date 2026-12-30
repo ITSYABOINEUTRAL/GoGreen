@@ -21,6 +21,7 @@
     "testEnvironment": "node",
     "roots": [
       "<rootDir>/src/__tests__",
+      "<rootDir>/src/tests",
       "<rootDir>/tests"
     ],
     "testMatch": [

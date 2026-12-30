@@ -10,6 +10,12 @@
  * historical migration set are not unique.
  * `ready` resolves when startup migrations have completed.
  *
+ * Tables are declared solely by the numbered migrations under
+ * backend/migrations/. #441 adds `csp_reports` (migration 059_csp_reports.*)
+ * with columns id, document_uri, violated_directive, effective_directive,
+ * blocked_uri, status_code, report_json (sanitized whitelist JSON) and
+ * created_at; it is written only by routes/cspReports.js via db.query().
+ *
  * Exports a unified db object:
  *   db.query(sql, params) → Promise<{ rows, rowCount }>
  *   db.exec(sql)           → Promise<void>  (DDL / multi-statement)
