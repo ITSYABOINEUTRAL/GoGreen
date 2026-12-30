@@ -23,6 +23,7 @@ import ProductCarbonEstimate from '../components/CarbonEstimate';
 import { Helmet } from 'react-helmet-async';
 import { useTranslation } from 'react-i18next';
 import { getNormalizedUnitPrice } from '../utils/produceUnits';
+import { useLocaleFormatters } from '../hooks/useLocaleFormat';
 
 const MapView = lazy(() => import('../components/MapView'));
 
@@ -130,6 +131,17 @@ function CopyButton({ url }) {
 export default function ProductDetail() {
   const { explorerUrl } = useNetwork();
   const { t } = useTranslation();
+  // Locale-aware display formatters bound to the active i18next language.
+  // They shape rendered amounts, quantities and dates only; the values they
+  // receive are exactly the values previously rendered inline.
+  const {
+    locale,
+    formatQuantity,
+    formatQuantityWithUnit,
+    formatDate,
+    formatDateTime,
+    formatCurrencyForLocale,
+  } = useLocaleFormatters();
   const { id } = useParams();
   const { user } = useAuth();
   const buyAttempt = useIdempotencyKey();
@@ -758,12 +770,12 @@ export default function ProductDetail() {
     if (product.pricing_type === 'weight') {
       const w = parseFloat(weight);
       if (!weight || isNaN(w) || w <= 0) return setError('Please enter a valid weight');
-      if (w < product.min_weight) return setError(`Minimum weight is ${product.min_weight} ${product.unit}`);
-      if (w > product.max_weight) return setError(`Maximum weight is ${product.max_weight} ${product.unit}`);
+      if (w < product.min_weight) return setError(`Minimum weight is ${formatQuantityWithUnit(product.min_weight, product.unit)}`);
+      if (w > product.max_weight) return setError(`Maximum weight is ${formatQuantityWithUnit(product.max_weight, product.unit)}`);
     }
     if (product.pricing_model === 'pwyw') {
       const p = parseFloat(customPrice);
-      if (!customPrice || isNaN(p) || p < product.min_price) return setError(`Minimum price is ${product.min_price} XLM`);
+      if (!customPrice || isNaN(p) || p < product.min_price) return setError(`Minimum price is ${formatCurrencyForLocale(product.min_price)} XLM`);
     }
     if (product.pricing_model === 'donation') {
       const p = parseFloat(customPrice);
@@ -920,7 +932,7 @@ export default function ProductDetail() {
     if (!amount || isNaN(amount)) return setBidError('Enter a valid bid amount');
     if (auctionCountdown?.ended) return setBidError('Auction has ended');
     if (amount <= (auctionData?.current_bid || 0)) {
-      return setBidError(`Bid must be higher than current bid (${(auctionData?.current_bid || 0).toFixed(2)} XLM)`);
+      return setBidError(`Bid must be higher than current bid (${formatCurrencyForLocale((auctionData?.current_bid || 0).toFixed(2))} XLM)`);
     }
     setBidLoading(true);
     try {
@@ -948,7 +960,7 @@ export default function ProductDetail() {
             {result.escrow ? (
               <>
                 <strong>{t('productDetail.escrowSuccess')}</strong>
-                <p style={{ marginTop: 8, fontSize: 14 }}>{t('productDetail.escrowOrderInfo', { id: result.orderId, price: result.totalPrice })}</p>
+                <p style={{ marginTop: 8, fontSize: 14 }}>{t('productDetail.escrowOrderInfo', { id: result.orderId, price: formatCurrencyForLocale(result.totalPrice) })}</p>
                 {(result.claimableBalanceId || result.balanceId) && (
                   <p style={{ marginTop: 4, fontSize: 12, color: '#555' }}>
                     {result.sorobanEscrow ? 'Escrow' : 'Balance'}:{' '}
@@ -976,14 +988,14 @@ export default function ProductDetail() {
             ) : (
               <>
                 <strong>{t('productDetail.paymentSuccess')}</strong>
-                <p style={{ marginTop: 8, fontSize: 14 }}>{t('productDetail.orderInfo', { id: result.orderId, price: result.totalPrice })}</p>
+                <p style={{ marginTop: 8, fontSize: 14 }}>{t('productDetail.orderInfo', { id: result.orderId, price: formatCurrencyForLocale(result.totalPrice) })}</p>
                 {result.sourceAsset && result.sourceAsset !== 'XLM' && (
                   <p style={{ marginTop: 4, fontSize: 13, color: '#555' }}>Paid via path payment using <strong>{result.sourceAsset}</strong></p>
                 )}
                 <p style={{ marginTop: 4, fontSize: 12, wordBreak: 'break-all', color: '#555' }}>TX: {result.txHash}</p>
                 {result.bundleDiscount && (
                   <p style={{ marginTop: 4, fontSize: 13, color: '#2d6a4f' }}>
-                    🏷️ Bundle discount applied: −{result.bundleDiscount.amount.toFixed(4)} XLM ({result.bundleDiscount.percent}% off for {result.bundleDiscount.minProducts}+ products)
+                    🏷️ Bundle discount applied: −{formatCurrencyForLocale(result.bundleDiscount.amount.toFixed(4))} XLM ({result.bundleDiscount.percent}% off for {result.bundleDiscount.minProducts}+ products)
                   </p>
                 )}
               </>
@@ -1237,7 +1249,7 @@ export default function ProductDetail() {
 
         {product.is_preorder ? (
           <div style={{ marginBottom: 12, fontSize: 13, fontWeight: 600, color: '#856404', background: '#fff3cd', display: 'inline-block', padding: '4px 10px', borderRadius: 20 }}>
-            Pre-Order{product.preorder_delivery_date ? ` · Expected delivery ${product.preorder_delivery_date}` : ''}
+            Pre-Order{product.preorder_delivery_date ? ` · Expected delivery ${formatDate(product.preorder_delivery_date)}` : ''}
           </div>
         ) : null}
         {variants.length > 0 && (
@@ -1246,7 +1258,7 @@ export default function ProductDetail() {
             <select aria-label="Pack size or variant" value={selectedVariantId} onChange={(event) => { setSelectedVariantId(event.target.value); setQty(product.min_order_quantity || 1); }} style={{ display: 'block', marginTop: 6, padding: 8 }}>
               <option value="">Choose an option</option>
               {variants.map((variant) => <option key={variant.id} value={variant.id} disabled={Number(variant.quantity) < 1}>
-                {variant.name} · {Number(variant.price).toFixed(2)} XLM · {variant.quantity} available
+                {variant.name} · {formatCurrencyForLocale(Number(variant.price).toFixed(2))} XLM · {formatQuantity(variant.quantity)} available
               </option>)}
             </select>
           </label>
@@ -1273,10 +1285,10 @@ export default function ProductDetail() {
                   ⚡ {t('productDetail.flashSaleTitle')}
                 </span>
                 <span style={{ fontSize: 22, fontWeight: 800, color: '#78350f' }}>
-                  {unitPrice.toFixed(2)} XLM
+                  {formatCurrencyForLocale(unitPrice.toFixed(2))} XLM
                 </span>
                 <span style={{ fontSize: 14, textDecoration: 'line-through', color: '#92400e', fontWeight: 500 }}>
-                  {baseUnitPrice.toFixed(2)} XLM
+                  {formatCurrencyForLocale(baseUnitPrice.toFixed(2))} XLM
                 </span>
                 <span style={{
                   background: '#ef4444',
@@ -1295,13 +1307,13 @@ export default function ProductDetail() {
             </div>
             {/* Price line below banner (no extra countdown — already shown in banner) */}
             <div style={s.price}>
-              {unitPrice.toFixed(2)} XLM{' '}
+              {formatCurrencyForLocale(unitPrice.toFixed(2))} XLM{' '}
               <span style={{ fontSize: 14, fontWeight: 400 }}>/ {product.unit}</span>
             </div>
           </>
         ) : (
           <div style={s.price}>
-            {unitPrice.toFixed(2)} XLM{' '}
+            {formatCurrencyForLocale(unitPrice.toFixed(2))} XLM{' '}
             <span style={{ fontSize: 14, fontWeight: 400 }}>/ {product.unit}</span>
             {tiers.length > 0 && (
               <span style={{ fontSize: 12, color: '#666', marginLeft: 8 }}>(bulk pricing available)</span>
@@ -1311,7 +1323,7 @@ export default function ProductDetail() {
         {(() => {
           const comparison = getNormalizedUnitPrice(unitPrice, 1, product.unit);
           return comparison ? <div aria-label="Normalized comparison price" style={{ color: '#52645a', fontSize: 13, margin: '-10px 0 16px' }}>
-            Comparable price: {comparison.price.toFixed(2)} XLM per {comparison.unit}
+            Comparable price: {formatCurrencyForLocale(comparison.price.toFixed(2))} XLM per {comparison.unit}
           </div> : null;
         })()}
         <ProductCarbonEstimate productId={product.id} unit={product.unit} />
@@ -1332,7 +1344,7 @@ export default function ProductDetail() {
             </div>
             {product.pricing_model === 'pwyw' && (
               <div style={{ fontSize: 13, color: '#666' }}>
-                Suggested price: {product.price} XLM · Minimum: {product.min_price} XLM
+                Suggested price: {formatCurrencyForLocale(product.price)} XLM · Minimum: {formatCurrencyForLocale(product.min_price)} XLM
               </div>
             )}
           </div>
@@ -1395,8 +1407,8 @@ export default function ProductDetail() {
               <tbody>
                 {tiers.map((tier, index) => (
                   <tr key={tier.id} style={{ borderBottom: index < tiers.length - 1 ? '1px solid #f0f0f0' : 'none' }}>
-                    <td style={{ padding: '4px 0' }}>{tier.min_quantity}+ {product.unit}</td>
-                    <td style={{ padding: '4px 0' }}>{tier.price_per_unit} XLM</td>
+                    <td style={{ padding: '4px 0' }}>{formatQuantity(tier.min_quantity)}+ {product.unit}</td>
+                    <td style={{ padding: '4px 0' }}>{formatCurrencyForLocale(tier.price_per_unit)} XLM</td>
                   </tr>
                 ))}
               </tbody>
@@ -1408,12 +1420,12 @@ export default function ProductDetail() {
           {t('productDetail.inStock', { qty: currentStock, unit: product.unit })}
           {currentStock > 0 && currentStock <= 5 && (
             <span style={{ marginLeft: 8, color: '#c0392b', fontWeight: 700 }}>
-              Warning: Only {currentStock} left!
+              Warning: Only {formatQuantity(currentStock)} left!
             </span>
           )}
           {product.min_order_quantity > 1 && (
             <span style={{ marginLeft: 10, color: '#e67e22', fontWeight: 600 }}>
-              Min. order: {product.min_order_quantity} {product.unit}
+              Min. order: {formatQuantityWithUnit(product.min_order_quantity, product.unit)}
             </span>
           )}
         </div>
@@ -1421,7 +1433,7 @@ export default function ProductDetail() {
           <section aria-label="Delivery and substitution preferences" style={{ margin: '14px 0', padding: 12, background: '#f8fdf9', border: '1px solid #dce8df', borderRadius: 8 }}>
             <h3 style={{ marginTop: 0, fontSize: 16 }}>Fulfillment and substitution</h3>
             <label>Fulfillment method <select aria-label="Fulfillment method" value={fulfillmentMethod} onChange={(event) => setFulfillmentMethod(event.target.value)}>
-              {fulfillmentSettings.delivery_enabled && <option value="delivery">Delivery {Number(fulfillmentSettings.delivery_fee || 0) > 0 ? `(+${Number(fulfillmentSettings.delivery_fee).toFixed(2)} XLM)` : ''}</option>}
+              {fulfillmentSettings.delivery_enabled && <option value="delivery">Delivery {Number(fulfillmentSettings.delivery_fee || 0) > 0 ? `(+${formatCurrencyForLocale(Number(fulfillmentSettings.delivery_fee).toFixed(2))} XLM)` : ''}</option>}
               {fulfillmentSettings.pickup_enabled && <option value="pickup">Pickup</option>}
             </select></label>
             {fulfillmentMethod === 'pickup' && fulfillmentSettings.pickup_instructions && <p>{fulfillmentSettings.pickup_instructions}</p>}
@@ -1446,16 +1458,16 @@ export default function ProductDetail() {
         )}
         {product.harvest_date && (
           <div style={{ fontSize: 13, color: '#666', marginBottom: 4 }}>
-            Harvested: {new Date(product.harvest_date).toLocaleDateString()}
+            Harvested: {formatDate(product.harvest_date)}
           </div>
         )}
             {product.best_before && (
           <div style={{ fontSize: 13, color: '#666', marginBottom: 4 }}>
-            Best before: {new Date(product.best_before).toLocaleDateString()}
+            Best before: {formatDate(product.best_before)}
           </div>
         )}
         {(product.available_from || product.available_until) && (() => {
-          const badge = availabilityBadge(product);
+          const badge = availabilityBadge(product, locale);
           return (
             <div
               data-testid={`availability-${badge.state}`}
@@ -1464,8 +1476,8 @@ export default function ProductDetail() {
               🗓 {badge.label}
               <span style={{ fontWeight: 400 }}>
                 {' '}· window:
-                {product.available_from ? ` from ${new Date(product.available_from).toLocaleString()}` : ''}
-                {product.available_until ? ` until ${new Date(product.available_until).toLocaleString()}` : ''}
+                {product.available_from ? ` from ${formatDateTime(product.available_from)}` : ''}
+                {product.available_until ? ` until ${formatDateTime(product.available_until)}` : ''}
               </span>
               {availabilityState(product) === 'upcoming' && !canOrderNow(product) && (
                 <div style={{ fontWeight: 600, marginTop: 4 }}>Not open for orders yet.</div>
@@ -1494,12 +1506,12 @@ export default function ProductDetail() {
                 step="0.001"
                 value={weight}
                 onChange={e => { setWeight(e.target.value); setCouponResult(null); setCouponError(''); }}
-                placeholder={`${product.min_weight}–${product.max_weight}`}
+                placeholder={`${formatQuantity(product.min_weight)}–${formatQuantity(product.max_weight)}`}
               />
               <span style={{ fontSize: 13, color: '#666' }}>{product.unit}</span>
             </div>
             <div style={{ fontSize: 13, color: '#666' }}>
-              {product.price} XLM / {product.unit} · range: {product.min_weight}–{product.max_weight} {product.unit}
+              {formatCurrencyForLocale(product.price)} XLM / {product.unit} · range: {formatQuantityWithUnit(product.min_weight, product.unit)}–{formatQuantity(product.max_weight)} {product.unit}
             </div>
           </div>
         ) : (
@@ -1579,7 +1591,7 @@ export default function ProductDetail() {
             {couponError && <div style={{ ...s.err, marginTop: 4 }}>{couponError}</div>}
             {couponResult && (
               <div style={{ color: '#2d6a4f', fontSize: 13, marginTop: 4 }}>
-                ✅ Coupon applied — {couponResult.discount_type === 'percent' ? `${couponResult.discount_value}% off` : `${couponResult.discount_value} XLM off`} (−{couponResult.discount.toFixed(2)} XLM)
+                ✅ Coupon applied — {couponResult.discount_type === 'percent' ? `${couponResult.discount_value}% off` : `${formatCurrencyForLocale(couponResult.discount_value)} XLM off`} (−{formatCurrencyForLocale(couponResult.discount.toFixed(2))} XLM)
               </div>
             )}
           </div>
@@ -1588,17 +1600,17 @@ export default function ProductDetail() {
         <div style={s.total}>
           {couponResult ? (
             <>
-              <span style={{ textDecoration: 'line-through', color: '#666', marginRight: 8 }}>{subtotal} XLM</span>
-              Total: <strong>{total} XLM</strong>
+              <span style={{ textDecoration: 'line-through', color: '#666', marginRight: 8 }}>{formatCurrencyForLocale(subtotal)} XLM</span>
+              Total: <strong>{formatCurrencyForLocale(total)} XLM</strong>
             </>
           ) : (
-            <>Total: <strong>{total} XLM</strong></>
+            <>Total: <strong>{formatCurrencyForLocale(total)} XLM</strong></>
           )}
           {feeInfo && feeInfo.feeAmount > 0 && (
             <div style={{ marginTop: 8, fontSize: 12, color: '#666', borderTop: '1px solid #e0e0e0', paddingTop: 6 }}>
-              <div>Subtotal: {total} XLM</div>
-              <div>Platform fee ({feeInfo.feePercent}%): −{feeInfo.feeAmount.toFixed(7)} XLM</div>
-              <div style={{ fontWeight: 600, color: '#2d6a4f' }}>Farmer receives: {feeInfo.farmerAmount.toFixed(7)} XLM</div>
+              <div>Subtotal: {formatCurrencyForLocale(total)} XLM</div>
+              <div>Platform fee ({feeInfo.feePercent}%): −{formatCurrencyForLocale(feeInfo.feeAmount.toFixed(7))} XLM</div>
+              <div style={{ fontWeight: 600, color: '#2d6a4f' }}>Farmer receives: {formatCurrencyForLocale(feeInfo.farmerAmount.toFixed(7))} XLM</div>
             </div>
           )}
           <div style={{ marginTop: 6, fontSize: 12, color: '#2d6a4f' }}>
@@ -1638,7 +1650,7 @@ export default function ProductDetail() {
                 {pathEstimate && !pathEstimateError && (
                   <span style={{ color: '#2d6a4f', fontWeight: 600 }}>
                     Estimated cost: ~{pathEstimate.sourceAmount.toFixed(4)} {pathEstimate.sourceCode}
-                    <span style={{ color: '#666', fontWeight: 400 }}> (farmer receives {total} XLM)</span>
+                    <span style={{ color: '#666', fontWeight: 400 }}> (farmer receives {formatCurrencyForLocale(total)} XLM)</span>
                   </span>
                 )}
               </div>
@@ -1667,7 +1679,7 @@ export default function ProductDetail() {
           const firstDate = new Date(calendar[0].week_start + 'T00:00:00Z');
           const year = firstDate.getUTCFullYear();
           const month = firstDate.getUTCMonth();
-          const monthLabel = firstDate.toLocaleDateString(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' });
+          const monthLabel = firstDate.toLocaleDateString(locale, { month: 'long', year: 'numeric', timeZone: 'UTC' });
           // Days in month
           const daysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
           // Day of week for the 1st (0=Sun)
@@ -1729,7 +1741,7 @@ export default function ProductDetail() {
             <div style={{ fontSize: 14, fontWeight: 700, color: '#2d6a4f', marginBottom: 16 }}>🏆 Active Auction</div>
             <div style={{ marginBottom: 16 }}>
               <div style={{ fontSize: 13, color: '#555', marginBottom: 4 }}>Current Highest Bid</div>
-              <div style={{ fontSize: 24, fontWeight: 700, color: '#2d6a4f' }}>{(auctionData.current_bid || 0).toFixed(2)} XLM</div>
+              <div style={{ fontSize: 24, fontWeight: 700, color: '#2d6a4f' }}>{formatCurrencyForLocale((auctionData.current_bid || 0).toFixed(2))} XLM</div>
               {auctionData.highest_bidder && <div style={{ fontSize: 12, color: '#666', marginTop: 2 }}>by {auctionData.highest_bidder}</div>}
             </div>
             <div style={{ marginBottom: 16 }}>
@@ -1742,7 +1754,7 @@ export default function ProductDetail() {
               <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
                 <input
                   type="number"
-                  placeholder={`Higher than ${(auctionData.current_bid || 0).toFixed(2)} XLM`}
+                  placeholder={`Higher than ${formatCurrencyForLocale((auctionData.current_bid || 0).toFixed(2))} XLM`}
                   value={bidAmount}
                   onChange={e => { setBidAmount(e.target.value); setBidError(''); }}
                   step="0.01"
@@ -1811,7 +1823,7 @@ export default function ProductDetail() {
               aria-busy={loading}
               data-testid="buy-now-btn">
               {loading && <div className="spinner-sm" style={{ width: 16, height: 16, border: '2px solid rgba(255,255,255,0.3)', borderTopColor: '#fff', borderRadius: '50%', animation: 'spin 0.6s linear infinite' }} />}
-              {loading ? t('productDetail.processing') : `${useEscrow ? t('productDetail.payToEscrow') : t('productDetail.buyNow')} · ${sourceAsset && pathEstimate ? `~${pathEstimate.sourceAmount.toFixed(4)} ${pathEstimate.sourceCode}` : `${total} XLM`}`}
+              {loading ? t('productDetail.processing') : `${useEscrow ? t('productDetail.payToEscrow') : t('productDetail.buyNow')} · ${sourceAsset && pathEstimate ? `~${pathEstimate.sourceAmount.toFixed(4)} ${pathEstimate.sourceCode}` : `${formatCurrencyForLocale(total)} XLM`}`}
             </button>
             {user?.role === 'buyer' && variants.length === 0 && (
               <button type="button" style={{ ...s.btn, marginTop: 10, background: '#457b58' }} onClick={handleAddToCart} disabled={loading || qty < 1}>
@@ -1821,7 +1833,7 @@ export default function ProductDetail() {
             {cartMessage && <div role="status" style={{ color: '#2d6a4f', marginTop: 8 }}>{cartMessage}</div>}
             {user?.role === 'buyer' && (
               <button style={{ ...s.btn, background: '#1e40af', marginBottom: 12 }} onClick={handleWalletPay} disabled={walletLoading || currentStock === 0 || (variants.length > 0 && !selectedVariant)}>
-                {walletLoading ? '...' : `💳 Pay with Stellar Wallet · ${total} XLM`}
+                {walletLoading ? '...' : `💳 Pay with Stellar Wallet · ${formatCurrencyForLocale(total)} XLM`}
               </button>
             )}
             <button style={{ ...s.btn, marginTop: 12, background: '#006d77', fontSize: 14 }} onClick={handleGeneratePaymentLink} disabled={paymentLinkLoading || loading}>
@@ -1840,7 +1852,7 @@ export default function ProductDetail() {
                   </div>
                   <CopyButton url={paymentLinkData.paymentLink} />
                   <div style={{ marginTop: 8, fontSize: 12, color: '#666', textAlign: 'center' }}>
-                    Expires: {new Date(paymentLinkData.expiresAt).toLocaleString()}
+                    Expires: {formatDateTime(paymentLinkData.expiresAt)}
                   </div>
                 </div>
               </div>
@@ -1891,7 +1903,7 @@ export default function ProductDetail() {
               <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
                 <span style={s.reviewName}>{r.reviewer_name}</span>
                 <StarRating value={r.rating} size={14} />
-                <span style={s.reviewDate}>{new Date(r.created_at).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })}</span>
+                <span style={s.reviewDate}>{formatDate(r.created_at)}</span>
               </div>
               {r.comment && <div style={s.reviewText}>{r.comment}</div>}
             </div>

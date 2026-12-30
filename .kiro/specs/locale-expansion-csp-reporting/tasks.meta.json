@@ -1,0 +1,377 @@
+{
+  "pbtResults": {
+    "1.2 Write property tests for locale registration behavior": {
+      "status": "passed",
+      "lastRunTimestamp": 1798459029154
+    },
+    "2.2 Write property tests for Hausa bundle parity and plural behavior": {
+      "status": "passed",
+      "lastRunTimestamp": 1798460190359
+    },
+    "3.2 Write property tests for Igbo bundle parity and plural behavior": {
+      "status": "passed",
+      "lastRunTimestamp": 1798460198102
+    },
+    "6.2 Write property tests for formatter purity, per-locale output and fallbacks": {
+      "status": "not_run",
+      "lastRunTimestamp": 1798460531673
+    }
+  },
+  "executionHistory": {
+    "1.1 Add `ha` and `ig` to `LOCALE_DIRECTIONS` as `'ltr'`, import the new bundle files, and add them to the i18next `resources` map in `frontend/src/i18n/index.js`, creating minimal `frontend/src/i18n/ha.json` and `ig.json` files that initially re-export the English structure so registration is complete before translation lands": [
+      {
+        "executionId": "81234943-60e6-4e78-ab5b-98007d4463d5",
+        "chatSessionId": "sess_39d33835-5aaf-4dc5-8d94-dcb85542aab6",
+        "timestamp": 1798458688590
+      },
+      {
+        "executionId": "81234943-60e6-4e78-ab5b-98007d4463d5",
+        "chatSessionId": "sess_39d33835-5aaf-4dc5-8d94-dcb85542aab6",
+        "timestamp": 1798458732893
+      },
+      {
+        "executionId": "81234943-60e6-4e78-ab5b-98007d4463d5",
+        "chatSessionId": "sess_39d33835-5aaf-4dc5-8d94-dcb85542aab6",
+        "timestamp": 1798459050984
+      }
+    ],
+    "2.1 Write the full Hausa translations in `frontend/src/i18n/ha.json` covering every key in `en.json` for the core marketplace journeys (nav, auth, farmer listing management, marketplace browsing, product detail, cart and checkout, orders, wallet), preserving every `{{placeholder}}` token and providing locale-appropriate plural-suffixed keys matching the English plural families": [
+      {
+        "executionId": "81234943-60e6-4e78-ab5b-98007d4463d5",
+        "chatSessionId": "sess_39d33835-5aaf-4dc5-8d94-dcb85542aab6",
+        "timestamp": 1798458688704
+      },
+      {
+        "executionId": "81234943-60e6-4e78-ab5b-98007d4463d5",
+        "chatSessionId": "sess_39d33835-5aaf-4dc5-8d94-dcb85542aab6",
+        "timestamp": 1798459084448
+      },
+      {
+        "executionId": "cd660a70-486a-49b0-92e0-dd29dda33959",
+        "chatSessionId": "sess_39d33835-5aaf-4dc5-8d94-dcb85542aab6",
+        "timestamp": 1798460395571
+      }
+    ],
+    "3.1 Write the full Igbo translations in `frontend/src/i18n/ig.json` covering every key in `en.json` for the same core marketplace journeys, preserving every `{{placeholder}}` token and providing locale-appropriate plural-suffixed keys matching the English plural families": [
+      {
+        "executionId": "81234943-60e6-4e78-ab5b-98007d4463d5",
+        "chatSessionId": "sess_39d33835-5aaf-4dc5-8d94-dcb85542aab6",
+        "timestamp": 1798458688798
+      },
+      {
+        "executionId": "81234943-60e6-4e78-ab5b-98007d4463d5",
+        "chatSessionId": "sess_39d33835-5aaf-4dc5-8d94-dcb85542aab6",
+        "timestamp": 1798459084679
+      },
+      {
+        "executionId": "cd660a70-486a-49b0-92e0-dd29dda33959",
+        "chatSessionId": "sess_39d33835-5aaf-4dc5-8d94-dcb85542aab6",
+        "timestamp": 1798460396028
+      }
+    ],
+    "4.1 Update `frontend/src/components/Navbar.jsx` so the language selector derives its options from the bundled locale set (`en`, `sw`, `ar`, `ha`, `ig`) with native-language labels, removing the unsupported `es` and `fr` options, and extend the Navbar tests to assert the option list": [
+      {
+        "executionId": "81234943-60e6-4e78-ab5b-98007d4463d5",
+        "chatSessionId": "sess_39d33835-5aaf-4dc5-8d94-dcb85542aab6",
+        "timestamp": 1798458688882
+      },
+      {
+        "executionId": "81234943-60e6-4e78-ab5b-98007d4463d5",
+        "chatSessionId": "sess_39d33835-5aaf-4dc5-8d94-dcb85542aab6",
+        "timestamp": 1798459085164
+      },
+      {
+        "executionId": "cd660a70-486a-49b0-92e0-dd29dda33959",
+        "chatSessionId": "sess_39d33835-5aaf-4dc5-8d94-dcb85542aab6",
+        "timestamp": 1798460426896
+      },
+      {
+        "executionId": "cd660a70-486a-49b0-92e0-dd29dda33959",
+        "chatSessionId": "sess_39d33835-5aaf-4dc5-8d94-dcb85542aab6",
+        "timestamp": 1798460556808
+      }
+    ],
+    "5.1 Update `frontend/scripts/check-i18n-sync.js` to validate `sw`, `ar`, `ha` and `ig` bundles against `en.json` using `getMissingKeys`, failing on any missing key, and extend `frontend/src/test/i18nSync.test.js` with coverage for the new bundles so the existing CI i18n sync step guards Hausa and Igbo": [
+      {
+        "executionId": "81234943-60e6-4e78-ab5b-98007d4463d5",
+        "chatSessionId": "sess_39d33835-5aaf-4dc5-8d94-dcb85542aab6",
+        "timestamp": 1798458688964
+      },
+      {
+        "executionId": "cd660a70-486a-49b0-92e0-dd29dda33959",
+        "chatSessionId": "sess_39d33835-5aaf-4dc5-8d94-dcb85542aab6",
+        "timestamp": 1798460427660
+      },
+      {
+        "executionId": "cd660a70-486a-49b0-92e0-dd29dda33959",
+        "chatSessionId": "sess_39d33835-5aaf-4dc5-8d94-dcb85542aab6",
+        "timestamp": 1798460558086
+      }
+    ],
+    "6.1 Create `frontend/src/utils/localeFormat.js` with pure `formatQuantity`, `formatQuantityWithUnit`, `formatDate` and `formatCurrencyForLocale` helpers that take an explicit locale, delegate XLM and fiat rendering to the existing `money.js` utilities, return safe fallbacks for null/undefined/non-finite inputs, and never mutate their inputs; add `frontend/src/hooks/useLocaleFormat.js` exposing `useLocaleFormatters()` bound to the active i18next language": [
+      {
+        "executionId": "81234943-60e6-4e78-ab5b-98007d4463d5",
+        "chatSessionId": "sess_39d33835-5aaf-4dc5-8d94-dcb85542aab6",
+        "timestamp": 1798458689068
+      },
+      {
+        "executionId": "81234943-60e6-4e78-ab5b-98007d4463d5",
+        "chatSessionId": "sess_39d33835-5aaf-4dc5-8d94-dcb85542aab6",
+        "timestamp": 1798459085436
+      },
+      {
+        "executionId": "cd660a70-486a-49b0-92e0-dd29dda33959",
+        "chatSessionId": "sess_39d33835-5aaf-4dc5-8d94-dcb85542aab6",
+        "timestamp": 1798460427136
+      },
+      {
+        "executionId": "cd660a70-486a-49b0-92e0-dd29dda33959",
+        "chatSessionId": "sess_39d33835-5aaf-4dc5-8d94-dcb85542aab6",
+        "timestamp": 1798460557146
+      }
+    ],
+    "7.1 Replace locale-hardcoded display calls in the marketplace listing, product detail, cart/checkout totals, order list and wallet balance surfaces with the shared locale-aware formatters (quantity with unit, dates, currency), leaving all arithmetic, state and API payloads untouched, and extend the affected component/page tests to assert locale-specific rendered output": [
+      {
+        "executionId": "81234943-60e6-4e78-ab5b-98007d4463d5",
+        "chatSessionId": "sess_39d33835-5aaf-4dc5-8d94-dcb85542aab6",
+        "timestamp": 1798458689151
+      },
+      {
+        "executionId": "2ed828e2-739f-4f5e-afc3-c51d3545a3a0",
+        "chatSessionId": "sess_39d33835-5aaf-4dc5-8d94-dcb85542aab6",
+        "timestamp": 1798460600536
+      },
+      {
+        "executionId": "96241467-1836-4afd-88fd-a293134ea7fd",
+        "chatSessionId": "sess_39d33835-5aaf-4dc5-8d94-dcb85542aab6",
+        "timestamp": 1798664737353
+      },
+      {
+        "executionId": "4a3cf02d-a1bd-41b4-9537-38e81720a139",
+        "chatSessionId": "sess_39d33835-5aaf-4dc5-8d94-dcb85542aab6",
+        "timestamp": 1798665274060
+      }
+    ],
+    "8.1 Update the Helmet configuration in `backend/src/app.js` to keep the single existing directive inventory while adding a `reportUri` directive sourced from `CSP_REPORT_URI` (default `/api/csp-reports`) and selecting report-only versus enforced delivery from `CSP_REPORT_ONLY` (defaulting to report-only in production, enforced otherwise), leaving the `/uploads` per-file CSP untouched": [
+      {
+        "executionId": "81234943-60e6-4e78-ab5b-98007d4463d5",
+        "chatSessionId": "sess_39d33835-5aaf-4dc5-8d94-dcb85542aab6",
+        "timestamp": 1798458689267
+      },
+      {
+        "executionId": "81234943-60e6-4e78-ab5b-98007d4463d5",
+        "chatSessionId": "sess_39d33835-5aaf-4dc5-8d94-dcb85542aab6",
+        "timestamp": 1798459085850
+      },
+      {
+        "executionId": "cd660a70-486a-49b0-92e0-dd29dda33959",
+        "chatSessionId": "sess_39d33835-5aaf-4dc5-8d94-dcb85542aab6",
+        "timestamp": 1798460427517
+      },
+      {
+        "executionId": "cd660a70-486a-49b0-92e0-dd29dda33959",
+        "chatSessionId": "sess_39d33835-5aaf-4dc5-8d94-dcb85542aab6",
+        "timestamp": 1798460557643
+      }
+    ],
+    "9.1 Create `backend/src/routes/cspReports.js` exposing an unauthenticated POST endpoint that applies a dedicated `lazyRateLimit` limiter (tunable via `CSP_REPORT_RATE_LIMIT_MAX` and `CSP_REPORT_RATE_LIMIT_WINDOW_MS`), bounds payload size, unwraps `csp-report` payloads, whitelists and truncates known report fields, coerces numeric fields, returns 204/400/429 appropriately, and logs sanitized reports at warn level": [
+      {
+        "executionId": "81234943-60e6-4e78-ab5b-98007d4463d5",
+        "chatSessionId": "sess_39d33835-5aaf-4dc5-8d94-dcb85542aab6",
+        "timestamp": 1798458689382
+      },
+      {
+        "executionId": "2ed828e2-739f-4f5e-afc3-c51d3545a3a0",
+        "chatSessionId": "sess_39d33835-5aaf-4dc5-8d94-dcb85542aab6",
+        "timestamp": 1798460601315
+      },
+      {
+        "executionId": "96241467-1836-4afd-88fd-a293134ea7fd",
+        "chatSessionId": "sess_39d33835-5aaf-4dc5-8d94-dcb85542aab6",
+        "timestamp": 1798665131646
+      }
+    ],
+    "9.2 Add report redaction utilities that strip deny-listed query parameters (token, key, secret, password, email, session, jwt, auth, reset, code) and userinfo credentials from every URL-bearing field (`document-uri`, `blocked-uri`, `referrer`, `source-file`) before logging or persistence": [
+      {
+        "executionId": "81234943-60e6-4e78-ab5b-98007d4463d5",
+        "chatSessionId": "sess_39d33835-5aaf-4dc5-8d94-dcb85542aab6",
+        "timestamp": 1798458689459
+      },
+      {
+        "executionId": "96241467-1836-4afd-88fd-a293134ea7fd",
+        "chatSessionId": "sess_39d33835-5aaf-4dc5-8d94-dcb85542aab6",
+        "timestamp": 1798665131807
+      }
+    ],
+    "10.1 Add a numbered migration pair (forward, undo, and SQLite variant where conventions require) creating the `csp_reports` table (sanitized `document_uri`, `violated_directive`, `effective_directive`, `blocked_uri`, `status_code`, `report_json`, `created_at`) with the schema module updated to match, wire sanitized persistence into the ingestion route, and cap stored rows during ingestion so storage growth stays bounded": [
+      {
+        "executionId": "81234943-60e6-4e78-ab5b-98007d4463d5",
+        "chatSessionId": "sess_39d33835-5aaf-4dc5-8d94-dcb85542aab6",
+        "timestamp": 1798458689547
+      },
+      {
+        "executionId": "2ed828e2-739f-4f5e-afc3-c51d3545a3a0",
+        "chatSessionId": "sess_39d33835-5aaf-4dc5-8d94-dcb85542aab6",
+        "timestamp": 1798460601463
+      },
+      {
+        "executionId": "96241467-1836-4afd-88fd-a293134ea7fd",
+        "chatSessionId": "sess_39d33835-5aaf-4dc5-8d94-dcb85542aab6",
+        "timestamp": 1798664737735
+      },
+      {
+        "executionId": "96241467-1836-4afd-88fd-a293134ea7fd",
+        "chatSessionId": "sess_39d33835-5aaf-4dc5-8d94-dcb85542aab6",
+        "timestamp": 1798665132191
+      }
+    ],
+    "11.1 Write `docs/CSP_POLICY.md` listing every directive with its approved sources and justification, describing the report-only monitoring workflow, the triage and source-change process, promotion to enforcement via `CSP_REPORT_ONLY=false`, and the rollback path": [
+      {
+        "executionId": "81234943-60e6-4e78-ab5b-98007d4463d5",
+        "chatSessionId": "sess_39d33835-5aaf-4dc5-8d94-dcb85542aab6",
+        "timestamp": 1798458689631
+      },
+      {
+        "executionId": "2ed828e2-739f-4f5e-afc3-c51d3545a3a0",
+        "chatSessionId": "sess_39d33835-5aaf-4dc5-8d94-dcb85542aab6",
+        "timestamp": 1798460601187
+      },
+      {
+        "executionId": "96241467-1836-4afd-88fd-a293134ea7fd",
+        "chatSessionId": "sess_39d33835-5aaf-4dc5-8d94-dcb85542aab6",
+        "timestamp": 1798664738082
+      },
+      {
+        "executionId": "96241467-1836-4afd-88fd-a293134ea7fd",
+        "chatSessionId": "sess_39d33835-5aaf-4dc5-8d94-dcb85542aab6",
+        "timestamp": 1798665132416
+      }
+    ],
+    "12. Checkpoint - verify CI checks locally and fix introduced failures": [
+      {
+        "executionId": "81234943-60e6-4e78-ab5b-98007d4463d5",
+        "chatSessionId": "sess_39d33835-5aaf-4dc5-8d94-dcb85542aab6",
+        "timestamp": 1798458689701
+      }
+    ],
+    "1. Register Hausa and Igbo locales in the frontend i18n layer": [
+      {
+        "executionId": "81234943-60e6-4e78-ab5b-98007d4463d5",
+        "chatSessionId": "sess_39d33835-5aaf-4dc5-8d94-dcb85542aab6",
+        "timestamp": 1798459051073
+      }
+    ],
+    "1.2 Write property tests for locale registration behavior": [
+      {
+        "executionId": "81234943-60e6-4e78-ab5b-98007d4463d5",
+        "chatSessionId": "sess_39d33835-5aaf-4dc5-8d94-dcb85542aab6",
+        "timestamp": 1798459051224
+      }
+    ],
+    "2. Deliver the complete Hausa locale bundle": [
+      {
+        "executionId": "cd660a70-486a-49b0-92e0-dd29dda33959",
+        "chatSessionId": "sess_39d33835-5aaf-4dc5-8d94-dcb85542aab6",
+        "timestamp": 1798460395665
+      }
+    ],
+    "2.2 Write property tests for Hausa bundle parity and plural behavior": [
+      {
+        "executionId": "cd660a70-486a-49b0-92e0-dd29dda33959",
+        "chatSessionId": "sess_39d33835-5aaf-4dc5-8d94-dcb85542aab6",
+        "timestamp": 1798460395894
+      }
+    ],
+    "3. Deliver the complete Igbo locale bundle": [
+      {
+        "executionId": "cd660a70-486a-49b0-92e0-dd29dda33959",
+        "chatSessionId": "sess_39d33835-5aaf-4dc5-8d94-dcb85542aab6",
+        "timestamp": 1798460396200
+      }
+    ],
+    "3.2 Write property tests for Igbo bundle parity and plural behavior": [
+      {
+        "executionId": "cd660a70-486a-49b0-92e0-dd29dda33959",
+        "chatSessionId": "sess_39d33835-5aaf-4dc5-8d94-dcb85542aab6",
+        "timestamp": 1798460396331
+      }
+    ],
+    "4. Correct the language selector to expose exactly the bundled locales": [
+      {
+        "executionId": "cd660a70-486a-49b0-92e0-dd29dda33959",
+        "chatSessionId": "sess_39d33835-5aaf-4dc5-8d94-dcb85542aab6",
+        "timestamp": 1798460556910
+      }
+    ],
+    "4.2 Write property tests asserting selector options equal the bundled locale set": [
+      {
+        "executionId": "cd660a70-486a-49b0-92e0-dd29dda33959",
+        "chatSessionId": "sess_39d33835-5aaf-4dc5-8d94-dcb85542aab6",
+        "timestamp": 1798460557034
+      }
+    ],
+    "6. Implement shared locale-aware formatters": [
+      {
+        "executionId": "cd660a70-486a-49b0-92e0-dd29dda33959",
+        "chatSessionId": "sess_39d33835-5aaf-4dc5-8d94-dcb85542aab6",
+        "timestamp": 1798460557248
+      }
+    ],
+    "6.2 Write property tests for formatter purity, per-locale output and fallbacks": [
+      {
+        "executionId": "cd660a70-486a-49b0-92e0-dd29dda33959",
+        "chatSessionId": "sess_39d33835-5aaf-4dc5-8d94-dcb85542aab6",
+        "timestamp": 1798460557439
+      }
+    ],
+    "8. Deliver backend report-only CSP mode for production": [
+      {
+        "executionId": "cd660a70-486a-49b0-92e0-dd29dda33959",
+        "chatSessionId": "sess_39d33835-5aaf-4dc5-8d94-dcb85542aab6",
+        "timestamp": 1798460557739
+      }
+    ],
+    "8.2 Write property tests for CSP header delivery modes": [
+      {
+        "executionId": "cd660a70-486a-49b0-92e0-dd29dda33959",
+        "chatSessionId": "sess_39d33835-5aaf-4dc5-8d94-dcb85542aab6",
+        "timestamp": 1798460557934
+      }
+    ],
+    "5. Generalize the i18n sync CI check across every bundled locale": [
+      {
+        "executionId": "cd660a70-486a-49b0-92e0-dd29dda33959",
+        "chatSessionId": "sess_39d33835-5aaf-4dc5-8d94-dcb85542aab6",
+        "timestamp": 1798460558236
+      }
+    ],
+    "9. Implement sanitized, rate-limited CSP report ingestion": [
+      {
+        "executionId": "96241467-1836-4afd-88fd-a293134ea7fd",
+        "chatSessionId": "sess_39d33835-5aaf-4dc5-8d94-dcb85542aab6",
+        "timestamp": 1798665131894
+      }
+    ],
+    "9.3 Write property tests for ingestion sanitization, redaction and rate limiting": [
+      {
+        "executionId": "96241467-1836-4afd-88fd-a293134ea7fd",
+        "chatSessionId": "sess_39d33835-5aaf-4dc5-8d94-dcb85542aab6",
+        "timestamp": 1798665132024
+      }
+    ],
+    "10. Persist CSP violation reports with bounded growth": [
+      {
+        "executionId": "96241467-1836-4afd-88fd-a293134ea7fd",
+        "chatSessionId": "sess_39d33835-5aaf-4dc5-8d94-dcb85542aab6",
+        "timestamp": 1798665132303
+      }
+    ],
+    "11. Document approved CSP sources and the enforcement process": [
+      {
+        "executionId": "96241467-1836-4afd-88fd-a293134ea7fd",
+        "chatSessionId": "sess_39d33835-5aaf-4dc5-8d94-dcb85542aab6",
+        "timestamp": 1798665132506
+      }
+    ]
+  }
+}

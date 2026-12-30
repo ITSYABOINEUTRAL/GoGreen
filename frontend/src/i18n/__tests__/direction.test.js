@@ -25,4 +25,15 @@ describe('i18n direction handler', () => {
     await i18n.changeLanguage('xx');
     expect(document.documentElement.getAttribute('dir')).toBe('ltr');
   });
+
+  it.each([['ha'], ['ig']])(
+    'persists lang=%s and sets dir="ltr" with matching lang attribute when language changes',
+    async (lng) => {
+      const { default: i18n } = await import('../index.js');
+      await i18n.changeLanguage(lng);
+      expect(document.documentElement.getAttribute('dir')).toBe('ltr');
+      expect(document.documentElement.getAttribute('lang')).toBe(lng);
+      expect(localStorage.getItem('lang')).toBe(lng);
+    }
+  );
 });

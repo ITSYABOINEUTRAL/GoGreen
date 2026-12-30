@@ -24,6 +24,7 @@ import { buildSrcSet } from "../utils/imageUtils";
 import { parseMarketplaceUrl, serializeMarketplaceUrl } from "../utils/marketplaceUrlState";
 import { getNormalizedUnitPrice } from "../utils/produceUnits";
 import { availabilityBadge } from "../utils/availability";
+import { useLocaleFormatters } from "../hooks/useLocaleFormat";
 
 const MapView = lazy(() => import("../components/MapView"));
 
@@ -374,7 +375,17 @@ function filtersKey(f) {
 }
 
 export default function Marketplace() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
+  // Locale-aware display formatters bound to the active i18next language.
+  // They only shape rendered quantities, dates and amounts; every listing
+  // value they receive is the exact value previously rendered inline.
+  const {
+    locale,
+    formatQuantity,
+    formatQuantityWithUnit,
+    formatDate,
+    formatCurrencyForLocale,
+  } = useLocaleFormatters();
   const [products, setProducts] = useState([]);
   // Anonymous impression counts for the farmers' performance report.
   useEffect(() => { trackImpressions(products.map((p) => p.id)); }, [products]);
@@ -422,9 +433,8 @@ export default function Marketplace() {
 
   const formatPreorderDate = (dateString) => {
     if (!dateString) return '';
-    const date = new Date(dateString);
-    if (Number.isNaN(date.getTime())) return dateString;
-    return date.toLocaleDateString(i18n.language, { year: 'numeric', month: 'short', day: 'numeric' });
+    const formatted = formatDate(dateString);
+    return formatted === '—' ? dateString : formatted;
   };
 
   const debouncedSearch = useDebounce(filters.search, SEARCH_DEBOUNCE_MS);
@@ -943,7 +953,7 @@ export default function Marketplace() {
                   {p.category && p.category !== "other" && <div style={s.badge}>{p.category}</div>}
                   <div style={s.name}>{p.name}</div>
                   <div style={s.desc}>{p.description || "Fresh from the farm"}</div>
-                  <div style={s.price}>{p.price} XLM <span style={{ fontSize: 13 }}>/{p.unit || "unit"}</span></div>
+                  <div style={s.price}>{formatCurrencyForLocale(p.price)} XLM <span style={{ fontSize: 13 }}>/{p.unit || "unit"}</span></div>
                   <div style={s.qty}>{t("marketplace.available", { qty: p.quantity, unit: p.unit })}</div>
                   <div style={s.sellerSection}>
                     <div style={s.sellerAvatar}>👨‍🌾</div>
@@ -1008,7 +1018,7 @@ export default function Marketplace() {
                   <div style={{ fontSize: 32, marginBottom: 8 }}>🥬</div>
                 )}
                 <div style={s.name}>{p.name}</div>
-                <div style={s.price}>{p.price} XLM</div>
+                <div style={s.price}>{formatCurrencyForLocale(p.price)} XLM</div>
               </div>
             ))}
           </div>
@@ -1098,7 +1108,7 @@ export default function Marketplace() {
             aria-label="Minimum price"
           />
           <span style={{ fontSize: 13, color: "#444", minWidth: 80 }}>
-            {filters.minPrice || 0} – {filters.maxPrice || MAX_PRICE}+ XLM
+            {formatQuantity(filters.minPrice || 0)} – {formatQuantity(filters.maxPrice || MAX_PRICE)}+ XLM
           </span>
           <input
             type="range"
@@ -1157,7 +1167,7 @@ export default function Marketplace() {
                 style={{ width: 120, accentColor: "#2d6a4f" }}
               />
               <span style={{ fontSize: 13, color: "#444", minWidth: 60 }}>
-                {filters.radius || 50} km
+                {formatQuantityWithUnit(filters.radius || 50, 'km')}
               </span>
               <button
                 style={s.resetBtn}
@@ -1330,12 +1340,12 @@ export default function Marketplace() {
               ) : null}
               {(p.available_from || p.available_until) && (
                 <div style={{ fontSize: 11, color: '#555', background: '#f0faf4', border: '1px solid #b7e4c7', borderRadius: 4, padding: '2px 7px', marginBottom: 6, display: 'inline-block' }}>
-                  🗓{p.available_from ? ` From ${new Date(p.available_from).toLocaleDateString()}` : ''}
-                  {p.available_until ? ` Until ${new Date(p.available_until).toLocaleDateString()}` : ''}
+                  🗓{p.available_from ? ` From ${formatDate(p.available_from)}` : ''}
+                  {p.available_until ? ` Until ${formatDate(p.available_until)}` : ''}
                 </div>
               )}
               {(() => {
-                const badge = availabilityBadge(p);
+                const badge = availabilityBadge(p, locale);
                 return badge ? (
                   <div
                     data-testid={`availability-${badge.state}`}
@@ -1356,7 +1366,7 @@ export default function Marketplace() {
               p.flash_sale_ends_at &&
               new Date(p.flash_sale_ends_at).getTime() > Date.now() ? (
                 <div style={s.price}>
-                  {p.flash_sale_price} XLM{" "}
+                  {formatCurrencyForLocale(p.flash_sale_price)} XLM{" "}
                   <span style={{ fontSize: 13, fontWeight: 400 }}>
                     / {p.unit}
                   </span>
@@ -1368,12 +1378,12 @@ export default function Marketplace() {
                       textDecoration: "line-through",
                     }}
                   >
-                    {p.price} XLM
+                    {formatCurrencyForLocale(p.price)} XLM
                   </span>
                 </div>
               ) : (
                 <div style={s.price}>
-                  {p.price} XLM{" "}
+                  {formatCurrencyForLocale(p.price)} XLM{" "}
                   <span style={{ fontSize: 13, fontWeight: 400 }}>
                     / {p.unit}
                   </span>
@@ -1383,7 +1393,7 @@ export default function Marketplace() {
                 const saleActive = p.flash_sale_price && p.flash_sale_ends_at && new Date(p.flash_sale_ends_at).getTime() > Date.now() && (!p.flash_sale_starts_at || new Date(p.flash_sale_starts_at).getTime() <= Date.now());
                 const comparable = getNormalizedUnitPrice(saleActive ? p.flash_sale_price : p.price, 1, p.unit);
                 return comparable ? <div style={{ fontSize: 12, color: '#52645a', marginTop: 3 }}>
-                  Comparable: {comparable.price.toFixed(2)} XLM / {comparable.unit}
+                  Comparable: {formatCurrencyForLocale(comparable.price.toFixed(2))} XLM / {comparable.unit}
                 </div> : <div style={{ fontSize: 12, color: '#777', marginTop: 3 }}>Unit price comparison unavailable for this unit.</div>;
               })()}
               {p.flash_sale_price &&
@@ -1404,7 +1414,7 @@ export default function Marketplace() {
               </div>
               {p.min_order_quantity > 1 && (
                 <div style={{ fontSize: 11, color: '#e67e22', fontWeight: 600, marginTop: 2 }}>
-                  Min. order: {p.min_order_quantity} {p.unit}
+                  Min. order: {formatQuantityWithUnit(p.min_order_quantity, p.unit)}
                 </div>
               )}
               {p.review_count > 0 && (
@@ -1565,12 +1575,12 @@ export default function Marketplace() {
                     <ul style={s.bundleItems}>
                       {b.items?.map((i) => (
                         <li key={i.product_id}>
-                          {i.quantity} × {i.product_name} ({i.unit})
+                          {formatQuantity(i.quantity)} × {i.product_name} ({i.unit})
                         </li>
                       ))}
                     </ul>
                   )}
-                  <div style={s.price}>{b.price} XLM</div>
+                  <div style={s.price}>{formatCurrencyForLocale(b.price)} XLM</div>
                   {usd(b.price) && (
                     <div style={{ fontSize: 12, color: "#888", marginTop: 2 }}>
                       {usd(b.price)}{" "}
@@ -1647,7 +1657,7 @@ export default function Marketplace() {
                   />
                 )}
                 <div style={s.name}>{p.name}</div>
-                <div style={s.price}>{p.price} XLM</div>
+                <div style={s.price}>{formatCurrencyForLocale(p.price)} XLM</div>
               </div>
             ))}
           </div>

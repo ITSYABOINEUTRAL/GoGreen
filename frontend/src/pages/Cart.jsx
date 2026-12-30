@@ -4,11 +4,14 @@ import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useTranslation } from 'react-i18next';
 import DeliveryWindowSelect from '../components/DeliveryWindowSelect';
+import { useLocaleFormatters } from '../hooks/useLocaleFormat';
 
 export default function Cart() {
   const { user, loading: authLoading } = useAuth();
   const navigate = useNavigate();
   const { t } = useTranslation();
+  // Locale-aware display formatters for the cart's per-seller and checkout totals.
+  const { formatQuantity, formatCurrencyForLocale } = useLocaleFormatters();
   const [items, setItems] = useState([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -134,18 +137,18 @@ export default function Cart() {
       {items.length === 0 ? <p>Your cart is empty.</p> : <>
         {groups.map((group) => <section key={group.id} style={styles.group}>
           <h2>{group.name}</h2>
-          <p>Seller subtotal: {group.items.filter((item) => item.available).reduce((sum, item) => sum + item.current_unit_price * item.cart_quantity, 0).toFixed(2)} XLM</p>
+          <p>Seller subtotal: {formatCurrencyForLocale(group.items.filter((item) => item.available).reduce((sum, item) => sum + item.current_unit_price * item.cart_quantity, 0).toFixed(2))} XLM</p>
           <DeliveryWindowSelect windows={slots[group.id]?.windows || []} required={!!slots[group.id]?.required} value={chosenWindows[group.id] || ''}
             onChange={(value) => setChosenWindows((current) => ({ ...current, [group.id]: value }))} label={`${t('deliveryWindow.label')}: ${group.name}`} />
           {group.items.map((item) => <article key={item.product_id} style={styles.item}>
             <div style={{ flex: 1 }}><Link to={`/product/${item.product_id}`}><strong>{item.name || `Product ${item.product_id}`}</strong></Link>
-              <div>{item.available ? `${item.current_unit_price.toFixed(2)} XLM each · ${item.stock} available` : item.availability_message}</div>
+              <div>{item.available ? `${formatCurrencyForLocale(item.current_unit_price.toFixed(2))} XLM each · ${formatQuantity(item.stock)} available` : item.availability_message}</div>
             </div>
             <label>Quantity <input aria-label={`Quantity for ${item.name || item.product_id}`} type="number" min="1" max="99" value={item.cart_quantity} onChange={(event) => setQuantity(item, Number(event.target.value))} style={styles.quantity} /></label>
             <button onClick={() => setQuantity(item, 0)}>Remove</button>
           </article>)}
         </section>)}
-        <div style={styles.total}><strong>Current estimated total: {total.toFixed(2)} XLM</strong><p>Final prices and stock are checked again by the server before each farmer order.</p>
+        <div style={styles.total}><strong>Current estimated total: {formatCurrencyForLocale(total.toFixed(2))} XLM</strong><p>Final prices and stock are checked again by the server before each farmer order.</p>
           <button disabled={busy || items.some((item) => !item.available)} onClick={checkout}>{busy ? 'Placing seller orders…' : `Checkout ${groups.length} farm${groups.length === 1 ? '' : 's'}`}</button>
         </div>
       </>}
