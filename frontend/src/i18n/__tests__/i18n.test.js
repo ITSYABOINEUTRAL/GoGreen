@@ -27,6 +27,11 @@ describe('getLocaleDirection', () => {
     expect(getLocaleDirection('ar')).toBe('rtl');
   });
 
+  it('returns ltr for the Hausa and Igbo locales', () => {
+    expect(getLocaleDirection('ha')).toBe('ltr');
+    expect(getLocaleDirection('ig')).toBe('ltr');
+  });
+
   it('defaults to ltr for unknown locales', () => {
     expect(getLocaleDirection('xx')).toBe('ltr');
   });
@@ -38,6 +43,8 @@ describe('LOCALE_DIRECTIONS', () => {
       en: 'ltr',
       sw: 'ltr',
       ar: 'rtl',
+      ha: 'ltr',
+      ig: 'ltr',
     });
   });
 });
@@ -65,6 +72,20 @@ describe('init() language detection', () => {
 
     expect(document.documentElement.getAttribute('dir')).toBe('rtl');
   });
+
+  it.each([['ha'], ['ig']])(
+    'resolves the stored language %s as active with ltr direction and matching lang attribute',
+    async (lng) => {
+      localStorage.setItem('lang', lng);
+      const { default: i18n } = await import('../index');
+
+      expect(i18n.resolvedLanguage).toBe(lng);
+      expect(i18n.hasResourceBundle(lng, 'translation')).toBe(true);
+      expect(i18n.t('nav.brand')).toBe(en.nav.brand);
+      expect(document.documentElement.getAttribute('lang')).toBe(lng);
+      expect(document.documentElement.getAttribute('dir')).toBe('ltr');
+    }
+  );
 
   it('falls back to the default language when the stored language is unsupported', async () => {
     localStorage.setItem('lang', 'xx');
