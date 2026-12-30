@@ -7,10 +7,13 @@ import Spinner from '../components/Spinner';
 import { useNetwork } from '../context/NetworkContext';
 import { ALL_STATUSES, STATUS_ICON, STATUS_STYLE, getTimeline } from '../utils/orderStatus';
 import CarbonCertificateButton from '../components/CarbonCertificateButton';
+import { useLocaleFormatters } from '../hooks/useLocaleFormat';
 
 const FILTER_TABS = ['all', ...ALL_STATUSES];
 
 function FulfillmentTimeline({ orderId }) {
+  // Locale-aware timestamp rendering for shipment event rows.
+  const { formatDateTime } = useLocaleFormatters();
   const [events, setEvents] = useState([]);
   useEffect(() => {
     let active = true;
@@ -22,7 +25,7 @@ function FulfillmentTimeline({ orderId }) {
   if (!events.length) return null;
   return <ol aria-label="Shipment timeline" style={{ margin: '10px 0 0', paddingLeft: 20, color: '#555', fontSize: 12 }}>
     {events.map((event) => <li key={event.id} style={{ marginBottom: 5 }}>
-      <strong>{event.event_type.replace('_', ' ')}</strong> · {new Date(event.created_at).toLocaleString()}
+      <strong>{event.event_type.replace('_', ' ')}</strong> · {formatDateTime(event.created_at)}
       {event.carrier_reference ? ` · ${event.carrier_reference}` : ''}
       {event.note ? ` — ${event.note}` : ''}
     </li>)}
@@ -154,6 +157,14 @@ function StatusTimeline({ status }) {
 
 export default function Orders() {
   const { explorerUrl, explorerNetworkLabel } = useNetwork();
+  // Locale-aware display formatters for order quantities, totals and timestamps.
+  const {
+    locale,
+    formatQuantity,
+    formatQuantityWithUnit,
+    formatDate,
+    formatCurrencyForLocale,
+  } = useLocaleFormatters();
   const [allOrders, setAllOrders] = useState([]);
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTab = FILTER_TABS.includes(searchParams.get('status'))
@@ -564,7 +575,7 @@ export default function Orders() {
               <div style={s.statLabel}>Failed</div>
             </div>
             <div style={s.statCard}>
-              <div style={s.statNum}>{stats.spent.toFixed(2)}</div>
+              <div style={s.statNum}>{formatCurrencyForLocale(stats.spent.toFixed(2))}</div>
               <div style={s.statLabel}>XLM Spent</div>
             </div>
           </div>
@@ -662,10 +673,10 @@ export default function Orders() {
                       <div style={s.name}>{o.product_name}{o.variant_name_snapshot ? ` — ${o.variant_name_snapshot}` : ''}</div>
                       {o.checkout_group_id && <div style={s.meta}>Checkout group: {o.checkout_group_id}</div>}
                       <div style={s.meta}>
-                        {o.quantity} {o.unit} &nbsp;·&nbsp; from {o.farmer_name}
+                        {formatQuantityWithUnit(o.quantity, o.unit)} &nbsp;·&nbsp; from {o.farmer_name}
                       </div>
                       {Number(o.fulfilled_quantity || 0) > 0 && <div style={s.meta}>
-                        Fulfilled {o.fulfilled_quantity} of {o.quantity}; {Math.max(0, Number(o.quantity) - Number(o.fulfilled_quantity))} remaining
+                        Fulfilled {formatQuantity(o.fulfilled_quantity)} of {formatQuantity(o.quantity)}; {formatQuantity(Math.max(0, Number(o.quantity) - Number(o.fulfilled_quantity)))} remaining
                       </div>}
                       <FulfillmentTimeline orderId={o.id} />
                       {o.status === 'delivered' && <CarbonCertificateButton orderId={o.id} />}
@@ -694,13 +705,9 @@ export default function Orders() {
                         </div>
                       )}
                       <div style={s.meta}>
-                        {new Date(o.created_at).toLocaleDateString(undefined, {
-                          year: 'numeric',
-                          month: 'short',
-                          day: 'numeric',
-                        })}{' '}
+                        {formatDate(o.created_at)}{' '}
                         <span style={{ color: '#bbb' }}>
-                          {new Date(o.created_at).toLocaleTimeString(undefined, {
+                          {new Date(o.created_at).toLocaleTimeString(locale, {
                             hour: '2-digit',
                             minute: '2-digit',
                           })}
@@ -710,7 +717,7 @@ export default function Orders() {
                         <div style={{ fontSize: 12, color: '#856404', marginTop: 4 }}>
                           Pre-Order
                           {o.preorder_delivery_date
-                            ? ` · Expected delivery ${o.preorder_delivery_date}`
+                            ? ` · Expected delivery ${formatDate(o.preorder_delivery_date)}`
                             : ''}
                         </div>
                       ) : null}
