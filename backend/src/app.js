@@ -49,9 +49,22 @@ app.use(requestLogger);
 app.use(enforceHttps);
 app.use(hsts);
 
+// CSP delivery mode: the approved directive inventory below is unchanged, but
+// production ships it as Content-Security-Policy-Report-Only so browsers POST
+// violation reports to CSP_REPORT_URI before enforcement is promoted (flip
+// CSP_REPORT_ONLY=false to enforce). Non-production keeps enforced delivery
+// exactly as before. The /uploads per-file CSP above stays stricter and
+// untouched in both modes.
+const cspReportUri = process.env.CSP_REPORT_URI || '/api/csp-reports';
+const cspReportOnly =
+  process.env.CSP_REPORT_ONLY !== undefined
+    ? process.env.CSP_REPORT_ONLY === 'true'
+    : process.env.NODE_ENV === 'production';
+
 // Configure Helmet with CSP to allow Stellar explorer links
 app.use(helmet({
   contentSecurityPolicy: {
+    reportOnly: cspReportOnly,
     directives: {
       defaultSrc: ["'self'"],
       scriptSrc: ["'self'"],
@@ -61,6 +74,7 @@ app.use(helmet({
       fontSrc: ["'self'"],
       objectSrc: ["'none'"],
       frameAncestors: ["'none'"],
+      reportUri: [cspReportUri],
       upgradeInsecureRequests: process.env.NODE_ENV === 'production' ? [] : null
     }
   },
@@ -123,6 +137,24 @@ app.get('/api/v1/csrf-token', csrfTokenHandler);
 app.get('/api/auth/csrf-token', csrfTokenHandler);
 // #1357: categories is mounted only through registerRoute in ./routes so it
 // goes through the same rate limiter and CSRF ordering as every other router.
+
+// #441: CSP violation reports are POSTed by browsers without application
+// credentials, so the ingestion router mounts before CSRF protection. It is
+// rate limited, payload bounded and redacts sensitive URL parameters itself.
+// #441: Browsers deliver reports with dedicated JSON content types
+// (application/csp-report and the Reporting API's application/reports+json)
+// that the app-wide express.json() parser skips, so a parser scoped to the
+// report endpoint covers those plus plain application/json with a tight 32kb
+// limit. Every other route keeps the global parser and its limits untouched,
+// and re-parsing an already-parsed application/json body is a no-op.
+app.use(
+  '/api/csp-reports',
+  express.json({
+    type: ['application/json', 'application/csp-report', 'application/reports+json'],
+    limit: '32kb',
+  })
+);
+app.use('/api', require('./routes/cspReports'));
 
 // Interactive API documentation
 app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec));

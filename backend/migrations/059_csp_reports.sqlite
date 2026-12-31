@@ -1,0 +1,15 @@
+-- Issue #441: persisted CSP violation reports.
+-- Rows are written only by routes/cspReports.js after sanitisation/redaction,
+-- and the route trims the table to CSP_REPORT_MAX_ROWS (default 1000).
+CREATE TABLE IF NOT EXISTS csp_reports (
+  id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+  document_uri        TEXT,
+  violated_directive  TEXT,
+  effective_directive TEXT,
+  blocked_uri         TEXT,
+  status_code         INTEGER,
+  report_json         TEXT NOT NULL,
+  created_at          DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_csp_reports_created_at ON csp_reports (created_at);
