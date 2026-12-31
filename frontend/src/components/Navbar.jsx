@@ -5,6 +5,7 @@ import { useTheme } from '../context/ThemeContext';
 import { useTranslation } from 'react-i18next';
 import { api } from '../api/client';
 import { useNetwork } from '../context/NetworkContext';
+import { SUPPORTED_LOCALES } from '../i18n';
 
 const s = {
   nav: { background: '#2d6a4f', padding: '12px 24px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 },
@@ -226,9 +227,9 @@ export default function Navbar() {
           onChange={(e) => i18n.changeLanguage(e.target.value)}
           aria-label="Select language"
         >
-          <option value="en">English</option>
-          <option value="es">Español</option>
-          <option value="fr">Français</option>
+          {SUPPORTED_LOCALES.map(({ code, label }) => (
+            <option key={code} value={code}>{label}</option>
+          ))}
         </select>
       </div>
     </nav>

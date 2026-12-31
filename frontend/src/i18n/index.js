@@ -3,6 +3,21 @@ import { initReactI18next } from 'react-i18next';
 import en from './en.json';
 import sw from './sw.json';
 import ar from './ar.json';
+import ha from './ha.json';
+import ig from './ig.json';
+
+/**
+ * Locales with bundled resources, in selector display order, with
+ * native-language labels. The language selector renders from this list so it
+ * can never offer a locale that has no bundled resources.
+ */
+export const SUPPORTED_LOCALES = [
+  { code: 'en', label: 'English' },
+  { code: 'sw', label: 'Kiswahili' },
+  { code: 'ar', label: 'العربية' },
+  { code: 'ha', label: 'Hausa' },
+  { code: 'ig', label: 'Igbo' },
+];
 
 /**
  * Per-locale text-direction configuration.
@@ -13,6 +28,8 @@ export const LOCALE_DIRECTIONS = {
   en: 'ltr',
   sw: 'ltr',
   ar: 'rtl',
+  ha: 'ltr',
+  ig: 'ltr',
 };
 
 /** Returns the text direction for the given locale code, defaulting to 'ltr'. */
@@ -21,7 +38,13 @@ export function getLocaleDirection(lng) {
 }
 
 i18n.use(initReactI18next).init({
-  resources: { en: { translation: en }, sw: { translation: sw }, ar: { translation: ar } },
+  resources: {
+    en: { translation: en },
+    sw: { translation: sw },
+    ar: { translation: ar },
+    ha: { translation: ha },
+    ig: { translation: ig },
+  },
   lng: localStorage.getItem('lang') || 'en',
   fallbackLng: 'en',
   // Resources are statically bundled — no network fetch occurs.
