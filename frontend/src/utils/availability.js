@@ -1,5 +1,9 @@
 // Availability window of a listing, mirrored from backend/src/utils/availability.js.
 // Prefer the server's `availability_state`; compute it only when it is absent.
+// Badge labels render their window dates through the shared locale-aware
+// formatDate helper so marketplace surfaces show one consistent date shape.
+
+import { formatDate } from './localeFormat';
 
 export function availabilityState(product, now = Date.now()) {
   if (product && product.availability_state) return product.availability_state;
@@ -28,10 +32,10 @@ const STYLES = {
 };
 
 /** { label, style } for the badge, or null for a listing with no window. */
-export function availabilityBadge(product, now = Date.now()) {
+export function availabilityBadge(product, locale, now = Date.now()) {
   if (!product?.available_from && !product?.available_until) return null;
   const state = availabilityState(product, now);
-  const fmt = (v) => new Date(v).toLocaleDateString();
+  const fmt = (v) => formatDate(v, locale);
   let label;
   if (state === 'upcoming') label = `Opens ${fmt(product.available_from)}`;
   else if (state === 'ended') label = `Ended ${fmt(product.available_until)}`;

@@ -1,4 +1,6 @@
 import React, { useState } from 'react';
+import { formatDate } from '../utils/localeFormat';
+import { useLocaleFormatters } from '../hooks/useLocaleFormat';
 
 /**
  * Buyer-facing preview of a listing that has not been saved yet.
@@ -33,13 +35,15 @@ const st = {
   tag: { display: 'inline-block', fontSize: 12, border: '1px solid #ddd', borderRadius: 6, padding: '2px 8px', marginRight: 6, marginBottom: 6 },
 };
 
-function dateText(value) {
+function dateText(value, locale) {
   if (!value) return null;
-  const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? null : d.toLocaleDateString();
+  const formatted = formatDate(value, locale);
+  // The shared date formatter returns its documented em-dash fallback for
+  // unusable timestamps; the preview keeps its own "omit the line" behavior.
+  return formatted === '—' ? null : formatted;
 }
 
-function present(form) {
+function present(form, locale) {
   const price = parseFloat(form.price);
   const quantity = parseInt(form.quantity, 10);
   return {
@@ -51,10 +55,10 @@ function present(form) {
     category: form.category && form.category !== 'other' ? form.category : null,
     minOrder: parseInt(form.min_order_quantity, 10) > 1 ? parseInt(form.min_order_quantity, 10) : null,
     isPreorder: !!form.is_preorder,
-    preorderDate: form.is_preorder ? dateText(form.preorder_delivery_date) : null,
-    from: dateText(form.available_from),
-    until: dateText(form.available_until),
-    bestBefore: dateText(form.best_before),
+    preorderDate: form.is_preorder ? dateText(form.preorder_delivery_date, locale) : null,
+    from: dateText(form.available_from, locale),
+    until: dateText(form.available_until, locale),
+    bestBefore: dateText(form.best_before, locale),
     allergens: form.allergens || [],
     regions: form.allowed_regions || [],
     pwyw: form.pricing_model === 'pwyw',
@@ -70,18 +74,20 @@ function Image({ src, name, height }) {
 }
 
 function PriceLine({ p }) {
+  const { formatCurrencyForLocale } = useLocaleFormatters();
   if (p.donation) return <div style={st.price}>Donation</div>;
   if (p.price === null) return <div style={st.price}>Price not set</div>;
   return (
     <div style={st.price}>
-      {p.pwyw ? 'From ' : ''}{p.pwyw && Number.isFinite(p.minPrice) ? p.minPrice : p.price} XLM{' '}
+      {p.pwyw ? 'From ' : ''}{p.pwyw && Number.isFinite(p.minPrice) ? formatCurrencyForLocale(p.minPrice) : formatCurrencyForLocale(p.price)} XLM{' '}
       <span style={{ fontSize: 13, fontWeight: 400 }}>/ {p.unit}</span>
     </div>
   );
 }
 
 export function PreviewCard({ form, imageSrc }) {
-  const p = present(form);
+  const { locale, formatQuantityWithUnit } = useLocaleFormatters();
+  const p = present(form, locale);
   return (
     <div style={st.card} data-testid="preview-card">
       <Image src={imageSrc} name={p.name} height={140} />
@@ -97,21 +103,22 @@ export function PreviewCard({ form, imageSrc }) {
       <div style={st.name}>{p.name}</div>
       <div style={st.desc}>{p.description || 'Fresh from the farm'}</div>
       <PriceLine p={p} />
-      <div style={st.qty}>{p.quantity === null ? 'Quantity not set' : `${p.quantity} ${p.unit} available`}</div>
-      {p.minOrder && <div style={{ fontSize: 11, color: '#e67e22', fontWeight: 600, marginTop: 2 }}>Min. order: {p.minOrder} {p.unit}</div>}
+      <div style={st.qty}>{p.quantity === null ? 'Quantity not set' : `${formatQuantityWithUnit(p.quantity, p.unit)} available`}</div>
+      {p.minOrder && <div style={{ fontSize: 11, color: '#e67e22', fontWeight: 600, marginTop: 2 }}>Min. order: {formatQuantityWithUnit(p.minOrder, p.unit)}</div>}
     </div>
   );
 }
 
 export function PreviewDetail({ form, imageSrc }) {
-  const p = present(form);
+  const { locale, formatQuantityWithUnit } = useLocaleFormatters();
+  const p = present(form, locale);
   return (
     <div style={st.detail} data-testid="preview-detail">
       <Image src={imageSrc} name={p.name} height={220} />
       <h2 style={{ margin: '0 0 6px', fontSize: 22 }}>{p.name}</h2>
       {p.category && <div style={st.badge}>{p.category}</div>}
       <PriceLine p={p} />
-      <div style={st.qty}>{p.quantity === null ? 'Quantity not set' : `${p.quantity} ${p.unit} available`}</div>
+      <div style={st.qty}>{p.quantity === null ? 'Quantity not set' : `${formatQuantityWithUnit(p.quantity, p.unit)} available`}</div>
       <p style={{ fontSize: 14, color: '#444' }}>{p.description || 'Fresh from the farm'}</p>
       {p.isPreorder && <div style={st.preorder}>Pre-order{p.preorderDate ? ` · Ships by ${p.preorderDate}` : ''}</div>}
       {p.bestBefore && <div style={st.qty}>Best before {p.bestBefore}</div>}

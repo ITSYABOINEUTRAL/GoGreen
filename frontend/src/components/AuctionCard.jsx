@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { api } from '../api/client';
+import { useLocaleFormatters } from '../hooks/useLocaleFormat';
 
 const s = {
   card: { background: '#fff', borderRadius: 12, padding: 20, boxShadow: '0 1px 8px #0001', border: '2px solid #f4a261' },
@@ -31,6 +32,8 @@ function formatTimeLeft(endsAt) {
 }
 
 export default function AuctionCard({ auction: initialAuction, onBid }) {
+  // Display-only locale formatter for the bid amounts shown on this card.
+  const { formatCurrencyForLocale } = useLocaleFormatters();
   const [auction, setAuction] = useState(initialAuction);
   const [amount, setAmount] = useState('');
   const [msg, setMsg] = useState(null);
@@ -107,7 +110,7 @@ export default function AuctionCard({ auction: initialAuction, onBid }) {
       )}
       <div style={s.name}>{auction.product_name}</div>
       <div style={s.farmer}>by {auction.farmer_name}</div>
-      <div style={s.price}>{currentBid} XLM</div>
+      <div style={s.price}>{formatCurrencyForLocale(currentBid)} XLM</div>
       <div style={s.row}>
         <span>⏱ {ended ? 'Auction ended' : timeLeft}</span>
         <span>💬 {auction.bid_count} bid{auction.bid_count !== 1 ? 's' : ''}</span>
@@ -116,7 +119,7 @@ export default function AuctionCard({ auction: initialAuction, onBid }) {
         <input
           style={s.input}
           type="number"
-          placeholder={`Bid > ${currentBid} XLM`}
+          placeholder={`Bid > ${formatCurrencyForLocale(currentBid)} XLM`}
           value={amount}
           min={currentBid}
           step="0.01"
